@@ -1,8 +1,8 @@
 package ru.my.model;
 
-import org.codehaus.jackson.map.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -19,8 +19,7 @@ import java.util.Set;
  * Data Center, не бывает мусорных ключей от удалённого контекста, а на событие
  * в задаче уходит одно чтение настроек вместо чтения на каждое поле.
  * <p>
- * JSON разбирается тем же Jackson 1.9, что Jira даёт своему REST-слою
- * (см. {@code org.codehaus.jackson} в DTO) — своей зависимости не добавляется.
+ * JSON разбирается с помощью Jackson 3, предоставляемого Jira.
  */
 public final class ProjectContexts {
 
@@ -83,7 +82,7 @@ public final class ProjectContexts {
         }
         try {
             return MAPPER.writeValueAsString(raw);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             // структура собрана здесь же из строк, коллекций и boolean — писать нечему падать
             throw new IllegalStateException("Не удалось сохранить контексты проектов", e);
         }
@@ -146,7 +145,7 @@ public final class ProjectContexts {
         try {
             Object parsed = MAPPER.readValue(raw, Object.class);
             return parsed instanceof List ? (List<?>) parsed : List.of();
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             return List.of();
         }
     }

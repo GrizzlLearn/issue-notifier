@@ -1,6 +1,6 @@
 package ru.my.rest;
 
-import org.codehaus.jackson.annotate.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
 
@@ -22,7 +22,6 @@ public class DelegationDto {
     }
 
     public List<String> getToUserKeys() { return toUserKeys; }
-    public void setToUserKeys(List<String> toUserKeys) { this.toUserKeys = toUserKeys; }
 
     public String getActiveUntil() { return activeUntil; }
     public void setActiveUntil(String activeUntil) { this.activeUntil = activeUntil; }

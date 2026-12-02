@@ -14,8 +14,8 @@ import ru.my.api.NotificationSender;
 import ru.my.model.NotificationChannel;
 import ru.my.model.TestMessages;
 
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.util.Map;
 
 @Named
@@ -60,7 +60,7 @@ public class EmailNotificationSender implements NotificationSender {
         email.setSubject(subject == null || subject.isBlank() ? SUBJECT : subject);
         email.setBody(message);
         email.setMimeType("text/html");
-        mailQueue.addItem(new SingleMailQueueItem(email));
+        enqueue(email);
         log.debug("Email: письмо для {} поставлено в почтовую очередь Jira ({} символов)",
                 recipient.getKey(), message.length());
     }
@@ -93,8 +93,12 @@ public class EmailNotificationSender implements NotificationSender {
         letter.setSubject(TestMessages.EMAIL_SUBJECT);
         letter.setBody(message);
         letter.setMimeType("text/html");
-        mailQueue.addItem(new SingleMailQueueItem(letter));
+        enqueue(letter);
         log.debug("Email: проверочное письмо для {} поставлено в почтовую очередь Jira", email);
+    }
+
+    private void enqueue(Email email) {
+        mailQueue.addItem(new SingleMailQueueItem(email, mailServerManager, () -> mailSettings.send().isDisabled()));
     }
 
     /**

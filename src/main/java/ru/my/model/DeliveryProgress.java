@@ -1,8 +1,8 @@
 package ru.my.model;
 
-import org.codehaus.jackson.JsonNode;
-import org.codehaus.jackson.map.ObjectMapper;
-import java.io.IOException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -23,19 +23,19 @@ public final class DeliveryProgress {
             if (data == null || !data.isArray()) throw new IllegalArgumentException("Некорректный журнал доставок");
             Set<String> entries = new LinkedHashSet<>();
             for (JsonNode entry : data) {
-                if (!entry.isTextual()) throw new IllegalArgumentException("Некорректная запись журнала доставок");
-                JsonNode tuple = JSON.readTree(entry.getTextValue());
+                if (!entry.isString()) throw new IllegalArgumentException("Некорректная запись журнала доставок");
+                JsonNode tuple = JSON.readTree(entry.stringValue());
                 if (tuple == null || !tuple.isArray() || tuple.size() != 3
-                        || (!tuple.get(0).isNull() && !tuple.get(0).isTextual())
-                        || !tuple.get(1).isTextual() || !tuple.get(2).isTextual()) {
+                        || (!tuple.get(0).isNull() && !tuple.get(0).isString())
+                        || !tuple.get(1).isString() || !tuple.get(2).isString()) {
                     throw new IllegalArgumentException("Некорректная запись журнала доставок");
                 }
-                if (!tuple.get(0).isNull()) NotificationAction.valueOf(tuple.get(0).getTextValue());
-                NotificationChannel.valueOf(tuple.get(1).getTextValue());
-                entries.add(entry.getTextValue());
+                if (!tuple.get(0).isNull()) NotificationAction.valueOf(tuple.get(0).stringValue());
+                NotificationChannel.valueOf(tuple.get(1).stringValue());
+                entries.add(entry.stringValue());
             }
             delivered = Set.copyOf(entries);
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             throw new CorruptQueuedDataException("Не удалось прочитать журнал доставок", e);
         }
     }
@@ -52,7 +52,7 @@ public final class DeliveryProgress {
         // shortcut: полный JSON на каждый чекпойнт; при тысячах доставок на событие нужна отдельная таблица.
         try {
             persist.accept(JSON.writeValueAsString(next));
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Не удалось записать журнал доставок");
         }
         delivered = Set.copyOf(next);
@@ -63,7 +63,7 @@ public final class DeliveryProgress {
         java.util.Objects.requireNonNull(recipientKey, "recipientKey");
         try {
             return JSON.writeValueAsString(new String[]{action == null ? null : action.name(), channel.name(), recipientKey});
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Не удалось составить ключ доставки");
         }
     }

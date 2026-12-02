@@ -1,7 +1,7 @@
 package ru.my.model;
 
-import org.codehaus.jackson.map.ObjectMapper;
-import java.io.IOException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,7 +62,7 @@ public final class QueuedIssueEvent {
         data.put("changes", changes);
         try {
             return JSON.writeValueAsString(data);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Не удалось записать событие уведомления", e);
         }
     }
@@ -84,7 +84,7 @@ public final class QueuedIssueEvent {
                     number(data.get("typeId")), Boolean.TRUE.equals(data.get("hasComment")),
                     number(data.get("commentId")), (String) data.get("commentBody"),
                     Boolean.TRUE.equals(data.get("restrictedByLevel")), new DiffResult(changes));
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("Не удалось прочитать событие уведомления", e);
         }
     }

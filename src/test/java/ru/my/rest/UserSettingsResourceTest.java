@@ -13,13 +13,15 @@ import ru.my.model.ActionTemplates;
 import ru.my.model.NotificationChannel;
 import ru.my.model.UserSettings;
 
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.core.Response;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.*;
+import static ru.my.rest.TestResponses.entity;
+import static ru.my.rest.TestResponses.status;
 
 @RunWith(MockitoJUnitRunner.class)
 public class UserSettingsResourceTest {
@@ -40,7 +42,7 @@ public class UserSettingsResourceTest {
     @Test
     public void getReturns401WhenNotLoggedIn() {
         when(authContext.getLoggedInUser()).thenReturn(null);
-        assertEquals(401, resource.get().getStatus());
+        assertEquals(401, status(resource.get()));
     }
 
     @Test
@@ -49,24 +51,25 @@ public class UserSettingsResourceTest {
         UserSettings settings = UserSettings.defaultSettings();
         when(userSettingsService.getSettings(user)).thenReturn(settings);
 
-        Response response = resource.get();
+        try (Response response = resource.get()) {
 
-        assertEquals(200, response.getStatus());
-        UserSettingsDto dto = (UserSettingsDto) response.getEntity();
-        assertEquals(List.of("*"), dto.getProjects());
-        assertEquals(List.of(), dto.getChannels());
+            assertEquals(200, response.getStatus());
+            UserSettingsDto dto = (UserSettingsDto) response.getEntity();
+            assertEquals(List.of("*"), dto.getProjects());
+            assertEquals(List.of(), dto.getChannels());
+        }
     }
 
     @Test
     public void putReturns401WhenNotLoggedIn() {
         when(authContext.getLoggedInUser()).thenReturn(null);
-        assertEquals(401, resource.save(new UserSettingsDto(true, List.of("*"), List.of(), null, null)).getStatus());
+        assertEquals(401, status(resource.save(new UserSettingsDto(true, List.of("*"), List.of(), null, null))));
     }
 
     @Test
     public void putReturns400WhenBodyIsNull() {
         when(authContext.getLoggedInUser()).thenReturn(user);
-        assertEquals(400, resource.save(null).getStatus());
+        assertEquals(400, status(resource.save(null)));
     }
 
     @Test
@@ -74,9 +77,7 @@ public class UserSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(user);
         UserSettingsDto dto = new UserSettingsDto(false, List.of("PROJ"), List.of("EMAIL"), null, null);
 
-        Response response = resource.save(dto);
-
-        assertEquals(204, response.getStatus());
+        assertEquals(204, status(resource.save(dto)));
         verify(userSettingsService).saveSettings(eq(user), argThat(s ->
                 !s.isEnabled()
                 && s.getProjects().contains("PROJ")
@@ -90,7 +91,7 @@ public class UserSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(user);
         UserSettingsDto dto = new UserSettingsDto(true, List.of("*"), List.of(), "@mychat", null);
 
-        assertEquals(400, resource.save(dto).getStatus());
+        assertEquals(400, status(resource.save(dto)));
         verify(userSettingsService, never()).saveSettings(any(), any());
     }
 
@@ -99,7 +100,7 @@ public class UserSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(user);
         UserSettingsDto dto = new UserSettingsDto(true, List.of("*"), List.of(), "-1001234567", null);
 
-        assertEquals(204, resource.save(dto).getStatus());
+        assertEquals(204, status(resource.save(dto)));
     }
 
     /**
@@ -111,8 +112,8 @@ public class UserSettingsResourceTest {
     public void putReturns400WhenProjectListIsEmpty() {
         when(authContext.getLoggedInUser()).thenReturn(user);
 
-        assertEquals(400, resource.save(
-                new UserSettingsDto(true, List.of(), List.of("EMAIL"), null, null)).getStatus());
+        assertEquals(400, status(resource.save(
+                new UserSettingsDto(true, List.of(), List.of("EMAIL"), null, null))));
         verify(userSettingsService, never()).saveSettings(any(), any());
     }
 
@@ -121,8 +122,8 @@ public class UserSettingsResourceTest {
     public void putAcceptsMissingProjectList() {
         when(authContext.getLoggedInUser()).thenReturn(user);
 
-        assertEquals(204, resource.save(
-                new UserSettingsDto(true, null, List.of("EMAIL"), null, null)).getStatus());
+        assertEquals(204, status(resource.save(
+                new UserSettingsDto(true, null, List.of("EMAIL"), null, null))));
         verify(userSettingsService).saveSettings(eq(user), argThat(s ->
                 s.getProjects().contains("*")));
     }
@@ -134,8 +135,8 @@ public class UserSettingsResourceTest {
                 .mapToObj(i -> "P" + i)
                 .collect(java.util.stream.Collectors.toList());
 
-        assertEquals(400, resource.save(
-                new UserSettingsDto(true, projects, List.of(), null, null)).getStatus());
+        assertEquals(400, status(resource.save(
+                new UserSettingsDto(true, projects, List.of(), null, null))));
         verify(userSettingsService, never()).saveSettings(any(), any());
     }
 
@@ -145,7 +146,7 @@ public class UserSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(user);
         when(userSettingsService.getSettings(user)).thenReturn(UserSettings.defaultSettings());
 
-        UserSettingsDto dto = (UserSettingsDto) resource.get().getEntity();
+        UserSettingsDto dto = (UserSettingsDto) entity(resource.get());
 
         assertFalse(dto.isWatchersEnabled());
     }
@@ -156,7 +157,7 @@ public class UserSettingsResourceTest {
         when(userSettingsService.getSettings(user)).thenReturn(UserSettings.defaultSettings());
         when(adminSettingsService.get(eq(ActionTemplates.WATCHERS_ENABLED_KEY), anyString())).thenReturn("true");
 
-        UserSettingsDto dto = (UserSettingsDto) resource.get().getEntity();
+        UserSettingsDto dto = (UserSettingsDto) entity(resource.get());
 
         assertTrue(dto.isWatchersEnabled());
     }
@@ -166,7 +167,7 @@ public class UserSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(user);
         UserSettingsDto dto = new UserSettingsDto(true, List.of("*"), List.of("UNKNOWN", "EMAIL"), null, null);
 
-        resource.save(dto);
+        resource.save(dto).close();
 
         verify(userSettingsService).saveSettings(eq(user), argThat(s ->
                 s.getChannels().size() == 1
@@ -184,9 +185,7 @@ public class UserSettingsResourceTest {
         UserSettingsDto dto = new UserSettingsDto();
         dto.setProjects(java.util.List.of("x".repeat(5000)));
 
-        Response response = resource.save(dto);
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(resource.save(dto)));
     }
 
     @Test
@@ -195,7 +194,7 @@ public class UserSettingsResourceTest {
         UserSettingsDto dto = new UserSettingsDto();
         dto.setProjects(java.util.List.of("PROJ", "SD_2"));
 
-        assertEquals(204, resource.save(dto).getStatus());
+        assertEquals(204, status(resource.save(dto)));
     }
     @Test
     public void saveRejectsNullChannelBeforeWritingSettings() {
@@ -203,7 +202,7 @@ public class UserSettingsResourceTest {
         UserSettingsDto dto = new UserSettingsDto();
         dto.setChannels(java.util.Arrays.asList("EMAIL", null));
 
-        assertEquals(400, resource.save(dto).getStatus());
+        assertEquals(400, status(resource.save(dto)));
         verifyNoInteractions(userSettingsService);
     }
 

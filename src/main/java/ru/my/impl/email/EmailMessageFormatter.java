@@ -11,8 +11,8 @@ import ru.my.model.NotificationChannel;
 
 import ru.my.impl.util.TextLimit;
 import ru.my.impl.util.TextDiff;
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.util.List;
 
 @Named

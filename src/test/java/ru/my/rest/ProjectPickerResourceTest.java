@@ -13,7 +13,7 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.core.Response;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -24,6 +24,8 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static ru.my.rest.TestResponses.entity;
+import static ru.my.rest.TestResponses.status;
 
 /**
  * Пикер проектов: он спрашивает у Jira сразу доступные пользователю проекты,
@@ -48,7 +50,7 @@ public class ProjectPickerResourceTest {
     public void searchReturns401WhenNotLoggedIn() {
         when(authContext.getLoggedInUser()).thenReturn(null);
 
-        assertEquals(401, resource.search("proj").getStatus());
+        assertEquals(401, status(resource.search("proj")));
         verify(permissionManager, never()).getProjects(any(), any(com.atlassian.jira.user.ApplicationUser.class));
     }
 
@@ -73,7 +75,7 @@ public class ProjectPickerResourceTest {
     public void asksJiraForAvailableProjectsOnly() {
         loggedIn(project("PROJ", "Портал"));
 
-        resource.search("");
+        resource.search("").close();
 
         verify(permissionManager).getProjects(ProjectPermissions.BROWSE_PROJECTS, user);
         verify(projectManager, never()).getProjectObjects();
@@ -88,7 +90,7 @@ public class ProjectPickerResourceTest {
         loggedIn(many);
 
         @SuppressWarnings("unchecked")
-        List<PickerItemDto> items = (List<PickerItemDto>) resource.search("").getEntity();
+        List<PickerItemDto> items = (List<PickerItemDto>) entity(resource.search(""));
         assertEquals(20, items.size());
     }
 
@@ -100,7 +102,7 @@ public class ProjectPickerResourceTest {
         when(permissionManager.hasPermission(eq(ProjectPermissions.BROWSE_PROJECTS), eq(project), eq(user)))
                 .thenReturn(false);
 
-        assertEquals(404, resource.resolve("PROJ").getStatus());
+        assertEquals(404, status(resource.resolve("PROJ")));
     }
 
     @Test
@@ -111,7 +113,7 @@ public class ProjectPickerResourceTest {
         when(permissionManager.hasPermission(eq(ProjectPermissions.BROWSE_PROJECTS), eq(project), eq(user)))
                 .thenReturn(true);
 
-        PickerItemDto item = (PickerItemDto) resource.resolve("PROJ").getEntity();
+        PickerItemDto item = (PickerItemDto) entity(resource.resolve("PROJ"));
 
         assertEquals("PROJ", item.getValue());
         assertTrue(item.getLabel().contains("Портал"));
@@ -123,7 +125,7 @@ public class ProjectPickerResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(user);
         when(projectManager.getProjectObjByKey("NOPE")).thenReturn(null);
 
-        assertEquals(404, resource.resolve("NOPE").getStatus());
+        assertEquals(404, status(resource.resolve("NOPE")));
     }
 
     private void loggedIn(Project... projects) {
@@ -140,7 +142,7 @@ public class ProjectPickerResourceTest {
 
     @SuppressWarnings("unchecked")
     private static List<String> keysOf(Response response) {
-        return ((List<PickerItemDto>) response.getEntity()).stream()
+        return ((List<PickerItemDto>) entity(response)).stream()
                 .map(PickerItemDto::getValue)
                 .collect(java.util.stream.Collectors.toList());
     }

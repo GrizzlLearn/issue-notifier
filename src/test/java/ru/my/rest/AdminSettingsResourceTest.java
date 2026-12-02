@@ -19,12 +19,14 @@ import ru.my.model.NotificationAction;
 import ru.my.model.NotificationChannel;
 import ru.my.model.TestMessages;
 
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
+import static ru.my.rest.TestResponses.entity;
+import static ru.my.rest.TestResponses.status;
 
 @RunWith(MockitoJUnitRunner.class)
 public class AdminSettingsResourceTest {
@@ -70,27 +72,28 @@ public class AdminSettingsResourceTest {
     @Test
     public void getReturns401WhenNotLoggedIn() {
         when(authContext.getLoggedInUser()).thenReturn(null);
-        assertEquals(401, resource.get().getStatus());
+        assertEquals(401, status(resource.get()));
     }
 
     @Test
     public void getReturns403ForNonAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(regular);
-        assertEquals(403, resource.get().getStatus());
+        assertEquals(403, status(resource.get()));
     }
 
     @Test
     public void getReturnsAllKnownKeysForAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = resource.get();
+        try (Response response = resource.get()) {
 
-        assertEquals(200, response.getStatus());
-        @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) response.getEntity();
-        assertEquals(AdminSettingsResource.KNOWN_KEYS.size(), body.size());
-        for (String key : AdminSettingsResource.KNOWN_KEYS) {
-            assertTrue("Ключ отсутствует в ответе: " + key, body.containsKey(key));
+            assertEquals(200, response.getStatus());
+            @SuppressWarnings("unchecked")
+            Map<String, String> body = (Map<String, String>) response.getEntity();
+            assertEquals(AdminSettingsResource.KNOWN_KEYS.size(), body.size());
+            for (String key : AdminSettingsResource.KNOWN_KEYS) {
+                assertTrue("Ключ отсутствует в ответе: " + key, body.containsKey(key));
+            }
         }
     }
 
@@ -100,7 +103,7 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(ChannelKeys.MATTERMOST_TOKEN, "")).thenReturn("real-token");
 
         @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) resource.get().getEntity();
+        Map<String, String> body = (Map<String, String>) entity(resource.get());
 
         // секрет никогда не возвращается — write-only
         assertEquals("", body.get(ChannelKeys.MATTERMOST_TOKEN));
@@ -112,7 +115,7 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(ChannelKeys.MATTERMOST_TOKEN, "")).thenReturn("real-token");
 
         @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) resource.get().getEntity();
+        Map<String, String> body = (Map<String, String>) entity(resource.get());
 
         assertEquals("true", body.get(ChannelKeys.MATTERMOST_TOKEN + AdminSettingsResource.IS_SET_SUFFIX));
     }
@@ -124,7 +127,7 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(ChannelKeys.TELEGRAM_BOT_TOKEN, "")).thenReturn("tg-token");
 
         @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) resource.get().getEntity();
+        Map<String, String> body = (Map<String, String>) entity(resource.get());
 
         assertEquals("true", body.get(ChannelKeys.MATTERMOST_TOKEN + AdminSettingsResource.IS_SET_SUFFIX));
         assertEquals("true", body.get(ChannelKeys.TELEGRAM_BOT_TOKEN + AdminSettingsResource.IS_SET_SUFFIX));
@@ -138,7 +141,7 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(ChannelKeys.TELEGRAM_BOT_TOKEN, "")).thenReturn("");
 
         @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) resource.get().getEntity();
+        Map<String, String> body = (Map<String, String>) entity(resource.get());
 
         assertEquals("false", body.get(ChannelKeys.TELEGRAM_BOT_TOKEN + AdminSettingsResource.IS_SET_SUFFIX));
         assertEquals("", body.get(ChannelKeys.TELEGRAM_BOT_TOKEN));
@@ -150,7 +153,7 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(ChannelKeys.MATTERMOST_BOT_ID, "")).thenReturn("bot-abc-123");
 
         @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) resource.get().getEntity();
+        Map<String, String> body = (Map<String, String>) entity(resource.get());
 
         // botId — публичный идентификатор, не секрет
         assertEquals("bot-abc-123", body.get(ChannelKeys.MATTERMOST_BOT_ID));
@@ -161,32 +164,30 @@ public class AdminSettingsResourceTest {
     @Test
     public void putReturns401WhenNotLoggedIn() {
         when(authContext.getLoggedInUser()).thenReturn(null);
-        assertEquals(401, resource.set(Map.of("email.enabled", "true")).getStatus());
+        assertEquals(401, status(resource.set(Map.of("email.enabled", "true"))));
     }
 
     @Test
     public void putReturns403ForNonAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(regular);
-        assertEquals(403, resource.set(Map.of("email.enabled", "true")).getStatus());
+        assertEquals(403, status(resource.set(Map.of("email.enabled", "true"))));
     }
 
     @Test
     public void putReturns400WhenBodyIsEmpty() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(400, resource.set(null).getStatus());
-        assertEquals(400, resource.set(Map.of()).getStatus());
+        assertEquals(400, status(resource.set(null)));
+        assertEquals(400, status(resource.set(Map.of())));
     }
 
     @Test
     public void putSavesKnownKeysAndReturns204() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = resource.set(Map.of(
-                "email.enabled", "false",
-                ChannelKeys.MATTERMOST_TOKEN, "secret123"
-        ));
-
-        assertEquals(204, response.getStatus());
+        assertEquals(204, status(resource.set(Map.of(
+                    "email.enabled", "false",
+                    ChannelKeys.MATTERMOST_TOKEN, "secret123"
+            ))));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get("email.enabled"), "false")));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_TOKEN), "secret123")));
     }
@@ -195,8 +196,8 @@ public class AdminSettingsResourceTest {
     public void putReturns400ForInvalidBooleanValue() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        assertEquals(400, resource.set(Map.of("email.enabled", "yes")).getStatus());
-        assertEquals(400, resource.set(Map.of("mattermost.enabled", "1")).getStatus());
+        assertEquals(400, status(resource.set(Map.of("email.enabled", "yes"))));
+        assertEquals(400, status(resource.set(Map.of("mattermost.enabled", "1"))));
         // пустая строка — не ошибка, а «не задано»: см. putIgnoresBlankBooleanInsteadOfRejecting
     }
 
@@ -204,8 +205,8 @@ public class AdminSettingsResourceTest {
     public void putAcceptsValidBooleanValues() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        assertEquals(204, resource.set(Map.of(ActionTemplates.WATCHERS_ENABLED_KEY, "true")).getStatus());
-        assertEquals(204, resource.set(Map.of("mattermost.enabled", "false")).getStatus());
+        assertEquals(204, status(resource.set(Map.of(ActionTemplates.WATCHERS_ENABLED_KEY, "true"))));
+        assertEquals(204, status(resource.set(Map.of("mattermost.enabled", "false"))));
     }
 
     /** Включить канал без проверки нельзя — иначе настройку сохраняют «на глаз». */
@@ -213,9 +214,7 @@ public class AdminSettingsResourceTest {
     public void putRejectsEnablingChannelWithoutTest() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = resource.set(Map.of("telegram.enabled", "true"));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(resource.set(Map.of("telegram.enabled", "true"))));
         verify(adminSettingsService, never()).set(eq("telegram.enabled"), anyString());
     }
 
@@ -226,7 +225,7 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(ChannelKeys.TELEGRAM_BOT_TOKEN, "")).thenReturn("123:ABC");
         rememberTest();
 
-        assertEquals(204, resource.set(Map.of("telegram.enabled", "true")).getStatus());
+        assertEquals(204, status(resource.set(Map.of("telegram.enabled", "true"))));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get("telegram.enabled"), "true")));
     }
 
@@ -240,11 +239,9 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(ChannelKeys.TELEGRAM_BOT_TOKEN, "")).thenReturn("123:ABC");
         rememberTest();
 
-        Response response = resource.set(Map.of(
-                "telegram.enabled", "true",
-                ChannelKeys.TELEGRAM_BOT_TOKEN, "другой:токен"));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(resource.set(Map.of(
+                    "telegram.enabled", "true",
+                    ChannelKeys.TELEGRAM_BOT_TOKEN, "другой:токен"))));
         verify(adminSettingsService, never()).set(eq("telegram.enabled"), anyString());
     }
 
@@ -254,11 +251,9 @@ public class AdminSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         when(adminSettingsService.get("mattermost.enabled", "false")).thenReturn("true");
 
-        Response response = resource.set(Map.of(
-                "mattermost.enabled", "true",
-                ChannelKeys.MATTERMOST_DOMAIN, "https://mm.example.com"));
-
-        assertEquals(204, response.getStatus());
+        assertEquals(204, status(resource.set(Map.of(
+                    "mattermost.enabled", "true",
+                    ChannelKeys.MATTERMOST_DOMAIN, "https://mm.example.com"))));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_DOMAIN), "https://mm.example.com")));
     }
 
@@ -272,7 +267,7 @@ public class AdminSettingsResourceTest {
         Map<String, String> body = new java.util.LinkedHashMap<>();
         body.put(ChannelKeys.MATTERMOST_DOMAIN, null);
 
-        assertEquals(400, resource.set(body).getStatus());
+        assertEquals(400, status(resource.set(body)));
         verify(adminSettingsService, never()).set(anyString(), any());
     }
 
@@ -280,7 +275,7 @@ public class AdminSettingsResourceTest {
     public void putIgnoresUnknownKeys() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.set(Map.of("unknown.key", "value", "email.enabled", "false"));
+        resource.set(Map.of("unknown.key", "value", "email.enabled", "false")).close();
 
         verify(adminSettingsService, never()).set(eq("unknown.key"), any());
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get("email.enabled"), "false")));
@@ -291,7 +286,7 @@ public class AdminSettingsResourceTest {
         // пустое значение секрета = "не менять существующий" (write-only семантика)
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.set(Map.of(ChannelKeys.MATTERMOST_TOKEN, "", "email.enabled", "false"));
+        resource.set(Map.of(ChannelKeys.MATTERMOST_TOKEN, "", "email.enabled", "false")).close();
 
         verify(adminSettingsService, never()).set(eq(ChannelKeys.MATTERMOST_TOKEN), any());
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get("email.enabled"), "false")));
@@ -301,7 +296,7 @@ public class AdminSettingsResourceTest {
     public void putSavesSecretWhenNewValueProvided() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.set(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123456:ABC-DEF"));
+        resource.set(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123456:ABC-DEF")).close();
 
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.TELEGRAM_BOT_TOKEN), "123456:ABC-DEF")));
     }
@@ -311,7 +306,7 @@ public class AdminSettingsResourceTest {
         // .isSet ключи read-only — PUT должен их игнорировать
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.set(Map.of(ChannelKeys.MATTERMOST_TOKEN + AdminSettingsResource.IS_SET_SUFFIX, "true"));
+        resource.set(Map.of(ChannelKeys.MATTERMOST_TOKEN + AdminSettingsResource.IS_SET_SUFFIX, "true")).close();
 
         verify(adminSettingsService, never()).set(anyString(), anyString());
     }
@@ -323,7 +318,7 @@ public class AdminSettingsResourceTest {
         resource.set(Map.of(
                 ChannelKeys.MATTERMOST_TOKEN + AdminSettingsResource.IS_SET_SUFFIX, "true",
                 "email.enabled", "false"
-        ));
+        )).close();
 
         verify(adminSettingsService, never()).set(eq(ChannelKeys.MATTERMOST_TOKEN + AdminSettingsResource.IS_SET_SUFFIX), any());
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get("email.enabled"), "false")));
@@ -334,7 +329,7 @@ public class AdminSettingsResourceTest {
         // не-секретные поля (domain) очищать можно
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, ""));
+        resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "")).close();
 
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_DOMAIN), "")));
     }
@@ -346,9 +341,7 @@ public class AdminSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         String key = ActionTemplates.templateKey(NotificationAction.MENTION, NotificationChannel.TELEGRAM);
 
-        Response response = resource.set(Map.of(key, "{issuekey} в {summary}"));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(resource.set(Map.of(key, "{issuekey} в {summary}"))));
         verify(adminSettingsService, never()).set(anyString(), anyString());
     }
 
@@ -357,9 +350,7 @@ public class AdminSettingsResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         String key = ActionTemplates.templateKey(NotificationAction.MENTION, NotificationChannel.TELEGRAM);
 
-        Response response = resource.set(Map.of(key, "{issueKey} — {summary}"));
-
-        assertEquals(204, response.getStatus());
+        assertEquals(204, status(resource.set(Map.of(key, "{issueKey} — {summary}"))));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(key), "{issueKey} — {summary}")));
     }
 
@@ -370,7 +361,7 @@ public class AdminSettingsResourceTest {
     public void getAsksFalseAsDefaultForBooleanKeys() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.get();
+        resource.get().close();
 
         verify(adminSettingsService).get("mattermost.enabled", "false");
         verify(adminSettingsService).get(ActionTemplates.WATCHERS_ENABLED_KEY, "false");
@@ -387,9 +378,7 @@ public class AdminSettingsResourceTest {
         body.put(enabledKey, "");
         body.put(ChannelKeys.MATTERMOST_DOMAIN, "https://mm.example.com");
 
-        Response response = resource.set(body);
-
-        assertEquals(204, response.getStatus());
+        assertEquals(204, status(resource.set(body)));
         verify(adminSettingsService, never()).set(eq(enabledKey), anyString());
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_DOMAIN), "https://mm.example.com")));
     }
@@ -398,14 +387,14 @@ public class AdminSettingsResourceTest {
     @Test
     public void putReturns400WhenMattermostDomainIsNotAbsoluteUrl() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(400, resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "mm.example.com")).getStatus());
-        assertEquals(400, resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "https://mm example.com")).getStatus());
+        assertEquals(400, status(resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "mm.example.com"))));
+        assertEquals(400, status(resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "https://mm example.com"))));
     }
 
     @Test
     public void putAcceptsAbsoluteMattermostDomain() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(204, resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "https://mm.example.com")).getStatus());
+        assertEquals(204, status(resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "https://mm.example.com"))));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_DOMAIN), "https://mm.example.com")));
     }
 
@@ -414,31 +403,29 @@ public class AdminSettingsResourceTest {
     @Test
     public void testReturns403ForNonAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(regular);
-        assertEquals(403, resource.test(request(TELEGRAM, Map.of())).getStatus());
+        assertEquals(403, status(resource.test(request(TELEGRAM, Map.of()))));
         verify(telegramSender, never()).sendTest(any(), anyString(), anyMap());
     }
 
     @Test
     public void testReturns400ForUnknownChannel() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(400, resource.test(request("ICQ", Map.of())).getStatus());
+        assertEquals(400, status(resource.test(request("ICQ", Map.of()))));
     }
 
     /** Канала без отправщика быть не должно, но 500 из-за него админ видеть не обязан. */
     @Test
     public void testReturns400WhenChannelHasNoSender() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(400, resource.test(request("MATTERMOST", Map.of())).getStatus());
+        assertEquals(400, status(resource.test(request("MATTERMOST", Map.of()))));
     }
 
     @Test
     public void testSendsMessageToRequestingAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = resource.test(request("TELEGRAM",
-                Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC")));
-
-        assertEquals(200, response.getStatus());
+        assertEquals(200, status(resource.test(request("TELEGRAM",
+                    Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC")))));
         verify(telegramSender).sendTest(eq(admin), eq(TestMessages.forChannel(NotificationChannel.TELEGRAM, admin.getDisplayName())),
                 argThat(settings -> "123:ABC".equals(settings.get(ChannelKeys.TELEGRAM_BOT_TOKEN)) && !settings.containsKey("какой-то.мусор")));
     }
@@ -452,7 +439,7 @@ public class AdminSettingsResourceTest {
     public void testSavesOnlyTestedMarker() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.test(request(TELEGRAM, Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC")));
+        resource.test(request(TELEGRAM, Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"))).close();
 
         verify(adminSettingsService, never()).set(eq(ChannelKeys.TELEGRAM_BOT_TOKEN), anyString());
         verify(adminSettingsService, never()).set(eq("telegram.enabled"), anyString());
@@ -470,7 +457,7 @@ public class AdminSettingsResourceTest {
         form.put("какой-то.мусор", "значение");
         form.put(ChannelKeys.TELEGRAM_BOT_USERNAME, "   ");
 
-        resource.test(request(TELEGRAM, form));
+        resource.test(request(TELEGRAM, form)).close();
 
         verify(telegramSender).sendTest(eq(admin), eq(TestMessages.forChannel(NotificationChannel.TELEGRAM, admin.getDisplayName())),
                 argThat(settings -> "123:ABC".equals(settings.get(ChannelKeys.TELEGRAM_BOT_TOKEN)) && !settings.containsKey("какой-то.мусор")));
@@ -483,9 +470,7 @@ public class AdminSettingsResourceTest {
         MockApplicationUser target = new MockApplicationUser("jdoe");
         when(userManager.getUserByName("jdoe")).thenReturn(target);
 
-        Response response = resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "user", "jdoe"));
-
-        assertEquals(200, response.getStatus());
+        assertEquals(200, status(resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "user", "jdoe"))));
         verify(telegramSender).sendTest(eq(target), anyString(), anyMap());
     }
 
@@ -497,7 +482,7 @@ public class AdminSettingsResourceTest {
         when(userManager.getUserByName("JIRAUSER10100")).thenReturn(null);
         when(userManager.getUserByKey("JIRAUSER10100")).thenReturn(target);
 
-        assertEquals(200, resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "user", "JIRAUSER10100")).getStatus());
+        assertEquals(200, status(resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "user", "JIRAUSER10100"))));
         verify(telegramSender).sendTest(eq(target), anyString(), anyMap());
     }
 
@@ -505,9 +490,7 @@ public class AdminSettingsResourceTest {
     public void testReturns400WhenJiraUserNotFound() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "user", "нет-такого"));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "user", "нет-такого"))));
         verify(telegramSender, never()).sendTest(any(), anyString(), anyMap());
     }
 
@@ -516,9 +499,7 @@ public class AdminSettingsResourceTest {
     public void testSendsToPlainEmailAddress() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "email", "qa@example.com"));
-
-        assertEquals(200, response.getStatus());
+        assertEquals(200, status(resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "email", "qa@example.com"))));
         verify(telegramSender).sendTestTo(eq("qa@example.com"), anyString(), anyMap());
     }
 
@@ -526,9 +507,7 @@ public class AdminSettingsResourceTest {
     public void testReturns400ForMalformedEmail() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "email", "куда-то"));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "email", "куда-то"))));
         verify(telegramSender, never()).sendTestTo(anyString(), anyString(), anyMap());
     }
 
@@ -539,18 +518,19 @@ public class AdminSettingsResourceTest {
         doThrow(new UnsupportedOperationException("Канал TELEGRAM умеет проверку только на пользователя Jira"))
                 .when(telegramSender).sendTestTo(anyString(), anyString(), anyMap());
 
-        Response response = resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "email", "qa@example.com"));
+        try (Response response = resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "email", "qa@example.com"))) {
 
-        assertEquals(400, response.getStatus());
-        assertEquals("Канал TELEGRAM умеет проверку только на пользователя Jira",
-                ((Map<?, ?>) response.getEntity()).get("error"));
+            assertEquals(400, response.getStatus());
+            assertEquals("Канал TELEGRAM умеет проверку только на пользователя Jira",
+                    ((Map<?, ?>) response.getEntity()).get("error"));
+        }
     }
 
     @Test
     public void testReturns400ForUnknownRecipientType() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        assertEquals(400, resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "всем", "")).getStatus());
+        assertEquals(400, status(resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "всем", ""))));
     }
 
     /** Письмо проверки отличается от уведомления темой и телом. */
@@ -593,10 +573,11 @@ public class AdminSettingsResourceTest {
         doThrow(new IllegalStateException("Токен не подошёл"))
                 .when(telegramSender).sendTest(any(), anyString(), anyMap());
 
-        Response response = resource.test(request(TELEGRAM, Map.of()));
+        try (Response response = resource.test(request(TELEGRAM, Map.of()))) {
 
-        assertEquals(400, response.getStatus());
-        assertEquals("Токен не подошёл", ((Map<?, ?>) response.getEntity()).get("error"));
+            assertEquals(400, response.getStatus());
+            assertEquals("Токен не подошёл", ((Map<?, ?>) response.getEntity()).get("error"));
+        }
     }
 
     // --- рассылка наблюдателям ---
@@ -610,7 +591,7 @@ public class AdminSettingsResourceTest {
     public void getAsksWatchersSettingWithDisabledDefault() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.get();
+        resource.get().close();
 
         verify(adminSettingsService).get(ActionTemplates.WATCHERS_ENABLED_KEY, "false");
     }
@@ -619,7 +600,7 @@ public class AdminSettingsResourceTest {
     public void putSavesWatchersEnabled() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        assertEquals(204, resource.set(Map.of(ActionTemplates.WATCHERS_ENABLED_KEY, "true")).getStatus());
+        assertEquals(204, status(resource.set(Map.of(ActionTemplates.WATCHERS_ENABLED_KEY, "true"))));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ActionTemplates.WATCHERS_ENABLED_KEY), "true")));
     }
 
@@ -628,7 +609,7 @@ public class AdminSettingsResourceTest {
     public void putIgnoresLegacyWatchersDisabledKey() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.set(Map.of("watchers.disabled", "true"));
+        resource.set(Map.of("watchers.disabled", "true")).close();
 
         verify(adminSettingsService, never()).set(eq("watchers.disabled"), any());
     }
@@ -638,13 +619,13 @@ public class AdminSettingsResourceTest {
     @Test
     public void putRejectsUnknownCommentTextMode() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(400, resource.set(Map.of(CommentTextMode.KEY, "иногда")).getStatus());
+        assertEquals(400, status(resource.set(Map.of(CommentTextMode.KEY, "иногда"))));
     }
 
     @Test
     public void putAcceptsKnownCommentTextMode() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(204, resource.set(Map.of(CommentTextMode.KEY, "shown")).getStatus());
+        assertEquals(204, status(resource.set(Map.of(CommentTextMode.KEY, "shown"))));
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(CommentTextMode.KEY), "shown")));
     }
 
@@ -657,7 +638,7 @@ public class AdminSettingsResourceTest {
                 .thenAnswer(call -> call.getArgument(1));
 
         @SuppressWarnings("unchecked")
-        Map<String, String> settings = (Map<String, String>) resource.get().getEntity();
+        Map<String, String> settings = (Map<String, String>) entity(resource.get());
 
         assertEquals(CommentTextMode.HIDDEN.key(), settings.get(CommentTextMode.KEY));
     }
@@ -668,7 +649,7 @@ public class AdminSettingsResourceTest {
      */
     private void rememberTest() {
         String key = AdminSettingsResource.testedKey(NotificationChannel.TELEGRAM);
-        resource.test(request(TELEGRAM, Map.of()));
+        resource.test(request(TELEGRAM, Map.of())).close();
         ArgumentCaptor<String> marker = ArgumentCaptor.forClass(String.class);
         verify(adminSettingsService).set(eq(key), marker.capture());
         when(adminSettingsService.get(key, "")).thenReturn(marker.getValue());

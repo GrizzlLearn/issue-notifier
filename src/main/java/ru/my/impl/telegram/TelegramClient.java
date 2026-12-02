@@ -1,7 +1,8 @@
 package ru.my.impl.telegram;
 
-import org.codehaus.jackson.JsonNode;
-import org.codehaus.jackson.map.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.my.api.AdminSettingsService;
@@ -9,9 +10,9 @@ import ru.my.impl.util.TextLimit;
 import ru.my.model.ChannelKeys;
 import ru.my.model.JsonUtil;
 
-import javax.annotation.PreDestroy;
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -147,11 +148,11 @@ public class TelegramClient {
             if (root == null || !root.isObject() || !root.path("ok").isBoolean()) {
                 throw new TelegramException("Некорректный ответ Telegram API");
             }
-            if (!root.path("ok").getBooleanValue()) {
+            if (!root.path("ok").booleanValue()) {
                 throw new TelegramException("Telegram API отклонил запрос");
             }
             return root;
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new TelegramException("Не удалось прочитать ответ Telegram API");
         }
     }

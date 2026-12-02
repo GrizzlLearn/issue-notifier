@@ -13,21 +13,21 @@ import ru.my.model.ProjectContexts;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.inject.Inject;
-import javax.inject.Named;
-import javax.ws.rs.Consumes;
-import javax.ws.rs.GET;
-import javax.ws.rs.HeaderParam;
-import javax.ws.rs.core.EntityTag;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
+import jakarta.ws.rs.core.EntityTag;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import javax.ws.rs.PUT;
-import javax.ws.rs.Path;
-import javax.ws.rs.Produces;
-import javax.ws.rs.core.MediaType;
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -96,7 +96,7 @@ public class ProjectContextResource {
             return Response.status(428).entity(Map.of("error", "Для сохранения нужен заголовок If-Match")).build();
         }
         String raw = adminSettingsService.get(ProjectContexts.KEY, "");
-        if (!etag(raw).toString().equals(ifMatch)) return conflict();
+        if (!ifMatch.equals('"' + etag(raw).getValue() + '"')) return conflict();
         log.debug("Сохранение контекстов проектов: {}", body == null ? "тело не задано" : body.size());
         if (body == null) return UserSettingsResource.badRequest("Тело запроса не задано");
         if (body.size() > MAX_CONTEXTS) {

@@ -15,7 +15,7 @@ import ru.my.model.NotificationAction;
 import ru.my.model.ProjectContext;
 import ru.my.model.ProjectContexts;
 
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static ru.my.rest.TestResponses.status;
 
 @RunWith(MockitoJUnitRunner.class)
 public class ProjectContextResourceTest {
@@ -49,9 +50,13 @@ public class ProjectContextResourceTest {
     }
 
     private Response save(List<ProjectContextDto> body) {
-        Response current = resource.get();
-        Object tag = current.getMetadata().getFirst("ETag");
-        return resource.save(body, tag == null ? null : tag.toString());
+        return resource.save(body, headerTag(resource.get()));
+    }
+
+    private static String headerTag(Response response) {
+        try (response) {
+            return response.getHeaderString("ETag");
+        }
     }
 
     private static ProjectContextDto dto(String id, String name, List<String> projects, List<String> categories) {
@@ -73,13 +78,13 @@ public class ProjectContextResourceTest {
     @Test
     public void getReturns401WhenNotLoggedIn() {
         when(authContext.getLoggedInUser()).thenReturn(null);
-        assertEquals(401, resource.get().getStatus());
+        assertEquals(401, status(resource.get()));
     }
 
     @Test
     public void getReturns403ForNonAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(regular);
-        assertEquals(403, resource.get().getStatus());
+        assertEquals(403, status(resource.get()));
     }
 
     /** Свежая установка: контекстов нет, но «Остальные проекты» уже есть. */
@@ -88,39 +93,40 @@ public class ProjectContextResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn("");
 
-        Response response = resource.get();
+        try (Response response = resource.get()) {
 
-        assertEquals(200, response.getStatus());
-        @SuppressWarnings("unchecked")
-        List<ProjectContextDto> body = (List<ProjectContextDto>) response.getEntity();
-        assertEquals(1, body.size());
-        assertEquals(ProjectContexts.DEFAULT_ID, body.get(0).getId());
+            assertEquals(200, response.getStatus());
+            @SuppressWarnings("unchecked")
+            List<ProjectContextDto> body = (List<ProjectContextDto>) response.getEntity();
+            assertEquals(1, body.size());
+            assertEquals(ProjectContexts.DEFAULT_ID, body.getFirst().getId());
+        }
     }
 
     @Test
     public void putReturns403ForNonAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(regular);
-        assertEquals(403, save(List.of()).getStatus());
+        assertEquals(403, status(save(List.of())));
         verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
     }
 
     @Test
     public void putReturns400WhenBodyIsNull() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(400, save(null).getStatus());
+        assertEquals(400, status(save(null)));
     }
 
     @Test
     public void putAssignsIdToNewContext() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        assertEquals(200, save(List.of(
-                dto(null, "Категория А", List.of("HELP"), List.of()))).getStatus());
+        assertEquals(200, status(save(List.of(
+                dto(null, "Категория А", List.of("HELP"), List.of())))));
 
         List<ProjectContext> contexts = saved();
         assertEquals(2, contexts.size());
-        assertTrue("id выдаёт сервер", contexts.get(0).id().matches("[0-9a-f]{8}"));
-        assertEquals("Категория А", contexts.get(0).name());
+        assertTrue("id выдаёт сервер", contexts.getFirst().id().matches("[0-9a-f]{8}"));
+        assertEquals("Категория А", contexts.getFirst().name());
         assertTrue(contexts.get(1).isDefault());
     }
 
@@ -129,16 +135,16 @@ public class ProjectContextResourceTest {
     public void putKeepsExistingId() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        save(List.of(dto("a1b2c3d4", "Портал", List.of("HELP"), List.of())));
+        save(List.of(dto("a1b2c3d4", "Портал", List.of("HELP"), List.of()))).close();
 
-        assertEquals("a1b2c3d4", saved().get(0).id());
+        assertEquals("a1b2c3d4", saved().getFirst().id());
     }
 
     @Test
     public void putReturns400WhenNameIsEmpty() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        assertEquals(400, save(List.of(dto(null, "  ", List.of("HELP"), List.of()))).getStatus());
+        assertEquals(400, status(save(List.of(dto(null, "  ", List.of("HELP"), List.of())))));
         verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
     }
 
@@ -147,18 +153,16 @@ public class ProjectContextResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         String name = "и".repeat(ProjectContextResource.MAX_NAME + 1);
 
-        assertEquals(400, save(List.of(dto(null, name, List.of(), List.of()))).getStatus());
+        assertEquals(400, status(save(List.of(dto(null, name, List.of(), List.of())))));
     }
 
     @Test
     public void putReturns400WhenProjectIsInTwoContexts() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = save(List.of(
-                dto(null, "Первый", List.of("HELP"), List.of()),
-                dto(null, "Второй", List.of("HELP"), List.of())));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(save(List.of(
+                    dto(null, "Первый", List.of("HELP"), List.of()),
+                    dto(null, "Второй", List.of("HELP"), List.of())))));
         verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
     }
 
@@ -166,11 +170,9 @@ public class ProjectContextResourceTest {
     public void putReturns400WhenCategoryIsInTwoContexts() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = save(List.of(
-                dto(null, "Первый", List.of(), List.of("10000")),
-                dto(null, "Второй", List.of(), List.of("10000"))));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(save(List.of(
+                    dto(null, "Первый", List.of(), List.of("10000")),
+                    dto(null, "Второй", List.of(), List.of("10000"))))));
     }
 
     @Test
@@ -181,7 +183,7 @@ public class ProjectContextResourceTest {
             body.add(dto(null, "Контекст " + i, List.of("P" + i), List.of()));
         }
 
-        assertEquals(400, save(body).getStatus());
+        assertEquals(400, status(save(body)));
     }
 
     @Test
@@ -190,7 +192,7 @@ public class ProjectContextResourceTest {
         ProjectContextDto dto = dto(null, "Контекст", List.of("HELP"), List.of());
         dto.setActions(Map.of("mentoin", new ProjectContextDto.ActionDto(true, "")));
 
-        assertEquals(400, save(List.of(dto)).getStatus());
+        assertEquals(400, status(save(List.of(dto))));
     }
 
     @Test
@@ -201,9 +203,9 @@ public class ProjectContextResourceTest {
                 new ProjectContextDto.ActionDto(true, "reporter,assignee")));
         dto.setClosedStatuses(Map.of("HELP", List.of("10001")));
 
-        save(List.of(dto));
+        save(List.of(dto)).close();
 
-        ProjectContext context = saved().get(0);
+        ProjectContext context = saved().getFirst();
         assertTrue(context.isEnabled(NotificationAction.CLOSED));
         assertEquals("reporter,assignee", context.recipients(NotificationAction.CLOSED));
         assertTrue(context.isClosing("HELP", "10001"));
@@ -219,7 +221,7 @@ public class ProjectContextResourceTest {
                 Map.of())));
         when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(stored);
 
-        save(List.of(dto(null, "Портал", List.of("HELP"), List.of())));
+        save(List.of(dto(null, "Портал", List.of("HELP"), List.of()))).close();
 
         ProjectContext defaultContext = ProjectContexts.byId(saved(), ProjectContexts.DEFAULT_ID);
         assertNotNull(defaultContext);
@@ -233,7 +235,7 @@ public class ProjectContextResourceTest {
         dto.setActions(Map.of(NotificationAction.ASSIGNED.key(),
                 new ProjectContextDto.ActionDto(true, "")));
 
-        save(List.of(dto));
+        save(List.of(dto)).close();
 
         ProjectContext defaultContext = ProjectContexts.byId(saved(), ProjectContexts.DEFAULT_ID);
         assertNotNull(defaultContext);
@@ -244,26 +246,24 @@ public class ProjectContextResourceTest {
     public void putReturns400WhenDefaultContextIsListedTwice() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        Response response = save(List.of(
-                dto(ProjectContexts.DEFAULT_ID, "Остальные", List.of(), List.of()),
-                dto(ProjectContexts.DEFAULT_ID, "Остальные", List.of(), List.of())));
-
-        assertEquals(400, response.getStatus());
+        assertEquals(400, status(save(List.of(
+                    dto(ProjectContexts.DEFAULT_ID, "Остальные", List.of(), List.of()),
+                    dto(ProjectContexts.DEFAULT_ID, "Остальные", List.of(), List.of())))));
     }
     @Test
     public void putRequiresIfMatchWithoutWriting() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        assertEquals(428, resource.save(List.of(), null).getStatus());
-        assertEquals(428, resource.save(List.of(), " ").getStatus());
+        assertEquals(428, status(resource.save(List.of(), null)));
+        assertEquals(428, status(resource.save(List.of(), " ")));
         verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
     }
 
     @Test
     public void staleTagCannotOverwriteUpdatedContexts() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        String oldTag = resource.get().getMetadata().getFirst("ETag").toString();
+        String oldTag = headerTag(resource.get());
         when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn("[]");
-        assertEquals(409, resource.save(List.of(), oldTag).getStatus());
+        assertEquals(409, status(resource.save(List.of(), oldTag)));
         verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
     }
 
@@ -271,26 +271,26 @@ public class ProjectContextResourceTest {
     public void concurrentChangeDuringSaveReturnsConflict() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         when(adminSettingsService.compareAndSet(eq(ProjectContexts.KEY), anyString(), anyString())).thenReturn(false);
-        assertEquals(409, save(List.of()).getStatus());
+        assertEquals(409, status(save(List.of())));
     }
 
     @Test
     public void successfulSaveReturnsCanonicalBodyAndTag() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        Response response = save(List.of(dto(null, "Portal", List.of("HELP"), List.of())));
-        assertEquals(200, response.getStatus());
-        ArgumentCaptor<String> value = ArgumentCaptor.forClass(String.class);
-        verify(adminSettingsService).compareAndSet(eq(ProjectContexts.KEY), eq(""), value.capture());
-        when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(value.getValue());
-        Response loaded = resource.get();
-        assertEquals(loaded.getMetadata().getFirst("ETag"), response.getMetadata().getFirst("ETag"));
-        assertTrue(response.getEntity() instanceof List<?>);
-        List<?> body = (List<?>) response.getEntity();
-        assertEquals(2, body.size());
-        assertTrue(body.get(0) instanceof ProjectContextDto);
-        ProjectContextDto savedDto = (ProjectContextDto) body.get(0);
-        assertEquals(ProjectContexts.parse(value.getValue()).get(0).id(), savedDto.getId());
-        assertEquals("Portal", savedDto.getName());
+        try (Response response = save(List.of(dto(null, "Portal", List.of("HELP"), List.of())))) {
+            assertEquals(200, response.getStatus());
+            ArgumentCaptor<String> value = ArgumentCaptor.forClass(String.class);
+            verify(adminSettingsService).compareAndSet(eq(ProjectContexts.KEY), eq(""), value.capture());
+            when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(value.getValue());
+            assertEquals(headerTag(resource.get()), response.getHeaderString("ETag"));
+            assertTrue(response.getEntity() instanceof List<?>);
+            List<?> body = (List<?>) response.getEntity();
+            assertEquals(2, body.size());
+            assertTrue(body.getFirst() instanceof ProjectContextDto);
+            ProjectContextDto savedDto = (ProjectContextDto) body.getFirst();
+            assertEquals(ProjectContexts.parse(value.getValue()).getFirst().id(), savedDto.getId());
+            assertEquals("Portal", savedDto.getName());
+        }
     }
 
 }

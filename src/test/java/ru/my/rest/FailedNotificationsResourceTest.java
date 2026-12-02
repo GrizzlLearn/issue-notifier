@@ -17,12 +17,12 @@ import org.mockito.ArgumentCaptor;
 import ru.my.ao.NotificationJobEntity;
 import ru.my.model.QueuedIssueEvent;
 import ru.my.model.DiffResult;
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.core.Response;
 import java.util.Date;
 import java.util.List;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
+import static ru.my.rest.TestResponses.status;
 
 public class FailedNotificationsResourceTest {
     private final ActiveObjects ao = mock(ActiveObjects.class);
@@ -55,16 +55,18 @@ public class FailedNotificationsResourceTest {
     }
 
     private FailedNotificationDto.Page page(Response response) {
-        assertEquals(200, response.getStatus());
-        assertTrue(response.getEntity() instanceof FailedNotificationDto.Page);
-        return (FailedNotificationDto.Page) response.getEntity();
+        try (response) {
+            assertEquals(200, response.getStatus());
+            assertTrue(response.getEntity() instanceof FailedNotificationDto.Page);
+            return (FailedNotificationDto.Page) response.getEntity();
+        }
     }
 
     @Test
     public void authenticationAndAdminPermissionPrecedeAo() {
-        assertEquals(401, resource.get(null).getStatus());
+        assertEquals(401, status(resource.get(null)));
         when(auth.getLoggedInUser()).thenReturn(admin);
-        assertEquals(403, resource.get(null).getStatus());
+        assertEquals(403, status(resource.get(null)));
         verifyNoInteractions(ao);
     }
 
@@ -72,7 +74,7 @@ public class FailedNotificationsResourceTest {
     public void rejectsInvalidCursorWithoutQuery() {
         admin();
         for (String cursor : List.of("", "0", "-1", "no", "2147483648")) {
-            assertEquals(400, resource.get(cursor).getStatus());
+            assertEquals(400, status(resource.get(cursor)));
         }
         verifyNoInteractions(ao);
     }
@@ -120,7 +122,7 @@ public class FailedNotificationsResourceTest {
         when(row.getLastError()).thenReturn("SECRET ERROR");
         when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[]{row});
 
-        FailedNotificationDto item = page(resource.get(null)).items.get(0);
+        FailedNotificationDto item = page(resource.get(null)).items.getFirst();
 
         assertEquals("Некорректное событие", item.event);
         assertEquals("Не удалось прочитать сохранённое событие", item.error);
@@ -131,7 +133,7 @@ public class FailedNotificationsResourceTest {
     }
 
     @Test
-    public void accessibleIssueShowsSafeDetailsAndMillisecondTimes() throws Exception {
+    public void accessibleIssueShowsSafeDetailsAndMillisecondTimes() {
         admin();
         String payload = new QueuedIssueEvent(42L, "SECRET AUTHOR", 2L, true, 88L, "SECRET BODY", true,
                 new DiffResult(List.of(new DiffResult.FieldChange("assignee", "SECRET OLD", "SECRET NEW", "secret-id"),
@@ -153,7 +155,7 @@ public class FailedNotificationsResourceTest {
         when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[]{row});
 
         FailedNotificationDto.Page result = page(resource.get(null));
-        FailedNotificationDto item = result.items.get(0);
+        FailedNotificationDto item = result.items.getFirst();
 
         assertNull(result.nextBeforeId);
         assertEquals("https://jira.example/browse/PROJ-1", item.issueUrl);
@@ -162,7 +164,7 @@ public class FailedNotificationsResourceTest {
         assertEquals(Long.valueOf(1234), item.lastFailedAt);
         assertEquals(Long.valueOf(5678), item.nextAttemptAt);
         assertEquals(3, item.attempts);
-        String json = new org.codehaus.jackson.map.ObjectMapper().writeValueAsString(result);
+        String json = new tools.jackson.databind.ObjectMapper().writeValueAsString(result);
         assertFalse(json.contains("SECRET"));
         assertFalse(json.contains("secret-id"));
         assertFalse(json.contains("commentBody"));
@@ -190,23 +192,23 @@ public class FailedNotificationsResourceTest {
 
     @Test
     public void retryRequiresAdminBeforeAccessingQueue() {
-        assertEquals(401, resource.retry(1).getStatus());
+        assertEquals(401, status(resource.retry(1)));
         when(auth.getLoggedInUser()).thenReturn(admin);
-        assertEquals(403, resource.retry(1).getStatus());
+        assertEquals(403, status(resource.retry(1)));
         verifyNoInteractions(queue);
     }
 
     @Test
     public void retryMapsQueueResultsAndRejectsInvalidId() {
         admin();
-        assertEquals(400, resource.retry(0).getStatus());
+        assertEquals(400, status(resource.retry(0)));
         verifyNoInteractions(queue);
         when(queue.retryNow(eq(1), any())).thenReturn(ru.my.impl.PersistentNotificationQueue.RetryResult.SCHEDULED);
-        assertEquals(202, resource.retry(1).getStatus());
+        assertEquals(202, status(resource.retry(1)));
         when(queue.retryNow(eq(1), any())).thenReturn(ru.my.impl.PersistentNotificationQueue.RetryResult.NOT_FOUND);
-        assertEquals(404, resource.retry(1).getStatus());
+        assertEquals(404, status(resource.retry(1)));
         when(queue.retryNow(eq(1), any())).thenReturn(ru.my.impl.PersistentNotificationQueue.RetryResult.BUSY);
-        assertEquals(409, resource.retry(1).getStatus());
+        assertEquals(409, status(resource.retry(1)));
     }
 
     @Test
@@ -220,23 +222,23 @@ public class FailedNotificationsResourceTest {
             assertFalse(visible.test(row(1, payload)));
             return ru.my.impl.PersistentNotificationQueue.RetryResult.NOT_FOUND;
         });
-        assertEquals(404, resource.retry(1).getStatus());
+        assertEquals(404, status(resource.retry(1)));
     }
 
     @Test
     public void discardRequiresAdminAndMapsQueueResults() {
-        assertEquals(401, resource.discard(1).getStatus());
+        assertEquals(401, status(resource.discard(1)));
         when(auth.getLoggedInUser()).thenReturn(admin);
-        assertEquals(403, resource.discard(1).getStatus());
+        assertEquals(403, status(resource.discard(1)));
         verifyNoInteractions(queue);
         admin();
-        assertEquals(400, resource.discard(0).getStatus());
+        assertEquals(400, status(resource.discard(0)));
         when(queue.discard(eq(1), any())).thenReturn(ru.my.impl.PersistentNotificationQueue.RetryResult.NOT_FOUND);
-        assertEquals(404, resource.discard(1).getStatus());
+        assertEquals(404, status(resource.discard(1)));
         when(queue.discard(eq(1), any())).thenReturn(ru.my.impl.PersistentNotificationQueue.RetryResult.BUSY);
-        assertEquals(409, resource.discard(1).getStatus());
+        assertEquals(409, status(resource.discard(1)));
         when(queue.discard(eq(1), any())).thenReturn(ru.my.impl.PersistentNotificationQueue.RetryResult.SCHEDULED);
-        assertEquals(204, resource.discard(1).getStatus());
+        assertEquals(204, status(resource.discard(1)));
     }
 
 }

@@ -7,8 +7,8 @@ import org.slf4j.LoggerFactory;
 import ru.my.api.NotificationSender;
 import ru.my.model.NotificationChannel;
 
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.util.Map;
 
 @Named

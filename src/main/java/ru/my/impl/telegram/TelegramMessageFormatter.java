@@ -8,7 +8,7 @@ import ru.my.impl.util.TextDiff;
 import ru.my.model.DiffResult;
 import ru.my.model.NotificationChannel;
 
-import javax.inject.Named;
+import jakarta.inject.Named;
 import java.util.List;
 
 @Named

@@ -1,6 +1,6 @@
 package ru.my.rest;
 
-import org.codehaus.jackson.annotate.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.my.model.CommentTextMode;
 import ru.my.model.NotificationChannel;
 import ru.my.model.UserSettings;

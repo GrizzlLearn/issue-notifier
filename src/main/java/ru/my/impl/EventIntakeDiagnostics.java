@@ -1,7 +1,7 @@
 package ru.my.impl;
 
-import org.codehaus.jackson.annotate.JsonProperty;
-import javax.inject.Named;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.inject.Named;
 import java.util.UUID;
 
 /** Диагностика приёма на текущем экземпляре плагина; не зависит от доступности AO. */

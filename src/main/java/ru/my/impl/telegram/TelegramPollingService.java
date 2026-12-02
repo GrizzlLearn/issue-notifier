@@ -20,12 +20,12 @@ import java.util.Map;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import javax.annotation.PostConstruct;
-import javax.annotation.PreDestroy;
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.util.Date;
-import org.codehaus.jackson.JsonNode;
+import tools.jackson.databind.JsonNode;
 import java.util.regex.Pattern;
 
 /**
@@ -125,21 +125,21 @@ public class TelegramPollingService implements JobRunner {
             for (JsonNode update : updates) {
                 JsonNode id = update.path("update_id");
                 if ((!id.isInt() && !id.isLong())
-                        || id.getLongValue() < 0 || id.getLongValue() == Long.MAX_VALUE) {
+                        || id.longValue() < 0 || id.longValue() == Long.MAX_VALUE) {
                     throw new TelegramClient.TelegramException("Некорректный update_id в ответе Telegram");
                 }
             }
             for (JsonNode update : updates) {
-                nextOffset = Math.max(nextOffset, update.path("update_id").getLongValue() + 1);
+                nextOffset = Math.max(nextOffset, update.path("update_id").longValue() + 1);
                 JsonNode message = update.path("message");
                 JsonNode text = message.path("text");
-                if (!text.isTextual() || !START.matcher(text.getTextValue()).matches()) continue;
+                if (!text.isString() || !START.matcher(text.stringValue()).matches()) continue;
                 JsonNode chat = message.path("chat").path("id");
                 if (!chat.isInt() && !chat.isLong()) {
                     log.warn("Пропущен /start с некорректным chat.id");
                     continue;
                 }
-                String chatId = String.valueOf(chat.getLongValue());
+                String chatId = String.valueOf(chat.longValue());
 
                 // Ошибку ответа глотаем на этом апдейте: иначе offset не сдвинется,
                 // тот же апдейт придёт снова, и /start перестанет работать у всех —

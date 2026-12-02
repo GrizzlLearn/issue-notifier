@@ -4,7 +4,6 @@ import com.atlassian.activeobjects.external.ActiveObjects;
 import com.atlassian.beehive.ClusterLockService;
 import com.atlassian.cache.Cache;
 import com.atlassian.cache.CacheException;
-import com.google.common.base.Throwables;
 import com.atlassian.cache.CacheManager;
 import com.atlassian.cache.CacheSettingsBuilder;
 import com.atlassian.plugin.spring.scanner.annotation.export.ExportAsService;
@@ -18,10 +17,11 @@ import ru.my.model.NotificationChannel;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 
-import javax.annotation.PostConstruct;
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.annotation.PostConstruct;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Set;
@@ -85,7 +85,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         try {
             pluginLogging.applyAreas(enabledLogAreas());
         } catch (CacheException e) {
-            if (!(Throwables.getRootCause(e) instanceof IllegalStateException)) throw e;
+            if (!(NestedExceptionUtils.getMostSpecificCause(e) instanceof IllegalStateException)) throw e;
             log.warn("AO ещё не инициализирован: при старте применён уровень INFO");
             pluginLogging.applyAreas(Set.of());
         }
@@ -113,7 +113,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public void set(String key, String value) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             store(key, value);
@@ -125,7 +125,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public java.util.Map<String, String> snapshot() {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             return loadSnapshot();
@@ -146,7 +146,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public void setAll(java.util.Map<String, String> values) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             storeAll(values);
@@ -172,7 +172,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public boolean setAllIfUnchanged(java.util.Map<String, String> expected, java.util.Map<String, String> values) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             java.util.Map<String, String> current = loadSnapshot();
@@ -187,7 +187,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public boolean compareAndSet(String key, String expectedValue, String value) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             String current = load(key);
@@ -203,8 +203,8 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         return true;
     }
 
-    private Lock lockFor(String key) {
-        return clusterLockService.getLockForName(AdminSettingsServiceImpl.class.getName() + "." + key);
+    private Lock configurationLock() {
+        return clusterLockService.getLockForName(AdminSettingsServiceImpl.class.getName() + ".configuration");
     }
 
     private void store(String key, String value) {

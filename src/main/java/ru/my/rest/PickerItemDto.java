@@ -1,6 +1,6 @@
 package ru.my.rest;
 
-import org.codehaus.jackson.annotate.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /** Элемент выпадающего списка пикера (проект или пользователь): значение + отображаемый текст. */
 public class PickerItemDto {

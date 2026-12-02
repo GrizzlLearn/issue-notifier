@@ -1,6 +1,6 @@
 package ru.my.rest;
 
-import org.codehaus.jackson.annotate.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.my.model.NotificationAction;
 import ru.my.model.ProjectContext;
 
@@ -15,9 +15,7 @@ import java.util.Set;
  * Контекст проектов для админ-страницы. Клиент присылает и получает структуру,
  * а не ключи настроек: имя, состав и настройки действий.
  * <p>
- * Mutable POJO с {@code @JsonProperty} на каждом поле — Jira отключает автодетект
- * геттеров в своём Jackson, а {@code record} ломает сканирование JAR-а Jersey
- * (см. {@link UserSettingsDto}).
+ * {@code @JsonProperty} явно задаёт JSON-поля для REST-сериализации Jira.
  */
 @SuppressWarnings("unused") // сеттеры/геттеры используются JAX-RS при сериализации
 public class ProjectContextDto {

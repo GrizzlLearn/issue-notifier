@@ -1,6 +1,6 @@
 package ru.my.rest;
 
-import org.codehaus.jackson.annotate.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
 /** Сведения о неудачной попытке без тела события и секретов; ошибка может содержать ключ получателя. */

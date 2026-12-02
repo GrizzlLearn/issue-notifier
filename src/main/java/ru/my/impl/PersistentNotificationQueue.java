@@ -21,8 +21,9 @@ import org.slf4j.LoggerFactory;
 import ru.my.ao.NotificationJobEntity;
 import ru.my.impl.util.NotificationErrors;
 
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
+import javax.annotation.Nonnull;
 import java.util.Date;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
@@ -92,7 +93,7 @@ public class PersistentNotificationQueue implements JobRunner {
     }
 
     @Override
-    public JobRunnerResponse runJob(JobRunnerRequest request) {
+    public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
         if (stopped || handler == null) return JobRunnerResponse.success();
         try {
             NotificationJobEntity[] ready = ao.find(NotificationJobEntity.class,

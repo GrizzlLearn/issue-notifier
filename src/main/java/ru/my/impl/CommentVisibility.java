@@ -3,9 +3,9 @@ package ru.my.impl;
 import com.atlassian.jira.entity.property.EntityProperty;
 import com.atlassian.jira.entity.property.JsonEntityPropertyManager;
 import com.atlassian.jira.issue.comments.Comment;
-import org.codehaus.jackson.JsonNode;
-import org.codehaus.jackson.map.ObjectMapper;
-import java.io.IOException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Кому можно рассказать о комментарии.
@@ -54,8 +54,8 @@ public final class CommentVisibility {
             if (internal == null || !internal.isBoolean()) {
                 throw new IllegalStateException("Некорректный признак видимости комментария " + commentId);
             }
-            return internal.getBooleanValue();
-        } catch (IOException e) {
+            return internal.booleanValue();
+        } catch (JacksonException e) {
             // Тело свойства и ошибка парсера не должны попасть в лог вместе с данными.
             throw new IllegalStateException("Не удалось прочитать видимость комментария " + commentId);
         }

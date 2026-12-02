@@ -1,7 +1,9 @@
 package ru.my.impl.mattermost;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
+import com.atlassian.cache.Cache;
+import com.atlassian.cache.CacheManager;
+import com.atlassian.cache.CacheSettingsBuilder;
+import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.my.api.AdminSettingsService;
@@ -9,9 +11,9 @@ import ru.my.model.ChannelKeys;
 import ru.my.impl.util.TextLimit;
 import ru.my.model.JsonUtil;
 
-import javax.annotation.PreDestroy;
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -25,8 +27,9 @@ import java.util.concurrent.Executors;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
-import org.codehaus.jackson.JsonNode;
-import org.codehaus.jackson.map.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * HTTP-клиент для Mattermost API.
@@ -57,14 +60,16 @@ public class MattermostClient {
      * Кеш локальный, а не кластерный: это запоминание неизменного факта из
      * Mattermost, инвалидировать его между нодами нечем и незачем.
      */
-    private final Cache<String, String> channelIds = CacheBuilder.newBuilder()
-            .maximumSize(10_000)
-            .expireAfterWrite(12, TimeUnit.HOURS)
-            .build();
+    private final Cache<String, String> channelIds;
 
     @Inject
-    public MattermostClient(AdminSettingsService adminSettings) {
+    public MattermostClient(AdminSettingsService adminSettings, @ComponentImport CacheManager cacheManager) {
         this.adminSettings = adminSettings;
+        this.channelIds = cacheManager.getCache(MattermostClient.class.getName() + ".channelIds", null,
+                new CacheSettingsBuilder().local()
+                        .maxEntries(10_000)
+                        .expireAfterWrite(12, TimeUnit.HOURS)
+                        .build());
         // свой executor, чтобы погасить потоки при выгрузке бандла: в Java 17
         // у HttpClient нет close(), и его собственный пул держал бы
         // classloader старого плагина после каждого обновления
@@ -79,22 +84,18 @@ public class MattermostClient {
                 .build();
     }
 
+    public Map<String, String> configuration() {
+        return adminSettings.snapshot();
+    }
+
     /**
      * Возвращает id прямого канала бот↔пользователь.
      * Создаёт канал, если не существует (запрос идемпотентен).
      * Возвращает empty если пользователь с таким email не найден в Mattermost.
      */
-    public Optional<String> findDirectChannelId(String email) {
-        return findDirectChannelId(email, configuration());
-    }
-
-    public Map<String, String> configuration() {
-        return adminSettings.snapshot();
-    }
-
     public Optional<String> findDirectChannelId(String email, Map<String, String> settings) {
         String key = cacheKey(email, settings);
-        String cached = channelIds.getIfPresent(key);
+        String cached = channelIds.get(key);
         if (cached != null) {
             return Optional.of(cached);
         }
@@ -172,12 +173,8 @@ public class MattermostClient {
      * Сбрасывает кеш канала: пользователя могли удалить или пересоздать в Mattermost,
      * и тогда сохранённый id перестаёт работать до следующего резолва.
      */
-    public void forgetChannel(String email) {
-        channelIds.invalidate(cacheKey(email, configuration()));
-    }
-
     public void forgetChannel(String email, Map<String, String> settings) {
-        channelIds.invalidate(cacheKey(email, settings));
+        channelIds.remove(cacheKey(email, settings));
     }
 
     /** Отправляет сообщение в канал. Бросает {@link MattermostException} при сбое. */
@@ -266,10 +263,10 @@ public class MattermostClient {
         try {
             JsonNode root = json == null ? null : MAPPER.readTree(json);
             JsonNode id = root == null ? null : root.get("id");
-            if (id != null && id.isTextual() && !id.getTextValue().isBlank()) {
-                return id.getTextValue();
+            if (id != null && id.isString() && !id.stringValue().isBlank()) {
+                return id.stringValue();
             }
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             // Не включаем ответ сервера в исключение.
         }
         throw new MattermostException("Некорректный ответ Mattermost: ожидается строковое поле 'id'");

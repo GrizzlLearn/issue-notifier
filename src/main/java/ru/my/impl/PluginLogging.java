@@ -29,9 +29,9 @@ import ru.my.model.LoggingSettings.Area;
 import ru.my.rest.UserSettingsResource;
 import ru.my.servlet.AdminSettingsServlet;
 
-import javax.annotation.PreDestroy;
-import javax.inject.Inject;
-import javax.inject.Named;
+import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import java.io.File;
 import java.util.Arrays;
 import java.util.List;
@@ -41,7 +41,7 @@ import java.util.stream.Collectors;
 /**
  * Свой файл лога и ручка подробного логирования.
  * <p>
- * Логирование Jira 9.x — это Log4j 2, а slf4j в плагине пишет через него же. Поэтому
+ * Логирование Jira 11 — это Log4j 2, а slf4j в плагине пишет через него же. Поэтому
  * плагину не нужна обёртка над логгером: код пишет обычные {@code log.debug(...)},
  * а ручка в админке просто меняет уровень логгера {@code ru.my}. Выключенный DEBUG
  * не стоит ничего — log4j отбрасывает запись до форматирования аргументов.
@@ -88,6 +88,7 @@ public class PluginLogging {
     public void applyAreas(Set<Area> enabled) {
         boolean all = enabled.contains(Area.ALL);
         try {
+            @SuppressWarnings("resource") // Контекст Log4j принадлежит Jira.
             LoggerContext context = context();
             Configuration configuration = context.getConfiguration();
 
@@ -158,12 +159,12 @@ public class PluginLogging {
 
             RollingFileAppender fileAppender = RollingFileAppender.newBuilder()
                     .setName(APPENDER_NAME)
-                    .withFileName(file.getAbsolutePath())
+                    .setFileName(file.getAbsolutePath())
                     // .1 — самый свежий из отложенных, дальше по возрасту
-                    .withFilePattern(file.getAbsolutePath() + ".%i")
-                    .withPolicy(SizeBasedTriggeringPolicy.createPolicy(MAX_SIZE))
-                    .withStrategy(DefaultRolloverStrategy.newBuilder().withMax(KEEP_FILES).build())
-                    .setLayout(PatternLayout.newBuilder().withPattern(PATTERN).build())
+                    .setFilePattern(file.getAbsolutePath() + ".%i")
+                    .setPolicy(SizeBasedTriggeringPolicy.createPolicy(MAX_SIZE))
+                    .setStrategy(DefaultRolloverStrategy.newBuilder().setMax(KEEP_FILES).build())
+                    .setLayout(PatternLayout.newBuilder().setPattern(PATTERN).build())
                     .setConfiguration(configuration)
                     .build();
             fileAppender.start();
