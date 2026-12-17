@@ -17,6 +17,10 @@
     </ao>
 
     <!-- REST API плагина -->
+    <rest-migration key="issue-notifier-rest-migration">
+        <rest-v2/>
+    </rest-migration>
+
     <rest key="issue-notifier-rest" name="Issue Notifier REST API" path="/issue-notifier" version="1">
         <description>REST API для управления настройками уведомлений</description>
     </rest>

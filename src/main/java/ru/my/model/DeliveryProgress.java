@@ -1,7 +1,7 @@
 package ru.my.model;
 
-import org.codehaus.jackson.JsonNode;
-import org.codehaus.jackson.map.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -24,15 +24,15 @@ public final class DeliveryProgress {
             Set<String> entries = new LinkedHashSet<>();
             for (JsonNode entry : data) {
                 if (!entry.isTextual()) throw new IllegalArgumentException("Некорректная запись журнала доставок");
-                JsonNode tuple = JSON.readTree(entry.getTextValue());
+                JsonNode tuple = JSON.readTree(entry.textValue());
                 if (tuple == null || !tuple.isArray() || tuple.size() != 3
                         || (!tuple.get(0).isNull() && !tuple.get(0).isTextual())
                         || !tuple.get(1).isTextual() || !tuple.get(2).isTextual()) {
                     throw new IllegalArgumentException("Некорректная запись журнала доставок");
                 }
-                if (!tuple.get(0).isNull()) NotificationAction.valueOf(tuple.get(0).getTextValue());
-                NotificationChannel.valueOf(tuple.get(1).getTextValue());
-                entries.add(entry.getTextValue());
+                if (!tuple.get(0).isNull()) NotificationAction.valueOf(tuple.get(0).textValue());
+                NotificationChannel.valueOf(tuple.get(1).textValue());
+                entries.add(entry.textValue());
             }
             delivered = Set.copyOf(entries);
         } catch (IOException | RuntimeException e) {

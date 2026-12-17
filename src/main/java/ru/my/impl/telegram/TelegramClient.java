@@ -1,7 +1,7 @@
 package ru.my.impl.telegram;
 
-import org.codehaus.jackson.JsonNode;
-import org.codehaus.jackson.map.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.my.api.AdminSettingsService;
@@ -147,7 +147,7 @@ public class TelegramClient {
             if (root == null || !root.isObject() || !root.path("ok").isBoolean()) {
                 throw new TelegramException("Некорректный ответ Telegram API");
             }
-            if (!root.path("ok").getBooleanValue()) {
+            if (!root.path("ok").booleanValue()) {
                 throw new TelegramException("Telegram API отклонил запрос");
             }
             return root;

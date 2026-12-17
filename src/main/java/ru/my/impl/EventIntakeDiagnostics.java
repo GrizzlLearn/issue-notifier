@@ -1,6 +1,6 @@
 package ru.my.impl;
 
-import org.codehaus.jackson.annotate.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import javax.inject.Named;
 import java.util.UUID;
 

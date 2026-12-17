@@ -25,8 +25,8 @@ import java.util.concurrent.Executors;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
-import org.codehaus.jackson.JsonNode;
-import org.codehaus.jackson.map.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * HTTP-клиент для Mattermost API.
@@ -266,8 +266,8 @@ public class MattermostClient {
         try {
             JsonNode root = json == null ? null : MAPPER.readTree(json);
             JsonNode id = root == null ? null : root.get("id");
-            if (id != null && id.isTextual() && !id.getTextValue().isBlank()) {
-                return id.getTextValue();
+            if (id != null && id.isTextual() && !id.textValue().isBlank()) {
+                return id.textValue();
             }
         } catch (IOException e) {
             // Не включаем ответ сервера в исключение.

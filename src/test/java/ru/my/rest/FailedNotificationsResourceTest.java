@@ -162,7 +162,7 @@ public class FailedNotificationsResourceTest {
         assertEquals(Long.valueOf(1234), item.lastFailedAt);
         assertEquals(Long.valueOf(5678), item.nextAttemptAt);
         assertEquals(3, item.attempts);
-        String json = new org.codehaus.jackson.map.ObjectMapper().writeValueAsString(result);
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result);
         assertFalse(json.contains("SECRET"));
         assertFalse(json.contains("secret-id"));
         assertFalse(json.contains("commentBody"));

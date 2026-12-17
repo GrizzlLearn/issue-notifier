@@ -1,6 +1,6 @@
 package ru.my.model;
 
-import org.codehaus.jackson.map.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -19,8 +19,8 @@ import java.util.Set;
  * Data Center, не бывает мусорных ключей от удалённого контекста, а на событие
  * в задаче уходит одно чтение настроек вместо чтения на каждое поле.
  * <p>
- * JSON разбирается тем же Jackson 1.9, что Jira даёт своему REST-слою
- * (см. {@code org.codehaus.jackson} в DTO) — своей зависимости не добавляется.
+ * JSON разбирается тем же Jackson 2, что Jira даёт своему REST-слою
+ * (см. {@code com.fasterxml.jackson.annotation.JsonProperty} в DTO) — своей зависимости не добавляется.
  */
 public final class ProjectContexts {
 
