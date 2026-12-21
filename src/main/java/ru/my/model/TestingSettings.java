@@ -1,7 +1,9 @@
 package ru.my.model;
 
 import ru.my.api.AdminSettingsService;
+import java.util.Locale;
 import java.util.Set;
+import java.util.Map;
 
 /** Тестовые опции не меняют идентификаторы и права пользователей Jira. */
 public final class TestingSettings {
@@ -19,13 +21,17 @@ public final class TestingSettings {
         return STAGE.equals(settings.get(ENV, PROD)) && Boolean.parseBoolean(settings.get(SELF, "false"));
     }
 
-    public static String mentionLogin(String login, AdminSettingsService settings) {
-        if (!STAGE.equals(settings.get(ENV, PROD)) || !Boolean.parseBoolean(settings.get(STRIP, "false"))) {
-            return login;
+    /** null означает обычный поиск Mattermost по email. */
+    public static String mattermostLogin(String login, Map<String, String> settings) {
+        if (login == null || !STAGE.equals(settings.get(ENV)) || !Boolean.parseBoolean(settings.get(STRIP))) {
+            return null;
         }
-        String prefix = settings.get(PREFIX, "stg");
-        if (prefix == null || !PREFIXES.contains(prefix)) return login;
-        return login.regionMatches(true, 0, prefix, 0, prefix.length())
-                ? login.substring(prefix.length()) : login;
+        String prefix = settings.getOrDefault(PREFIX, "stg");
+        if (!PREFIXES.contains(prefix) || !login.regionMatches(true, 0, prefix, 0, prefix.length())) return null;
+        String username = login.substring(prefix.length());
+        if (username.isBlank() || username.equals(".") || username.equals("..")) {
+            throw new IllegalStateException("Некорректный логин Mattermost после удаления префикса");
+        }
+        return username.toLowerCase(Locale.ROOT);
     }
 }

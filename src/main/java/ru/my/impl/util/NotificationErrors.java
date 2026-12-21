@@ -79,7 +79,7 @@ public final class NotificationErrors {
         if (error instanceof IllegalStateException && message != null) {
             if (message.matches("У .* не указан Telegram Chat ID в настройках уведомлений")) return "Не указан Telegram Chat ID получателя";
             if (message.matches("У пользователя .* не указан email в Jira")) return "Не указан email получателя в Jira";
-            if (message.matches("Пользователь .* не найден в Mattermost по своему email")) return "Получатель не найден в Mattermost";
+            if (message.matches("Пользователь .* не найден в Mattermost по (своему email|логину)")) return "Получатель не найден в Mattermost";
             if (message.startsWith("В Jira не настроен исходящий SMTP-сервер")) return "Не настроен исходящий SMTP-сервер Jira";
             if (message.startsWith("Исходящая почта Jira отключена")) return "Исходящая почта Jira отключена";
         }

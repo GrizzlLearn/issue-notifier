@@ -22,7 +22,6 @@ import org.slf4j.LoggerFactory;
 import ru.my.api.AdminSettingsService;
 import ru.my.api.NotificationService;
 import ru.my.impl.util.MentionParser;
-import ru.my.model.TestingSettings;
 import ru.my.impl.util.TextLimit;
 import ru.my.model.CommentScope;
 import ru.my.model.DiffResult;
@@ -77,6 +76,7 @@ public class IssueEventListener {
     public void init() {
         queue.start(this::processQueuedEvent);
         eventPublisher.register(this);
+        log.info("Слушатель событий Jira зарегистрирован, обработчик очереди запущен");
     }
 
     /**
@@ -100,6 +100,11 @@ public class IssueEventListener {
         // просит не рассылать, и это относится и к нашим каналам, иначе галка
         // «без уведомлений» в массовой правке ничего не значит
         if (!event.isSendMail()) {
+            if (event.getComment() != null) {
+                log.info("Задача {}: комментарий {} пропущен, Jira передала sendMail=false",
+                        event.getIssue() == null ? "?" : event.getIssue().getKey(), event.getComment().getId());
+                return;
+            }
             log.debug("Событие {} по задаче {}: Jira просила не рассылать уведомления",
                     event.getEventTypeId(),
                     event.getIssue() == null ? "?" : event.getIssue().getKey());
@@ -117,7 +122,7 @@ public class IssueEventListener {
                     : event.getParams().get(CommentManager.EVENT_ORIGINAL_COMMENT_PARAMETER);
             if (original instanceof Comment before && before.getBody() != null && comment.getBody() != null) {
                 addedMentions = MentionParser.added(before.getBody(), comment.getBody());
-                log.debug("Задача {}: правка комментария {}, новых упоминаний {}",
+                log.info("Задача {}: правка комментария {}, новых упоминаний {}",
                         issue.getKey(), comment.getId(), addedMentions.size());
             } else {
                 log.warn("Задача {}: нет текста для сравнения версий комментария {}, упоминания пропущены",
@@ -125,12 +130,18 @@ public class IssueEventListener {
             }
         }
         boolean hasComment = comment != null && (EventType.ISSUE_COMMENTED_ID.equals(typeId) || !addedMentions.isEmpty());
+        if (comment != null && !hasComment && !EventType.ISSUE_COMMENT_EDITED_ID.equals(typeId)) {
+            log.debug("Задача {}: событие {} не обрабатывается как новый комментарий", issue.getKey(), typeId);
+        }
         DiffResult diff = isIgnoredEvent(event) ? new DiffResult(List.of()) : DiffFormatter.parse(event.getChangeLog());
         if (!hasComment && diff.isEmpty()) return;
         queue.enqueue(new QueuedIssueEvent(issue.getId(), author == null ? null : author.getKey(),
                 typeId, hasComment, hasComment ? comment.getId() : null,
                 hasComment ? comment.getBody() : null,
                 hasComment && CommentVisibility.isRestrictedByLevel(comment), diff, addedMentions).encode());
+        if (hasComment) {
+            log.info("Задача {}: комментарий {} поставлен в очередь", issue.getKey(), comment.getId());
+        }
     }
 
     void processQueuedEvent(String payload, DeliveryProgress progress) {
@@ -191,9 +202,9 @@ public class IssueEventListener {
         boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(event.typeId());
         // свойство комментария — запрос в БД, поэтому читается в рабочем потоке
         boolean internal = CommentVisibility.isServiceDeskInternal(commentId, entityProperties);
-        if (edited && internal) {
-            log.debug("Задача {}: правка внутреннего комментария {} пропущена", issue.getKey(), commentId);
-            return;
+        if (internal) {
+            log.info("Задача {}: внутренний комментарий {}, упоминания не рассылаются", issue.getKey(), commentId);
+            if (edited) return;
         }
         CommentScope scope = new CommentScope(commentId, internal);
 
@@ -211,8 +222,8 @@ public class IssueEventListener {
         }
 
         List<String> names = edited ? event.addedMentions() : MentionParser.parse(event.commentBody());
-        List<ApplicationUser> mentioned = resolveUsers(names, author, issue);
-        log.debug("Задача {}: комментарий {}, упоминаний {}, найдено пользователей {}",
+        List<ApplicationUser> mentioned = resolveUsers(names);
+        log.info("Задача {}: комментарий {}, упоминаний {}, найдено пользователей {}",
                 issue.getKey(), commentId, names.size(), mentioned.size());
         List<ApplicationUser> notified = new ArrayList<>();
         List<Exception> failures = new ArrayList<>();
@@ -243,27 +254,11 @@ public class IssueEventListener {
     }
 
     /** Резолвит имена из упоминаний в пользователей; неизвестные имена отбрасываются. */
-    private List<ApplicationUser> resolveUsers(List<String> names, ApplicationUser author, Issue issue) {
+    private List<ApplicationUser> resolveUsers(List<String> names) {
         List<ApplicationUser> users = new ArrayList<>();
         for (String name : names) {
-            String login = TestingSettings.mentionLogin(name, adminSettingsService);
-            boolean mapped = !login.equals(name);
-            // После замены логина ключ получателя отличается от ключа автора.
-            if (mapped && author != null && name.equalsIgnoreCase(author.getName())
-                    && !TestingSettings.allowSelfMention(adminSettingsService)) {
-                log.debug("Задача {}: уведомления при упоминании себя выключены", issue.getKey());
-                continue;
-            }
-            ApplicationUser user = login.isBlank() ? null : userManager.getUserByName(login);
-            if (mapped && user == null) {
-                log.warn("Задача {}: пользователь Jira без префикса стенда не найден, упоминание пропущено",
-                        issue.getKey());
-            }
+            ApplicationUser user = userManager.getUserByName(name);
             if (user != null && !users.contains(user)) {
-                if (mapped) {
-                    log.debug("Задача {}: получатель упоминания после удаления префикса — {}",
-                            issue.getKey(), user.getKey());
-                }
                 users.add(user);
             }
         }

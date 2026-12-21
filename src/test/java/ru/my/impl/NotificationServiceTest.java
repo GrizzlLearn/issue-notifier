@@ -501,6 +501,15 @@ public class NotificationServiceTest {
     }
 
     @Test
+    public void enabledMattermostDoesNotOverrideEmptyPersonalChannels() {
+        enableAction(NotificationAction.MENTION, "АААА");
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.defaultSettings());
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(watcher));
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender, never()).send(any(), any());
+    }
+
+    @Test
     public void actionRendersTemplateForExplicitRecipients() {
         enableAction(NotificationAction.MENTION, "Упомянули в {issueKey}");
         when(userSettingsService.getSettings(watcher))
@@ -1092,13 +1101,15 @@ public class NotificationServiceTest {
     public void interruptedProcessingDoesNotSendMoreMessages() {
         setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
         when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
+        boolean wasInterrupted;
         try {
             Thread.currentThread().interrupt();
             assertThrows(java.util.concurrent.CancellationException.class,
                     () -> service.processEvent(issue, null, NON_EMPTY_DIFF));
         } finally {
-            Thread.interrupted();
+            wasInterrupted = Thread.interrupted();
         }
+        assertTrue("Сервис должен сохранять флаг прерывания потока", wasInterrupted);
         verify(sender, never()).send(any(), any());
     }
 

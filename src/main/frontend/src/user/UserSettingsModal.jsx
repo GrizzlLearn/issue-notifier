@@ -154,15 +154,21 @@ function useSaveSettings(settings, onSaved, saving, setSaving) {
   return { error, success, save };
 }
 
+function activeChannels(settings) {
+  return settings.enabled === false ? [] : (settings.channels ?? []);
+}
+
+function toggleDeliveryChannel(settings, id) {
+  const channels = activeChannels(settings);
+  const next = channels.includes(id) ? channels.filter(c => c !== id) : [...channels, id];
+  return { ...settings, enabled: true, channels: next };
+}
+
 function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving, setSaving }) {
   const { error, success, save } = useSaveSettings(settings, onSaved, saving, setSaving);
 
-  // Подстраховка на случай неполного/битого ответа сервера — UI не должен падать
-  const channels = settings.channels ?? [];
-
-  // Галки «Получать уведомления» в модалке нет: уведомления включены по умолчанию,
-  // отписаться можно, сняв все каналы доставки. settings.enabled уходит на PUT таким,
-  // каким пришёл с сервера, — поле осталось в модели и в REST.
+  // В старых профилях общий флаг мог остаться выключенным при сохранённых каналах.
+  const channels = activeChannels(settings);
 
   // Каналы, выключенные администратором, не показываем — выбрать их всё равно нельзя,
   // уведомления по ним не уйдут (см. AdminSettingsService.isChannelEnabled)
@@ -176,10 +182,7 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
   const telegramWithoutChatId = channels.includes('TELEGRAM') && chatId === '';
 
   function toggleChannel(id) {
-    const next = channels.includes(id)
-      ? channels.filter(c => c !== id)
-      : [...channels, id];
-    onChange({ ...settings, channels: next });
+    onChange(toggleDeliveryChannel(settings, id));
   }
 
   const handleSave = () => save(chatIdInvalid
@@ -190,7 +193,9 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
     <div>
       {noChannels && (
         <div className="aui-message aui-message-warning" style={{ marginBottom: 12 }}>
-          Не выбран ни один канал доставки — уведомления приходить не будут.
+          {settings.enabled === false
+            ? 'Уведомления выключены. Выберите нужные каналы и сохраните настройки.'
+            : 'Не выбран ни один канал доставки — уведомления приходить не будут.'}
         </div>
       )}
       {telegramWithoutChatId && (

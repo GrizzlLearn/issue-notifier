@@ -93,18 +93,26 @@ public class MattermostClient {
     }
 
     public Optional<String> findDirectChannelId(String email, Map<String, String> settings) {
-        String key = cacheKey(email, settings);
+        return findChannel("email", email, settings);
+    }
+
+    Optional<String> findByUsername(String username, Map<String, String> settings) {
+        return findChannel("username", username, settings);
+    }
+
+    private Optional<String> findChannel(String field, String address, Map<String, String> settings) {
+        String key = cacheKey(field, address, settings);
         String cached = channelIds.getIfPresent(key);
         if (cached != null) {
             return Optional.of(cached);
         }
-        Optional<String> channelId = resolveDirectChannelId(email, settings);
+        Optional<String> channelId = resolveDirectChannelId(field, address, settings);
         channelId.ifPresentOrElse(
                 id -> {
                     channelIds.put(key, id);
-                    log.debug("Mattermost: канал для {} найден и закеширован ({})", email, id);
+                    log.debug("Mattermost: канал для {} найден и закеширован ({})", address, id);
                 },
-                () -> log.debug("Mattermost: пользователь {} не найден", email));
+                () -> log.debug("Mattermost: пользователь {} не найден", address));
         return channelId;
     }
 
@@ -113,9 +121,9 @@ public class MattermostClient {
      * получен. Без них смена домена или бота-отправителя оставляла бы в кеше
      * до 12 часов id каналов чужого сервера.
      */
-    private String cacheKey(String email, Map<String, String> settings) {
+    private String cacheKey(String field, String address, Map<String, String> settings) {
         return value(ChannelKeys.MATTERMOST_DOMAIN, settings) + '\u0000'
-                + value(ChannelKeys.MATTERMOST_BOT_ID, settings) + '\u0000' + email;
+                + value(ChannelKeys.MATTERMOST_BOT_ID, settings) + '\u0000' + field + '/' + address;
     }
 
     /**
@@ -124,19 +132,28 @@ public class MattermostClient {
      * и записывать результат проверки в рабочий кеш нельзя.
      */
     public void sendTest(String email, String text, Map<String, String> settings) {
+        sendTestTo("email", email, text, settings);
+    }
+
+    void sendTestByUsername(String username, String text, Map<String, String> settings) {
+        sendTestTo("username", username, text, settings);
+    }
+
+    private void sendTestTo(String field, String address, String text, Map<String, String> settings) {
         if (settings.keySet().containsAll(java.util.Set.of(ChannelKeys.MATTERMOST_DOMAIN, ChannelKeys.MATTERMOST_TOKEN, ChannelKeys.MATTERMOST_BOT_ID))) {
-            sendTestSnapshot(email, text, Map.copyOf(settings));
+            sendTestSnapshot(field, address, text, Map.copyOf(settings));
             return;
         }
         Map<String, String> merged = new java.util.HashMap<>(configuration());
         settings.forEach((key, value) -> { if (value != null && !value.isBlank()) merged.put(key, value); });
-        sendTestSnapshot(email, text, Map.copyOf(merged));
+        sendTestSnapshot(field, address, text, Map.copyOf(merged));
     }
 
-    private void sendTestSnapshot(String email, String text, Map<String, String> settings) {
-        String channelId = resolveDirectChannelId(email, settings)
+    private void sendTestSnapshot(String field, String address, String text, Map<String, String> settings) {
+        String channelId = resolveDirectChannelId(field, address, settings)
                 .orElseThrow(() -> new MattermostException(
-                        "Пользователь с таким email не найден в Mattermost"));
+                        "username".equals(field) ? "Пользователь с таким логином не найден в Mattermost"
+                                : "Пользователь с таким email не найден в Mattermost"));
         postMessage(value(ChannelKeys.MATTERMOST_DOMAIN, settings),
                 value(ChannelKeys.MATTERMOST_TOKEN, settings), channelId, text);
     }
@@ -147,23 +164,23 @@ public class MattermostClient {
         return fromForm == null ? "" : fromForm;
     }
 
-    private Optional<String> resolveDirectChannelId(String email, Map<String, String> settings) {
+    private Optional<String> resolveDirectChannelId(String field, String address, Map<String, String> settings) {
         String domain = value(ChannelKeys.MATTERMOST_DOMAIN, settings);
         String token  = value(ChannelKeys.MATTERMOST_TOKEN, settings);
         String botId  = value(ChannelKeys.MATTERMOST_BOT_ID, settings);
 
         HttpResponse<String> userResp = get(domain, token,
-                "/api/v4/users/email/" + URLEncoder.encode(email, StandardCharsets.UTF_8));
+                "/api/v4/users/" + field + "/" + URLEncoder.encode(address, StandardCharsets.UTF_8));
         if (userResp.statusCode() == 404) {
             return Optional.empty();
         }
-        requireSuccess(userResp);
+        requireSuccess(userResp, "username".equals(field) ? "поиск по логину" : "поиск по email");
         String userId = extractId(userResp.body());
 
         // POST /api/v4/channels/direct — идемпотентно, возвращает существующий канал
         String body = "[" + JsonUtil.jsonString(botId) + "," + JsonUtil.jsonString(userId) + "]";
         HttpResponse<String> chanResp = post(domain, token, "/api/v4/channels/direct", body);
-        requireSuccess(chanResp);
+        requireSuccess(chanResp, "открытие личного канала");
 
         return Optional.of(extractId(chanResp.body()));
     }
@@ -173,11 +190,15 @@ public class MattermostClient {
      * и тогда сохранённый id перестаёт работать до следующего резолва.
      */
     public void forgetChannel(String email) {
-        channelIds.invalidate(cacheKey(email, configuration()));
+        channelIds.invalidate(cacheKey("email", email, configuration()));
     }
 
     public void forgetChannel(String email, Map<String, String> settings) {
-        channelIds.invalidate(cacheKey(email, settings));
+        channelIds.invalidate(cacheKey("email", email, settings));
+    }
+
+    void forgetUsername(String username, Map<String, String> settings) {
+        channelIds.invalidate(cacheKey("username", username, settings));
     }
 
     /** Отправляет сообщение в канал. Бросает {@link MattermostException} при сбое. */
@@ -193,7 +214,7 @@ public class MattermostClient {
     private void postMessage(String domain, String token, String channelId, String text) {
         String body = "{\"channel_id\":" + JsonUtil.jsonString(channelId)
                 + ",\"message\":" + JsonUtil.jsonString(trimToLimit(text)) + "}";
-        requireSuccess(post(domain, token, "/api/v4/posts", body));
+        requireSuccess(post(domain, token, "/api/v4/posts", body), "отправка сообщения");
         log.debug("Сообщение отправлено в канал {}", channelId);
     }
 
@@ -255,9 +276,10 @@ public class MattermostClient {
      * {@code error} проверочной отправки и в plugin.log, а домен задаёт он же —
      * это превращало проверку канала в чтение ответов произвольного хоста.
      */
-    private static void requireSuccess(HttpResponse<String> resp) {
+    private static void requireSuccess(HttpResponse<String> resp, String operation) {
         int status = resp.statusCode();
         if (status < 200 || status >= 300) {
+            log.warn("Mattermost: {}, HTTP {}", operation, status);
             throw new MattermostException("Mattermost API вернул статус " + status);
         }
     }

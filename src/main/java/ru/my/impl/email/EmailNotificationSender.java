@@ -16,6 +16,7 @@ import ru.my.model.TestMessages;
 
 import javax.inject.Inject;
 import javax.inject.Named;
+import java.util.Locale;
 import java.util.Map;
 
 @Named
@@ -56,7 +57,7 @@ public class EmailNotificationSender implements NotificationSender {
             throw new IllegalStateException(
                     "У пользователя " + recipient.getKey() + " не указан email в Jira");
         }
-        Email email = new Email(address);
+        Email email = new Email(address.toLowerCase(Locale.ROOT));
         email.setSubject(subject == null || subject.isBlank() ? SUBJECT : subject);
         email.setBody(message);
         email.setMimeType("text/html");
@@ -89,7 +90,7 @@ public class EmailNotificationSender implements NotificationSender {
     @Override
     public void sendTestTo(String email, String message, Map<String, String> settings) {
         requireSmtpServer();
-        Email letter = new Email(email);
+        Email letter = new Email(email.toLowerCase(Locale.ROOT));
         letter.setSubject(TestMessages.EMAIL_SUBJECT);
         letter.setBody(message);
         letter.setMimeType("text/html");

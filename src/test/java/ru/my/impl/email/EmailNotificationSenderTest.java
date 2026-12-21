@@ -38,6 +38,23 @@ public class EmailNotificationSenderTest {
     }
 
     @Test
+    public void stageLoginUsesLowercaseProfileAddress() {
+        ApplicationUser user = mockUser("AlIce@Example.COM");
+        when(user.getName()).thenReturn("stgAlice");
+        sender.send(user, "hello");
+        verify(mailQueue).addItem(argThat(item -> item instanceof com.atlassian.mail.queue.SingleMailQueueItem letter
+                && "alice@example.com".equals(letter.getEmail().getTo())));
+    }
+
+    @Test
+    public void testMessagesUseLowercaseAddresses() {
+        sender.sendTest(mockUser("AlIce@Example.COM"), "test", Map.of());
+        sender.sendTestTo("ALICE@Example.com", "test", Map.of());
+        verify(mailQueue, times(2)).addItem(argThat(item -> item instanceof com.atlassian.mail.queue.SingleMailQueueItem letter
+                && "alice@example.com".equals(letter.getEmail().getTo())));
+    }
+
+    @Test
     public void addsItemToQueueForUserWithEmail() {
         sender.send(mockUser("alice@example.com"), "<html>body</html>");
 

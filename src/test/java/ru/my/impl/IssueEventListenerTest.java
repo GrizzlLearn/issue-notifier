@@ -224,49 +224,9 @@ public class IssueEventListenerTest {
                 any(), any(), eq(NotificationAction.COMMENT_ADDED), eq(List.of()), anyMap(), eq(List.of()), any(), any(DeliveryProgress.class));
     }
 
-    private void stagePrefixEnabled() {
-        org.mockito.Mockito.when(adminSettingsService.get("testing.environment", "prod")).thenReturn("stage");
-        org.mockito.Mockito.when(adminSettingsService.get("testing.stripPrefix", "false")).thenReturn("true");
-        org.mockito.Mockito.when(adminSettingsService.get("testing.prefix", "stg")).thenReturn("stg");
-    }
-
     @Test
-    public void stageSelfMentionTargetsOnlyUnprefixedAccount() {
-        stagePrefixEnabled();
-        org.mockito.Mockito.when(adminSettingsService.get("testing.selfMention", "false")).thenReturn("true");
-        ApplicationUser target = mock(ApplicationUser.class);
-        org.mockito.Mockito.when(userManager.getUserByName("Alice")).thenReturn(target);
-        IssueEvent event = commentEvent("[~stgAlice] [~Alice]");
-        org.mockito.Mockito.when(event.getUser().getName()).thenReturn("stgAlice");
-        route(event);
-        verify(userManager, never()).getUserByName("stgAlice");
-        verify(notificationService).processAction(any(), any(), eq(NotificationAction.MENTION),
-                eq(List.of(target)), anyMap(), any(), any(), any(DeliveryProgress.class));
-    }
-
-    @Test
-    public void mappingCannotBypassDisabledSelfMention() {
-        stagePrefixEnabled();
-        IssueEvent event = commentEvent("[~stgAlice]");
-        org.mockito.Mockito.when(event.getUser().getName()).thenReturn("stgAlice");
-        route(event);
-        verify(userManager, never()).getUserByName(any());
-        verify(notificationService, never()).processAction(any(), any(), eq(NotificationAction.MENTION),
-                any(), anyMap(), any(), any(), any(DeliveryProgress.class));
-    }
-
-    @Test
-    public void missingTargetDoesNotFallBackToStageAccount() {
-        stagePrefixEnabled();
-        route(commentEvent("[~stgAlice]"));
-        verify(userManager).getUserByName("Alice");
-        verify(userManager, never()).getUserByName("stgAlice");
-    }
-
-    @Test
-    public void prodKeepsExactLogin() {
+    public void mentionsAlwaysResolveOriginalJiraLogin() {
         ApplicationUser user = mock(ApplicationUser.class);
-        org.mockito.Mockito.when(adminSettingsService.get("testing.environment", "prod")).thenReturn("prod");
         org.mockito.Mockito.when(userManager.getUserByName("stgAlice")).thenReturn(user);
         route(commentEvent("[~stgAlice]"));
         verify(userManager, never()).getUserByName("Alice");

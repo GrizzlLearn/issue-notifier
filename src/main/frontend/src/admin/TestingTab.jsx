@@ -35,18 +35,18 @@ export default function TestingTab({ values, setValue }) {
         <div className="description">Действует при создании и редактировании комментария.</div>
       </div>
       <div className="field-group">
-        {option('testing.stripPrefix', 'Убирать префикс логина Jira у получателей упоминаний')}
+        {option('testing.stripPrefix', 'Убирать префикс логина Jira при отправке в Mattermost')}
         <div className="description">
           <label htmlFor="in-stage-prefix">Префикс </label>
           <select id="in-stage-prefix" className="select" disabled={!stage || !strip} value={prefix}
                   onChange={e => setValue('testing.prefix', e.target.value)}>
             {['stg', 'stg-', 'stg_', 'stg.'].map(value => <option key={value}>{value}</option>)}
           </select>
-          {' '}<code>{prefix}Ivan</code> → <code>Ivan</code>
+          {' '}<code>{prefix}Ivan</code> → <code>ivan</code>
         </div>
         <div className="description">
-          Плагин ищет получателя по логину без префикса. Если такой учётной записи в Jira нет, уведомление пропускается.
-          Email и ID чата Telegram не меняются.
+          Для логинов с префиксом Mattermost ищет получателя по логину без префикса.
+          В остальных случаях используется email. Почта и Telegram работают как обычно.
         </div>
       </div>
     </fieldset>

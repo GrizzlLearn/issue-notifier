@@ -284,6 +284,11 @@ public class AdminSettingsResource {
                 settings.put(key, saved.getOrDefault(key, ""));
             }
         }
+        if (channel == NotificationChannel.MATTERMOST) {
+            for (String key : List.of(TestingSettings.ENV, TestingSettings.STRIP, TestingSettings.PREFIX)) {
+                if (saved.containsKey(key)) settings.putIfAbsent(key, saved.get(key));
+            }
+        }
         settings = Map.copyOf(settings);
         // домен приходит из формы и уходит в HTTP-запрос: без проверки проверочная
         // отправка ходила бы по любому адресу, включая внутренние (PUT его проверяет)

@@ -212,6 +212,11 @@ public class NotificationServiceImpl implements NotificationService {
         requireDelivered(failures, List.of());
     }
 
+    private static void logAction(NotificationAction action, String message, Object... args) {
+        if (action == NotificationAction.MENTION) log.info(message, args);
+        else log.debug(message, args);
+    }
+
     @Override
     public List<ApplicationUser> processAction(Issue issue, ApplicationUser author, NotificationAction action,
                                                List<ApplicationUser> recipients, Map<String, String> placeholders,
@@ -221,7 +226,7 @@ public class NotificationServiceImpl implements NotificationService {
         // настроек вместо чтения флага, области и получателей по отдельности
         ProjectContext context = contextOf(issue, adminSettingsService);
         if (!context.isEnabled(action)) {
-            log.debug("Задача {}: действие {} выключено в контексте проектов «{}»",
+            logAction(action, "Задача {}: действие {} выключено в контексте проектов «{}»",
                     issue.getKey(), action, context.name());
             return List.of();
         }
@@ -251,7 +256,7 @@ public class NotificationServiceImpl implements NotificationService {
         if (scope != null && scope.commentId() != null && comment == null) {
             // комментарий удалён или не прочитан: рассказывать не о чем, а рассылка
             // без него молча осталась бы без проверки прав на него
-            log.debug("Задача {}: комментарий {} недоступен, уведомления о действии {} не рассылаем",
+            logAction(action, "Задача {}: комментарий {} недоступен, уведомления о действии {} не рассылаем",
                     issue.getKey(), scope.commentId(), action);
             return List.of();
         }
@@ -278,6 +283,11 @@ public class NotificationServiceImpl implements NotificationService {
                         && (textMode == CommentTextMode.SHOWN || !r.settings().isCommentTextHidden());
                 Map<String, String> values = withText ? placeholders : withoutCommentText(placeholders);
 
+                if (r.settings().getChannels().isEmpty()) {
+                    logAction(action, "Задача {}: {} пропущено для {}, в личных настройках не выбраны каналы",
+                            issue.getKey(), action, r.user().getKey());
+                    continue;
+                }
                 boolean sent = false;
                 // Set защищает от двойной отправки при дублях в List<NotificationChannel>
                 for (NotificationChannel channel : new LinkedHashSet<>(r.settings().getChannels())) {
@@ -285,7 +295,7 @@ public class NotificationServiceImpl implements NotificationService {
                     if (Boolean.TRUE.equals(channelCache.get(channel))) {
                         sent |= sendAction(issue.getKey(), action, channel, r.user(), values, withText, failures, progress);
                     } else {
-                        log.debug("Задача {}: {} пропущено для {}, канал {} отключён", issue.getKey(),
+                        logAction(action, "Задача {}: {} пропущено для {}, канал {} отключён", issue.getKey(),
                                 action, r.user().getKey(), channel);
                     }
                 }
@@ -298,7 +308,7 @@ public class NotificationServiceImpl implements NotificationService {
                 failures.add(NotificationErrors.context(action.title() + "; получатель " + r.user().getKey(), e));
             }
         }
-        log.debug("Задача {}: {}, кандидатов {}, уведомлено {}, ошибок {}", issue.getKey(), action,
+        logAction(action, "Задача {}: {}, кандидатов {}, уведомлено {}, ошибок {}", issue.getKey(), action,
                 base.size(), notified.size(), failures.size());
         requireDelivered(failures, notified);
         return List.copyOf(notified);
@@ -363,7 +373,7 @@ public class NotificationServiceImpl implements NotificationService {
                 : ActionTemplates.templateKey(action, channel);
         String template = adminSettingsService.get(templateKey, "");
         if (template.isBlank()) {
-            log.debug("Задача {}: {} через {} пропущено, пустой шаблон {}", issueKey, action, channel, templateKey);
+            logAction(action, "Задача {}: {} через {} пропущено, пустой шаблон {}", issueKey, action, channel, templateKey);
             return false;
         }
         NotificationSender sender = senders.get(channel);
@@ -491,13 +501,18 @@ public class NotificationServiceImpl implements NotificationService {
             log.debug("Задача {}: разрешено упоминание себя для {}", issue.getKey(), candidate.getKey());
         }
         if (isAuthor && !allowSelfMention) {
-            log.debug("Задача {}: {} отсеян как автор изменения", issue.getKey(), candidate.getKey());
+            if (applyUserProjectFilter) {
+                log.debug("Задача {}: {} отсеян как автор изменения", issue.getKey(), candidate.getKey());
+            } else {
+                log.info("Задача {}: {} отсеян как автор, самоуведомление не разрешено", issue.getKey(), candidate.getKey());
+            }
             return;
         }
 
         UserSettings candidateSettings = userSettingsService.getSettings(candidate);
         if (!candidateSettings.isEnabled()) {
-            log.debug("{} отсеян: уведомления выключены в личных настройках", candidate.getKey());
+            log.info("Задача {}: у {} уведомления выключены в личных настройках (enabled=false)",
+                    issue.getKey(), candidate.getKey());
             return;
         }
         if (applyUserProjectFilter && !isProjectIncluded(candidateSettings, issue)) {

@@ -93,6 +93,11 @@ function ChannelTestButton({ section, values, onTested }) {
       const settings = Object.fromEntries(
         section.fields.filter(f => !f.isSetKey || values[f.key]).map(f => [f.key, values[f.key] || ''])
       );
+      if (section.channel === 'MATTERMOST') {
+        for (const key of ['testing.environment', 'testing.stripPrefix', 'testing.prefix']) {
+          settings[key] = values[key];
+        }
+      }
       const message = await testChannel(section.channel, settings, recipientType,
         recipientType === 'me' ? '' : recipient.trim());
       if (alive.current) {
@@ -150,7 +155,7 @@ function ChannelTestButton({ section, values, onTested }) {
 
       <div style={hintStyle}>
         {section.channel === 'MATTERMOST'
-          ? 'В Mattermost получатель ищется по адресу почты — своей или указанной. '
+          ? 'Для пользователя Jira учитывается префикс из вкладки «Тестирование». Email приводится к нижнему регистру. '
           : ''}
         Проверяются значения из формы, сохранять их для этого не нужно; пустое поле
         токена означает «взять сохранённый». Без успешной проверки включённый канал
