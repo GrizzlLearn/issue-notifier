@@ -101,7 +101,7 @@ public class NotificationServiceImpl implements NotificationService {
             DelegationService delegationService,
             AdminSettingsService adminSettingsService,
             List<MessageFormatter> formatters,
-            List<NotificationSender> senders) {
+            NotificationSenderRegistry senders) {
         this.watcherManager = watcherManager;
         this.customFieldManager = customFieldManager;
         this.permissionManager = permissionManager;
@@ -111,7 +111,7 @@ public class NotificationServiceImpl implements NotificationService {
         this.delegationService = delegationService;
         this.adminSettingsService = adminSettingsService;
         this.formatters = buildFormatterMap(formatters);
-        this.senders = buildSenderMap(senders);
+        this.senders = senders.byChannel();
         log.info("Зарегистрированы каналы: форматтеры={}, отправщики={}",
                 this.formatters.keySet(), this.senders.keySet());
     }
@@ -147,18 +147,6 @@ public class NotificationServiceImpl implements NotificationService {
             if (prev != null) {
                 log.warn("Конфликт форматтеров для канала {}: {} перезаписан {}",
                         f.channel(), prev.getClass().getSimpleName(), f.getClass().getSimpleName());
-            }
-        }
-        return Map.copyOf(map);
-    }
-
-    private static Map<NotificationChannel, NotificationSender> buildSenderMap(List<NotificationSender> list) {
-        Map<NotificationChannel, NotificationSender> map = new EnumMap<>(NotificationChannel.class);
-        for (NotificationSender s : list) {
-            NotificationSender prev = map.put(s.channel(), s);
-            if (prev != null) {
-                log.warn("Конфликт отправщиков для канала {}: {} перезаписан {}",
-                        s.channel(), prev.getClass().getSimpleName(), s.getClass().getSimpleName());
             }
         }
         return Map.copyOf(map);

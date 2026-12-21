@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.my.api.AdminSettingsService;
 import ru.my.api.NotificationSender;
+import ru.my.impl.NotificationSenderRegistry;
 import ru.my.model.ActionTemplates;
 import ru.my.model.CommentTextMode;
 import ru.my.model.LoggingSettings.Area;
@@ -134,16 +135,12 @@ public class AdminSettingsResource {
             @ComponentImport GlobalPermissionManager globalPermissionManager,
             AdminSettingsService adminSettingsService,
             @ComponentImport UserManager userManager,
-            List<NotificationSender> senders) {
+            NotificationSenderRegistry senders) {
         this.authContext = authContext;
         this.globalPermissionManager = globalPermissionManager;
         this.adminSettingsService = adminSettingsService;
         this.userManager = userManager;
-        Map<NotificationChannel, NotificationSender> byChannel = new LinkedHashMap<>();
-        for (NotificationSender sender : senders) {
-            byChannel.put(sender.channel(), sender);
-        }
-        this.senders = Map.copyOf(byChannel);
+        this.senders = senders.byChannel();
     }
 
     @GET

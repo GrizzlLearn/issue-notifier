@@ -11,6 +11,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import ru.my.api.AdminSettingsService;
 import ru.my.api.NotificationSender;
+import ru.my.impl.NotificationSenderRegistry;
 import ru.my.model.ActionTemplates;
 import org.mockito.ArgumentCaptor;
 import ru.my.model.ChannelKeys;
@@ -46,7 +47,7 @@ public class AdminSettingsResourceTest {
     public void setUp() {
         lenient().when(telegramSender.channel()).thenReturn(NotificationChannel.TELEGRAM);
         resource = new AdminSettingsResource(authContext, globalPermissionManager, adminSettingsService,
-                userManager, List.of(telegramSender));
+                userManager, new NotificationSenderRegistry(List.of(telegramSender)));
         when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, admin)).thenReturn(true);
         when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, regular)).thenReturn(false);
         when(adminSettingsService.get(anyString(), anyString())).thenReturn("");
