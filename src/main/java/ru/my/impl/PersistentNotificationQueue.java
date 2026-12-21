@@ -174,28 +174,36 @@ public class PersistentNotificationQueue implements JobRunner {
                         throw failure;
                     }
                 });
+                log.debug("Задание уведомлений {}: начало обработки, предыдущих попыток {}", id, row.getAttempts());
                 handler.accept(row.getPayload(), progress);
                 if (Thread.currentThread().isInterrupted()) return;
                 ao.executeInTransaction(() -> {
                     ao.delete(row);
                     return null;
                 });
+                log.debug("Задание уведомлений {} обработано", id);
             } catch (RuntimeException e) {
                 if (stopped || Thread.currentThread().isInterrupted()) return;
                 int attempts = row.getAttempts() == Integer.MAX_VALUE ? Integer.MAX_VALUE : row.getAttempts() + 1;
+                boolean quarantine = e instanceof ru.my.model.CorruptQueuedDataException;
+                String reason = quarantine ? "Некорректные сохранённые данные: событие помещено в карантин"
+                        : NotificationErrors.summarize(e);
                 long delaySeconds = Math.min(300, 1L << Math.min(9, attempts));
                 ao.executeInTransaction(() -> {
-                    if (e instanceof ru.my.model.CorruptQueuedDataException) row.setQuarantinedAt(new Date());
+                    if (quarantine) row.setQuarantinedAt(new Date());
                     row.setAttempts(attempts);
-                    row.setLastError(e instanceof ru.my.model.CorruptQueuedDataException
-                            ? "Некорректные сохранённые данные: событие помещено в карантин" : NotificationErrors.summarize(e));
+                    row.setLastError(reason);
                     row.setLastFailedAt(new Date());
                     row.setAvailableAt(new Date(System.currentTimeMillis() + delaySeconds * 1_000));
                     row.save();
                     return null;
                 });
-                log.warn("Задание уведомлений {}: {}, попытка {} ({})", id,
-                        e instanceof ru.my.model.CorruptQueuedDataException ? "карантин" : "отложено", attempts, e.getClass().getSimpleName());
+                if (quarantine) {
+                    log.error("Задание уведомлений {}: {}", id, reason);
+                } else {
+                    log.warn("Задание уведомлений {}: попытка {}, повтор через {} с. Причина: {}",
+                            id, attempts, delaySeconds, reason);
+                }
             }
         } catch (RuntimeException e) {
             log.warn("Задание уведомлений {} осталось в очереди ({})", id, e.getClass().getSimpleName());

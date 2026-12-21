@@ -116,6 +116,11 @@ public class IssueEventListener {
                     : event.getParams().get(CommentManager.EVENT_ORIGINAL_COMMENT_PARAMETER);
             if (original instanceof Comment before && before.getBody() != null && comment.getBody() != null) {
                 addedMentions = MentionParser.added(before.getBody(), comment.getBody());
+                log.debug("Задача {}: правка комментария {}, новых упоминаний {}",
+                        issue.getKey(), comment.getId(), addedMentions.size());
+            } else {
+                log.warn("Задача {}: нет текста для сравнения версий комментария {}, упоминания пропущены",
+                        issue.getKey(), comment.getId());
             }
         }
         boolean hasComment = comment != null && (EventType.ISSUE_COMMENTED_ID.equals(typeId) || !addedMentions.isEmpty());
@@ -185,7 +190,10 @@ public class IssueEventListener {
         boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(event.typeId());
         // свойство комментария — запрос в БД, поэтому читается в рабочем потоке
         boolean internal = CommentVisibility.isServiceDeskInternal(commentId, entityProperties);
-        if (edited && internal) return;
+        if (edited && internal) {
+            log.debug("Задача {}: правка внутреннего комментария {} пропущена", issue.getKey(), commentId);
+            return;
+        }
         CommentScope scope = new CommentScope(commentId, internal);
 
         // текст комментария с ограничением по группе или роли не идёт в значения
@@ -201,7 +209,10 @@ public class IssueEventListener {
             return;
         }
 
-        List<ApplicationUser> mentioned = resolveUsers(edited ? event.addedMentions() : MentionParser.parse(event.commentBody()));
+        List<String> names = edited ? event.addedMentions() : MentionParser.parse(event.commentBody());
+        List<ApplicationUser> mentioned = resolveUsers(names);
+        log.debug("Задача {}: комментарий {}, упоминаний {}, найдено пользователей {}",
+                issue.getKey(), commentId, names.size(), mentioned.size());
         List<ApplicationUser> notified = new ArrayList<>();
         List<Exception> failures = new ArrayList<>();
         if (!mentioned.isEmpty()) {

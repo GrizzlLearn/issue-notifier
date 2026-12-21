@@ -279,7 +279,10 @@ public class NotificationServiceImpl implements NotificationService {
                 for (NotificationChannel channel : new LinkedHashSet<>(r.settings().getChannels())) {
                     checkInterrupted();
                     if (Boolean.TRUE.equals(channelCache.get(channel))) {
-                        sent |= sendAction(action, channel, r.user(), values, withText, failures, progress);
+                        sent |= sendAction(issue.getKey(), action, channel, r.user(), values, withText, failures, progress);
+                    } else {
+                        log.debug("Задача {}: {} пропущено для {}, канал {} отключён", issue.getKey(),
+                                action, r.user().getKey(), channel);
                     }
                 }
                 if (sent) {
@@ -287,10 +290,12 @@ public class NotificationServiceImpl implements NotificationService {
                 }
             } catch (Exception e) {
                 log.warn("Задача {}: уведомление о действии {} для {} не отправлено: {}",
-                        issue.getKey(), action, r.user().getKey(), describe(e));
+                        issue.getKey(), action, r.user().getKey(), NotificationErrors.summarize(e));
                 failures.add(NotificationErrors.context(action.title() + "; получатель " + r.user().getKey(), e));
             }
         }
+        log.debug("Задача {}: {}, кандидатов {}, уведомлено {}, ошибок {}", issue.getKey(), action,
+                base.size(), notified.size(), failures.size());
         requireDelivered(failures, notified);
         return List.copyOf(notified);
     }
@@ -308,7 +313,7 @@ public class NotificationServiceImpl implements NotificationService {
         try {
             return commentManager.getCommentById(scope.commentId());
         } catch (RuntimeException e) {
-            log.debug("Комментарий {} не прочитан: {}", scope.commentId(), e.getMessage());
+            log.debug("Комментарий {} не прочитан: {}", scope.commentId(), NotificationErrors.summarize(e));
             throw e;
         }
     }
@@ -343,9 +348,9 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /** @return {@code true} — сообщение ушло; иначе шаблон пуст, канала нет или отправка упала. */
-    // В логах — ключ пользователя, а не имя и не email: WARN в plugin.log доступен
+    // В логах — ключ пользователя, а не имя и не email: WARN в issue-notifier.log доступен
     // всем, кто читает логи, а связка «кто получает уведомления + его email» лишняя
-    private boolean sendAction(NotificationAction action, NotificationChannel channel,
+    private boolean sendAction(String issueKey, NotificationAction action, NotificationChannel channel,
                                ApplicationUser recipient, Map<String, String> placeholders,
                                boolean withText, List<Exception> failures, DeliveryProgress progress) {
         if (progress.delivered(action, channel, recipient.getKey())) return true;
@@ -354,22 +359,23 @@ public class NotificationServiceImpl implements NotificationService {
                 : ActionTemplates.templateKey(action, channel);
         String template = adminSettingsService.get(templateKey, "");
         if (template.isBlank()) {
-            // шаблон не задан администратором — по этому каналу не шлём
+            log.debug("Задача {}: {} через {} пропущено, пустой шаблон {}", issueKey, action, channel, templateKey);
             return false;
         }
         NotificationSender sender = senders.get(channel);
         if (sender == null) {
-            log.debug("Отправщик не найден для канала {}, действие {} пропущено", channel, action);
+            log.warn("Задача {}: нет отправителя для {}, действие {} пропущено", issueKey, channel, action);
             return false;
         }
         try {
             deliver(sender, recipient, subjectFor(action, channel, placeholders),
                     ActionTemplates.render(template, placeholders, channel));
             progress.record(action, channel, recipient.getKey());
+            log.info("Задача {}: {} отправлено через {} для {}", issueKey, action, channel, recipient.getKey());
             return true;
         } catch (Exception e) {
-            log.warn("Ошибка отправки уведомления о действии {} через {} для {}: {}",
-                    action, channel, recipient.getKey(), describe(e));
+            log.warn("Задача {}: ошибка отправки {} через {} для {}: {}",
+                    issueKey, action, channel, recipient.getKey(), NotificationErrors.summarize(e));
             failures.add(NotificationErrors.delivery(action, channel, recipient.getKey(), e));
             return false;
         }
@@ -462,7 +468,7 @@ public class NotificationServiceImpl implements NotificationService {
                 // сбой у одного кандидата (чтение настроек, делегирование, права)
                 // не должен стоить уведомлений всем остальным
                 log.warn("Задача {}: кандидат {} пропущен из-за ошибки: {}",
-                        issue.getKey(), candidate.getKey(), describe(e));
+                        issue.getKey(), candidate.getKey(), NotificationErrors.summarize(e));
                 failures.add(NotificationErrors.context("Отбор получателей; пользователь " + candidate.getKey(), e));
             }
         }
@@ -569,7 +575,7 @@ public class NotificationServiceImpl implements NotificationService {
         NotificationSender sender = senders.get(channel);
 
         if (formatter == null || sender == null) {
-            log.debug("Форматтер или отправщик не найден для канала {}, пропускаем", channel);
+            log.warn("Задача {}: нет форматтера или отправителя для {}", issue.getKey(), channel);
             return;
         }
 
@@ -577,11 +583,11 @@ public class NotificationServiceImpl implements NotificationService {
             String message = messages.computeIfAbsent(channel, c -> formatter.format(issue, diff));
             deliver(sender, recipient, subjectFor(issue, channel), message);
             progress.record(null, channel, recipient.getKey());
-            log.debug("Задача {}: уведомление отправлено {} через {}",
+            log.info("Задача {}: уведомление отправлено {} через {}",
                     issue.getKey(), recipient.getKey(), channel);
         } catch (Exception e) {
-            log.warn("Ошибка отправки уведомления через {} для {}: {}",
-                    channel, recipient.getKey(), describe(e));
+            log.warn("Задача {}: ошибка отправки уведомления через {} для {}: {}",
+                    issue.getKey(), channel, recipient.getKey(), NotificationErrors.summarize(e));
             failures.add(NotificationErrors.delivery(null, channel, recipient.getKey(), e));
         }
     }
@@ -619,14 +625,6 @@ public class NotificationServiceImpl implements NotificationService {
 
     private static void requireDelivered(List<Exception> failures, List<ApplicationUser> notified) {
         if (!failures.isEmpty()) throw new NotificationDeliveryException(failures, notified);
-    }
-
-    /**
-     * Причина сбоя для лога. У {@code NullPointerException} и ряда сетевых
-     * исключений сообщения нет, и в логе оставалось бы «не отправлено: null».
-     */
-    private static String describe(Exception e) {
-        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
     }
 
     /** Пара (получатель, его настройки) для однократной отправки. */

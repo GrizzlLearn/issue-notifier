@@ -41,7 +41,7 @@ import java.util.stream.Collectors;
 /**
  * Свой файл лога и ручка подробного логирования.
  * <p>
- * Логирование Jira 9.x — это Log4j 2, а slf4j в плагине пишет через него же. Поэтому
+ * Логирование Jira 10.3.5 — это Log4j 2, а slf4j в плагине пишет через него же. Поэтому
  * плагину не нужна обёртка над логгером: код пишет обычные {@code log.debug(...)},
  * а ручка в админке просто меняет уровень логгера {@code ru.my}. Выключенный DEBUG
  * не стоит ничего — log4j отбрасывает запись до форматирования аргументов.
@@ -123,7 +123,7 @@ public class PluginLogging {
             case RECIPIENTS -> names(NotificationServiceImpl.class, IssueEventListener.class,
                     IssueRecipients.class, DelegationServiceImpl.class,
                     UserSettingsServiceImpl.class, CommentVisibility.class);
-            case SCHEDULER -> names(TelegramPollingService.class);
+            case SCHEDULER -> names(TelegramPollingService.class, PersistentNotificationQueue.class);
             // здесь классов много и они однородные — берём пакеты целиком
             case REST -> List.of(UserSettingsResource.class.getPackageName(),
                     AdminSettingsServlet.class.getPackageName());

@@ -30,7 +30,7 @@ public final class LoggingSettings {
         CHANNELS("logging.channels", "Каналы: обращения к Mattermost, Telegram и почте"),
         RECIPIENTS("logging.recipients", "Отбор получателей и делегирование"),
         REST("logging.rest", "Запросы из интерфейса: настройки, контексты, справочники"),
-        SCHEDULER("logging.scheduler", "Планировщик: опрос Telegram");
+        SCHEDULER("logging.scheduler", "Планировщик: очередь уведомлений и опрос Telegram");
 
         private final String key;
         private final String label;

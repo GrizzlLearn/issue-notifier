@@ -13,7 +13,7 @@ const LOG_AREAS = [
   ['logging.rest', 'Запросы из интерфейса',
     'Кто открыл настройки, что сохранил, какие справочники запрашивал.'],
   ['logging.scheduler', 'Планировщик',
-    'Опрос Telegram: такты, сдвиг offset, ответы на /start.'],
+    'Обработка очереди уведомлений, опрос Telegram и ответы на /start.'],
 ];
 
 export default function DiagnosticsTab({ values, setValue }) {
@@ -45,6 +45,8 @@ export default function DiagnosticsTab({ values, setValue }) {
 
       <div className="description">
         Файл лога: <code>&lt;jira-home&gt;/log/issue-notifier.log</code>.
+        Отправки, предупреждения и ошибки плагина записываются при любых настройках.
+        Галочки включают подробности. Причины пропуска уведомлений видны в разделе «Отбор получателей и делегирование».
         Предупреждения и ошибки дополнительно дублируются в <code>atlassian-jira.log</code>.
         Тексты задач и комментариев в лог не попадают, токены маскируются.
         Применяется сразу после сохранения, перезапуск Jira не нужен.
