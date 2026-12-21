@@ -1,6 +1,7 @@
 package ru.my.api;
 
 import ru.my.model.NotificationChannel;
+import ru.my.model.NotificationAction;
 
 /**
  * Сервис глобальных настроек плагина.
@@ -9,11 +10,15 @@ import ru.my.model.NotificationChannel;
  */
 public interface AdminSettingsService {
 
-    String DELEGATION_ENABLED_KEY = "delegation.enabled";
+    String DELEGATION_ENABLED_KEY = "features.delegation";
 
-    // До появления настройки делегирование всегда было доступно.
     static boolean delegationEnabled(AdminSettingsService settings) {
-        return !"false".equals(settings.get(DELEGATION_ENABLED_KEY, "true"));
+        return Boolean.parseBoolean(settings.get(DELEGATION_ENABLED_KEY, "false"));
+    }
+
+    static boolean actionEnabled(AdminSettingsService settings, NotificationAction action) {
+        return action == NotificationAction.MENTION
+                || Boolean.parseBoolean(settings.get("features." + action.key(), "false"));
     }
 
     /**
@@ -27,6 +32,9 @@ public interface AdminSettingsService {
 
     /** Согласованный снимок сохранённых значений; отсутствующие ключи не включаются. */
     java.util.Map<String, String> snapshot();
+
+    /** Единый снимок параметров отправки Mattermost без настроек остальных каналов. */
+    java.util.Map<String, String> mattermostConfiguration();
 
     /** Атомарно сохраняет набор настроек. */
     void setAll(java.util.Map<String, String> values);

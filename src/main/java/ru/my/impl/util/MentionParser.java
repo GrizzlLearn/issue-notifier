@@ -27,6 +27,11 @@ public final class MentionParser {
     private MentionParser() {
     }
 
+    /** Для предварительного отбора достаточно первого совпадения. */
+    public static boolean hasMention(String text) {
+        return text != null && MENTION.matcher(text).find();
+    }
+
     /** Сравниваем со всем исходным текстом, даже если упоминаний было больше лимита. */
     public static List<String> added(String before, String after) {
         Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);

@@ -19,6 +19,16 @@ import static org.junit.Assert.*;
 
 /** Восстановление сохранённого события не зависит от объектов исходного Jira-события. */
 public class IssueEventListenerPoolTest {
+    private AdminSettingsService enabledSettings() {
+        var settings = mock(AdminSettingsService.class);
+        when(settings.get(startsWith("features."), eq("false"))).thenReturn("true");
+        var on = new ru.my.model.ProjectContext.ActionSetting(true, "");
+        var context = new ru.my.model.ProjectContext("default", "Default", java.util.Set.of(), java.util.Set.of(),
+                java.util.Map.of("mention", on, "commentAdded", on), java.util.Map.of());
+        when(settings.get(ru.my.model.ProjectContexts.KEY, "")).thenReturn(ru.my.model.ProjectContexts.format(List.of(context)));
+        return settings;
+    }
+
     @Test
     public void restoresEventAfterRestartAndPropagatesFailureForRetry() {
         IssueManager issues = mock(IssueManager.class);
@@ -28,7 +38,7 @@ public class IssueEventListenerPoolTest {
         when(issues.getIssueObject(42L)).thenReturn(issue);
         IssueEventListener listener = new IssueEventListener(mock(EventPublisher.class),
                 mock(PersistentNotificationQueue.class), issues, users, mock(ApplicationProperties.class),
-                mock(JsonEntityPropertyManager.class), service, mock(AdminSettingsService.class), new EventIntakeDiagnostics());
+                mock(JsonEntityPropertyManager.class), service, enabledSettings(), new EventIntakeDiagnostics());
         String payload = new QueuedIssueEvent(42L, "deleted-author", 2L, false, null, null, false,
                 new DiffResult(List.of(new DiffResult.FieldChange("summary", "old", "new")))).encode();
         doThrow(new IllegalStateException("transport failed")).when(service)
@@ -43,7 +53,7 @@ public class IssueEventListenerPoolTest {
         IssueEventListener listener = new IssueEventListener(mock(EventPublisher.class),
                 mock(PersistentNotificationQueue.class), mock(IssueManager.class), mock(UserManager.class),
                 mock(ApplicationProperties.class), mock(JsonEntityPropertyManager.class),
-                mock(NotificationService.class), mock(AdminSettingsService.class), new EventIntakeDiagnostics());
+                mock(NotificationService.class), enabledSettings(), new EventIntakeDiagnostics());
         listener.processQueuedEvent(new QueuedIssueEvent(42L, null, 2L, false, null, null,
                 false, new DiffResult(List.of())).encode(), new DeliveryProgress());
     }
@@ -52,7 +62,7 @@ public class IssueEventListenerPoolTest {
         PersistentNotificationQueue queue = mock(PersistentNotificationQueue.class);
         IssueEventListener listener = new IssueEventListener(mock(EventPublisher.class), queue,
                 mock(IssueManager.class), mock(UserManager.class), mock(ApplicationProperties.class),
-                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), mock(AdminSettingsService.class), new EventIntakeDiagnostics());
+                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), enabledSettings(), new EventIntakeDiagnostics());
         MutableIssue issue = mock(MutableIssue.class);
         when(issue.getId()).thenReturn(42L);
         com.atlassian.jira.issue.comments.Comment comment = mock(com.atlassian.jira.issue.comments.Comment.class);
@@ -91,7 +101,7 @@ public class IssueEventListenerPoolTest {
                 eq(ru.my.model.NotificationAction.MENTION), any(), anyMap(), any(), any(), any(DeliveryProgress.class));
         IssueEventListener listener = new IssueEventListener(mock(EventPublisher.class),
                 mock(PersistentNotificationQueue.class), issues, users, mock(ApplicationProperties.class),
-                mock(JsonEntityPropertyManager.class), service, mock(AdminSettingsService.class), new EventIntakeDiagnostics());
+                mock(JsonEntityPropertyManager.class), service, enabledSettings(), new EventIntakeDiagnostics());
         String payload = new QueuedIssueEvent(42L, null, 6L, true, null,
                 "x".repeat(600) + " [~tail]", false, new DiffResult(List.of())).encode();
 
@@ -111,7 +121,7 @@ public class IssueEventListenerPoolTest {
                 java.util.Collections.emptyMap(), com.atlassian.jira.event.type.EventType.ISSUE_COMMENTED_ID);
         var listener = new IssueEventListener(mock(EventPublisher.class), mock(PersistentNotificationQueue.class),
                 mock(IssueManager.class), mock(UserManager.class), mock(ApplicationProperties.class),
-                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), mock(AdminSettingsService.class), diagnostics);
+                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), enabledSettings(), diagnostics);
         listener.onIssueEvent(event);
         assertEquals(1, diagnostics.snapshot().failures);
         assertEquals("Ошибка приёма события (IllegalStateException)", diagnostics.snapshot().lastError);
@@ -121,7 +131,7 @@ public class IssueEventListenerPoolTest {
     public void malformedPersistedEventIsClassifiedAsPermanent() {
         var listener = new IssueEventListener(mock(EventPublisher.class), mock(PersistentNotificationQueue.class),
                 mock(IssueManager.class), mock(UserManager.class), mock(ApplicationProperties.class),
-                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), mock(AdminSettingsService.class), new EventIntakeDiagnostics());
+                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), enabledSettings(), new EventIntakeDiagnostics());
         assertThrows(ru.my.model.CorruptQueuedDataException.class,
                 () -> listener.processQueuedEvent("broken", new DeliveryProgress()));
     }
@@ -138,7 +148,7 @@ public class IssueEventListenerPoolTest {
                 java.util.Collections.emptyMap(), com.atlassian.jira.event.type.EventType.ISSUE_COMMENTED_ID);
         var listener = new IssueEventListener(mock(EventPublisher.class), queue,
                 mock(IssueManager.class), mock(UserManager.class), mock(ApplicationProperties.class),
-                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), mock(AdminSettingsService.class), diagnostics);
+                mock(JsonEntityPropertyManager.class), mock(NotificationService.class), enabledSettings(), diagnostics);
         listener.onIssueEvent(event);
         verify(queue).enqueue(anyString());
         assertEquals(1, diagnostics.snapshot().failures);

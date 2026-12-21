@@ -36,7 +36,7 @@ public final class ActionTemplates {
      * как было раньше) именно поэтому — дефолт задаётся отсутствием записи в БД.
      * Получателей действий настройка не касается — их задаёт список получателей действия.
      */
-    public static final String WATCHERS_ENABLED_KEY = "watchers.enabled";
+    public static final String WATCHERS_ENABLED_KEY = "features.watchers";
 
     private ActionTemplates() {
     }

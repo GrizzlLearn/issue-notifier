@@ -161,7 +161,7 @@ public class AdminSettingsServiceTest {
     public void invalidationCannotLeaveAnInFlightOldLoadCached() throws Exception {
         var cacheManager = spy(new MemoryCacheManager());
         service = new AdminSettingsServiceImpl(ao, cacheManager, pluginLogging, clusterLockService);
-        verify(cacheManager).getCache(anyString(),
+        verify(cacheManager).getCache(endsWith(".settings"),
                 org.mockito.ArgumentMatchers.<com.atlassian.cache.CacheLoader<String, String>>notNull(),
                 any(com.atlassian.cache.CacheSettings.class));
         var loadedOldValue = new java.util.concurrent.CountDownLatch(1);
@@ -347,4 +347,24 @@ public class AdminSettingsServiceTest {
         }
     }
 
+    @Test
+    public void mattermostReadsOnceAndRefreshesOnlyForDeliveryChanges() {
+        AdminSettingsEntity row = mock(AdminSettingsEntity.class);
+        when(row.getSettingKey()).thenReturn("mattermost.domain");
+        when(row.getSettingValue()).thenReturn("https://old.example");
+        when(ao.find(eq(AdminSettingsEntity.class), any(Query.class))).thenReturn(new AdminSettingsEntity[]{row});
+        when(ao.executeInTransaction(any())).thenReturn(null);
+        var original = service.mattermostConfiguration();
+        assertSame(original, service.mattermostConfiguration());
+        verify(ao, times(1)).find(eq(AdminSettingsEntity.class), any(Query.class));
+        verifyNoInteractions(clusterLock);
+        service.set("unrelated", "value");
+        assertSame(original, service.mattermostConfiguration());
+        service.setAll(java.util.Map.of("mattermost.domain", "https://new.example"));
+        when(row.getSettingValue()).thenReturn("https://new.example");
+        assertEquals("https://new.example", service.mattermostConfiguration().get("mattermost.domain"));
+        service.set("testing.prefix", "stg_");
+        service.mattermostConfiguration();
+        verify(ao, times(3)).find(eq(AdminSettingsEntity.class), any(Query.class));
+    }
 }

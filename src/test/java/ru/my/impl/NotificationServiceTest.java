@@ -87,6 +87,8 @@ public class NotificationServiceTest {
         Map<NotificationChannel, NotificationSender> senders = new EnumMap<>(NotificationChannel.class);
         senders.put(NotificationChannel.MATTERMOST, sender);
 
+        lenient().when(adminSettingsService.get(org.mockito.ArgumentMatchers.startsWith("features."), eq("false")))
+                .thenReturn("true");
         // рассылка наблюдателям выключена по умолчанию — в тестах processEvent включаем,
         // кроме теста, который эту дефолтную выключенность и проверяет.
         // Матчер на дефолтное значение любой: иначе смена дефолта в коде оставила бы
@@ -201,7 +203,7 @@ public class NotificationServiceTest {
 
     @Test
     public void disabledDelegationSendsDirectlyToWatcher() {
-        when(adminSettingsService.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "true")).thenReturn("false");
+        when(adminSettingsService.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "false")).thenReturn("false");
         when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
         when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.builder()
                 .projects(List.of("*")).channels(List.of(NotificationChannel.MATTERMOST)).build());

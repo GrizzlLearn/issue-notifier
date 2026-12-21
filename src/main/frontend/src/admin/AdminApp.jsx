@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getAdminSettings, saveAdminSettings, getContexts, saveContexts } from '../api';
-import { PAGE_DATA, DEFAULT_CONTEXT } from './adminData';
+import { DEFAULT_CONTEXT } from './adminData';
 import ChannelsTab, { SECTIONS } from './ChannelsTab';
 import ContextsTab from './ContextsTab';
-import ActionsTab from './ActionsTab';
+import ActionsTab, { visibleActions } from './ActionsTab';
 import TestingTab from './TestingTab';
 import DiagnosticsTab from './DiagnosticsTab';
 import FailedNotificationsTab from './FailedNotificationsTab';
@@ -12,7 +12,7 @@ import FailedNotificationsTab from './FailedNotificationsTab';
 // action.closed.template.mattermost, а поле при этом может быть на другой вкладке.
 function templateErrors(values) {
   const errors = {};
-  (PAGE_DATA.actions || []).forEach(action => {
+  visibleActions(values).forEach(action => {
     (action.channels || []).forEach(ch => {
       [ch.templateKey, ch.templateKeyNoText, ch.subjectKey].filter(Boolean).forEach(key => {
         const unknown = [...new Set([...(values[key] || '').matchAll(/\{([a-zA-Z0-9_]+)}/g)].map(m => m[1]))]
@@ -173,7 +173,7 @@ export default function AdminApp() {
   // порядок совпадает со сценарием настройки: подключить канал, отметить
   // проекты, включить действия
   const tabs = [['channels', 'Каналы'], ['projects', 'Контекст проектов'], ['actions', 'Действия'],
-    ['delegation', 'Делегирование'], ['diagnostics', 'Диагностика'], ['testing', 'Тестирование'], ['failed', 'Ошибки отправки']];
+    ['diagnostics', 'Диагностика'], ['testing', 'Тестирование'], ['queue', 'Очередь уведомлений']];
 
   return (
     <div className="in-admin-wrap">
@@ -207,22 +207,8 @@ export default function AdminApp() {
             <ActionsTab values={values} setValue={setValue} contexts={contexts}
                         setContexts={setContexts} errors={errors} />
           )}
-          {tab === 'delegation' && (
-            <div className="field-group">
-              <label className="in-check">
-                <input type="checkbox" checked={values['delegation.enabled'] === 'true'}
-                       onChange={e => setValue('delegation.enabled', String(e.target.checked))} />
-                <span>Разрешить пользователям делегировать уведомления</span>
-              </label>
-              <div className="description">
-                При отключении вкладка «Делегирование» исчезнет из личных настроек.
-                Уведомления будут приходить исходным получателям. После повторного включения
-                сохранённые правила снова заработают, если их срок ещё не истёк.
-              </div>
-            </div>
-          )}
           {tab === 'projects' && <ContextsTab contexts={contexts} setContexts={setContexts} />}
-          {tab === 'failed' && <FailedNotificationsTab />}
+          {tab === 'queue' && <FailedNotificationsTab />}
           {tab === 'testing' && <TestingTab values={values} setValue={setValue} />}
           {tab === 'diagnostics' && <DiagnosticsTab values={values} setValue={setValue} />}
           {tab === 'channels' && (
@@ -235,7 +221,7 @@ export default function AdminApp() {
 
       {/* строка действий липнет к низу: страница длинная, иначе баннер и кнопка
           оказываются в разных концах экрана */}
-      {tab !== 'failed' && <div className="in-admin-actions">
+      {tab !== 'queue' && <div className="in-admin-actions">
         <button type="button" className="aui-button aui-button-primary" onClick={handleSave}
                 disabled={saving || !dirty}>
           {saving ? 'Сохранение…' : 'Сохранить'}

@@ -3,7 +3,9 @@ import { getFailedNotifications, retryFailedNotification, discardFailedNotificat
 
 const time = value => value == null ? '—' : new Date(value).toLocaleString('ru-RU');
 
-export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDiscard, retrying }) {
+export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDiscard, retrying, allJobs = false }) {
+  if (items.length === 0 && allJobs) return <p>{nextBeforeId == null
+    ? 'Нет доступных заданий в очереди.' : 'На этой странице нет доступных заданий.'}</p>;
   if (items.length === 0) return <p>{nextBeforeId != null
     ? 'На этой странице нет доступных событий с ошибками.'
     : 'Нет доступных для просмотра ошибок отправки.'}</p>;
@@ -12,20 +14,36 @@ export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDisca
       <table className="aui">
         <thead><tr>
           <th scope="col">Задача</th><th scope="col">Событие и контекст</th>
-          <th scope="col">Время ошибки</th><th scope="col">Неудачных попыток</th>
-          <th scope="col">Следующая попытка</th><th scope="col">Причина</th><th scope="col">Действия</th>
+          <th scope="col">Статус</th><th scope="col">Ошибок</th>
+          <th scope="col">Следующая попытка</th><th scope="col">Последняя ошибка</th><th scope="col">Действия</th>
         </tr></thead>
         <tbody>{items.map(item => (
           <tr key={item.id}>
-            <td>{item.issueUrl
+            <td><div className="description">№{item.id}</div>{item.issueUrl
               ? <a href={item.issueUrl}>{item.issueKey || item.issueId}</a>
               : item.issueKey || item.issueId || '—'}</td>
             <td>{item.event}<div className="description">{item.context}</div></td>
-            <td>{time(item.lastFailedAt)}</td><td>{item.attempts}</td>
-            <td>{item.quarantinedAt ? "Карантин: автоматический повтор остановлен" : time(item.nextAttemptAt)}</td>
-            <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.error || '—'}</td>
-            <td><button type="button" className="aui-button" disabled={!onRetry || retrying != null || !item.issueId || item.quarantinedAt != null}
-              onClick={() => onRetry(item.id)}>{retrying === item.id ? 'Постановка…' : 'Повторить сейчас'}</button>{item.quarantinedAt && <button type="button" className="aui-button" disabled={!onDiscard || retrying != null} onClick={() => onDiscard(item.id)}>Удалить из карантина</button>}</td>
+            <td>{item.quarantinedAt != null
+              ? <span className="aui-lozenge aui-lozenge-error">Карантин</span>
+              : item.attempts > 0
+                ? <span className="aui-lozenge aui-lozenge-moved">Ожидает повтора</span>
+                : <span className="aui-lozenge aui-lozenge-current">В очереди</span>}</td>
+            <td>{item.attempts}</td>
+            <td>{item.quarantinedAt != null ? 'Карантин: автоматический повтор остановлен' : time(item.nextAttemptAt)}</td>
+            <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {item.lastFailedAt && <div className="description">{time(item.lastFailedAt)}</div>}
+              {item.error || '—'}
+            </td>
+            <td>
+              {(item.quarantinedAt == null || item.retryableQuarantine) && (
+                <button type="button" className="aui-button" disabled={!onRetry || retrying != null || !item.issueId}
+                        onClick={() => onRetry(item.id)}>{retrying === item.id ? 'Запуск…' : 'Отправить сейчас'}</button>
+              )}
+              {item.quarantinedAt != null && (
+                <button type="button" className="aui-button" disabled={!onDiscard || retrying != null}
+                        onClick={() => onDiscard(item.id)}>Удалить из карантина</button>
+              )}
+            </td>
           </tr>
         ))}</tbody>
       </table>
@@ -34,8 +52,17 @@ export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDisca
 }
 
 export default function FailedNotificationsTab() {
+  const [visible, setVisible] = useState(() => !document.hidden);
+  useEffect(() => {
+    const changed = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', changed);
+    changed();
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
+
   const [intakeError, setIntakeError] = useState(null);
   const [intake, setIntake] = useState(null);
+  const [onlyErrors, setOnlyErrors] = useState(false);
   const [pages, setPages] = useState([null]);
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState(null);
@@ -46,22 +73,28 @@ export default function FailedNotificationsTab() {
   const beforeId = pages[pages.length - 1];
 
   useEffect(() => {
+    if (!visible) return undefined;
     const controller = new AbortController();
-    setLoading(true); setError(null); setData(null);
-    setIntake(null); setIntakeError(null);
+    setIntakeError(null);
     getIntakeDiagnostics(controller.signal).then(result => { if (!controller.signal.aborted) setIntake(result); }).catch(() => { if (!controller.signal.aborted) setIntakeError("Диагностика приёма событий недоступна."); });
-    getFailedNotifications(beforeId, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setData(result); })
+    getFailedNotifications(beforeId, controller.signal, !onlyErrors)
+      .then(result => { if (!controller.signal.aborted) { setData(result); setError(null); } })
       .catch(e => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [beforeId, refresh]);
+  }, [beforeId, refresh, onlyErrors, visible]);
+
+  useEffect(() => {
+    if (!visible || loading || error || retrying != null || beforeId != null) return undefined;
+    const timer = setTimeout(() => setRefresh(value => value + 1), 10000);
+    return () => clearTimeout(timer);
+  }, [loading, error, retrying, beforeId, data, visible]);
 
   async function retry(id) {
     setRetrying(id); setError(null); setMessage(null);
     try {
       await retryFailedNotification(id);
-      setMessage('Повтор запланирован. Событие обработается при ближайшем опросе очереди.');
+      setMessage(`Задание №${id} передано обработчику. После успешной обработки оно исчезнет из очереди.`);
       setRefresh(value => value + 1);
     } catch (e) {
       setError(e.message);
@@ -83,6 +116,9 @@ export default function FailedNotificationsTab() {
 
   function refreshNewest() {
     setLoading(true);
+    setError(null);
+    setMessage(null);
+    setData(null);
     setPages([null]);
     setRefresh(value => value + 1);
   }
@@ -93,29 +129,31 @@ export default function FailedNotificationsTab() {
       {intake?.failures > 0 && <p className="aui-message aui-message-error">Ошибок приёма событий на этом экземпляре плагина: {intake.failures}.
         Последняя: {time(intake.lastFailedAt)} — {intake.lastError}. Эти события не попали в очередь и автоматически не восстанавливаются.
         Счётчик действует с {time(intake.startedAt)} и сбрасывается при перезапуске.</p>}
-      <p>Здесь показаны события с ошибками, ожидающие повторной отправки. Одно событие может
-        включать несколько получателей и каналов. После успешной обработки оно исчезнет из списка.
-        При повторе уже подтверждённые отправки в каналы пропускаются. Дубль возможен,
-        если Jira остановилась после отправки до сохранения результата.</p>
-      <p>Найдите нужную задачу и событие, затем посмотрите столбец «Причина»: в нём указаны
-        действие, канал, получатель и ошибка. Исправьте причину сбоя — плагин повторит обработку
-        автоматически, либо нажмите «Повторить сейчас». Время указано в столбце «Следующая попытка». Нажмите «Обновить», чтобы
-        увидеть актуальные данные с первой страницы; кнопки «Назад» и «Далее» переключают страницы.
-        Это список текущих проблем, а не история всех отправок.</p>
-      <button type="button" className="aui-button" disabled={loading}
-              onClick={refreshNewest}>Обновить</button>
+      <p>Одно задание может включать несколько получателей и каналов. При ручном запуске уже подтверждённые отправки в каналы пропускаются.
+        После успешной обработки задание исчезает из списка. После 10 ошибок автоматические повторы останавливаются.
+        Задание можно запустить вручную, если его данные не повреждены.</p>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, margin: '16px 0', flexWrap: 'wrap' }}>
+        <button type="button" className="aui-button" disabled={loading || retrying != null}
+                onClick={refreshNewest}>Обновить</button>
+        <label className="in-check">
+          <input type="checkbox" checked={onlyErrors} disabled={retrying != null}
+                 onChange={e => { setOnlyErrors(e.target.checked); refreshNewest(); }} />
+          <span>Только с ошибками</span>
+        </label>
+        {beforeId == null && !error && <span className="description">Обновление каждые 10 секунд, пока вкладка видна</span>}
+      </div>
       <div aria-live="polite" aria-busy={loading}>
         {message && <p className="aui-message aui-message-success">{message}</p>}
         {loading && <p>Загрузка…</p>}
         {error && <p className="aui-message aui-message-error">{error}</p>}
-        {!loading && data && <FailedNotificationsTable items={data.items} nextBeforeId={data.nextBeforeId} onRetry={retry} onDiscard={discard} retrying={retrying} />}
+        {!loading && data && <FailedNotificationsTable allJobs={!onlyErrors} items={data.items} nextBeforeId={data.nextBeforeId} onRetry={retry} onDiscard={discard} retrying={retrying} />}
       </div>
       <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-        <button type="button" className="aui-button" disabled={loading || pages.length === 1}
-                onClick={() => { setLoading(true); setPages(previous => previous.slice(0, -1)); }}>Назад</button>
+        <button type="button" className="aui-button" disabled={loading || retrying != null || pages.length === 1}
+                onClick={() => { setLoading(true); setData(null); setPages(previous => previous.slice(0, -1)); }}>Назад</button>
         <button type="button" className="aui-button"
-                disabled={loading || data?.nextBeforeId == null}
-                onClick={() => { setLoading(true); setPages(previous => [...previous, data.nextBeforeId]); }}>Далее</button>
+                disabled={loading || retrying != null || data?.nextBeforeId == null}
+                onClick={() => { setLoading(true); setData(null); setPages(previous => [...previous, data.nextBeforeId]); }}>Далее</button>
       </div>
     </div>
   );

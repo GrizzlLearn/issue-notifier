@@ -142,12 +142,21 @@ public class PersistentNotificationQueueTest {
     }
 
     @Test
-    public void repeatedFailuresSaturateAttemptCounterAndCapDelay() {
-        when(row.getAttempts()).thenReturn(Integer.MAX_VALUE);
+    public void legacyJobAboveLimitIsQuarantinedWithoutAnotherDelivery() {
+        when(row.getAttempts()).thenReturn(11);
+        queue.runJob(null);
+        verify(row).setQuarantinedAt(any(Date.class));
+        verify(row).save();
+        verify(handler, never()).accept(anyString(), any(DeliveryProgress.class));
+    }
+
+    @Test
+    public void ninthFailureCapsDelay() {
+        when(row.getAttempts()).thenReturn(8);
         doThrow(new IllegalStateException()).when(handler).accept(anyString(), any(DeliveryProgress.class));
         long before = System.currentTimeMillis();
         queue.runJob(null);
-        verify(row).setAttempts(Integer.MAX_VALUE);
+        verify(row).setAttempts(9);
         var available = org.mockito.ArgumentCaptor.forClass(Date.class);
         verify(row).setAvailableAt(available.capture());
         assertTrue(available.getValue().getTime() >= before + 300_000);
@@ -309,27 +318,47 @@ public class PersistentNotificationQueueTest {
     }
 
     @Test
-    public void manualRetryPreservesLedgerAndAttempts() {
+    public void manualRetryRunsBeforeDeadlineAndPreservesLedgerAndAttempts() {
         when(row.getAttempts()).thenReturn(3);
+        when(row.getAvailableAt()).thenReturn(new Date(System.currentTimeMillis() + 60000));
+        var raw = new java.util.concurrent.atomic.AtomicReference<String>();
+        new DeliveryProgress(null, raw::set).record(null, ru.my.model.NotificationChannel.EMAIL, "alice");
+        when(row.getDeliveredRaw()).thenReturn(raw.get());
         assertEquals(PersistentNotificationQueue.RetryResult.SCHEDULED, queue.retryNow(1, job -> true));
-        verify(row).setAvailableAt(any(Date.class));
-        verify(row).save();
+        verify(handler).accept(eq("event"), argThat(progress ->
+                progress.delivered(null, ru.my.model.NotificationChannel.EMAIL, "alice")));
         verify(row, never()).setAttempts(anyInt());
         verify(row, never()).setDeliveredRaw(any());
-        verifyNoInteractions(handler);
-        verify(lock).unlock();
+        verify(ao).delete(row);
     }
 
     @Test
-    public void manualRetryRejectsBusyHiddenAndSuccessfulJobs() {
+    public void manualRunImmediatelyProcessesFreshJob() {
+        assertEquals(PersistentNotificationQueue.RetryResult.SCHEDULED, queue.retryNow(1, job -> true));
+        verify(handler).accept(eq("event"), any());
+        verify(ao).delete(row);
+    }
+
+    @Test
+    public void manualRunSkipsJobAlreadyAttemptedByScheduler() {
+        when(row.getAttempts()).thenReturn(1, 2);
+        queue.retryNow(1, job -> true);
+        verifyNoInteractions(handler);
+        verify(row, never()).save();
+    }
+
+    @Test
+    public void manualRetryRejectsBusyHiddenAndMissingJobs() {
         when(lock.tryLock()).thenReturn(false);
         assertEquals(PersistentNotificationQueue.RetryResult.BUSY, queue.retryNow(1, job -> true));
         when(lock.tryLock()).thenReturn(true);
-        when(row.getAttempts()).thenReturn(2);
         assertEquals(PersistentNotificationQueue.RetryResult.NOT_FOUND, queue.retryNow(1, job -> false));
-        when(row.getAttempts()).thenReturn(0);
+        doThrow(new RejectedExecutionException()).when(executor).execute(any());
+        assertEquals(PersistentNotificationQueue.RetryResult.BUSY, queue.retryNow(1, job -> true));
+        when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[0]);
         assertEquals(PersistentNotificationQueue.RetryResult.NOT_FOUND, queue.retryNow(1, job -> true));
         verify(row, never()).save();
+        verifyNoInteractions(handler);
     }
 
     @Test
@@ -441,4 +470,57 @@ public class PersistentNotificationQueueTest {
         verify(row, never()).setQuarantinedAt(any());
     }
 
+    @Test
+    public void idlePollBacksOffAndLocalEnqueueWakesRunner() {
+        when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[0]);
+        for (int second = 0; second < 34; second++) queue.pollAt(second * 1000L);
+        // Проверки на 0, 2, 6, 14 и 24 секундах.
+        verify(ao, times(5)).find(eq(NotificationJobEntity.class), any(Query.class));
+        queue.enqueue("new");
+        queue.pollAt(33500);
+        verify(ao, times(6)).find(eq(NotificationJobEntity.class), any(Query.class));
+    }
+
+    @Test
+    public void tenthFailureQuarantinesWithOriginalReason() {
+        when(row.getAttempts()).thenReturn(9);
+        doThrow(new IllegalStateException("private")).when(handler).accept(anyString(), any());
+        queue.runJob(null);
+        verify(row).setAttempts(10);
+        verify(row).setQuarantinedAt(any(Date.class));
+        verify(row).setLastError("Ошибка обработки (IllegalStateException)");
+        verify(row, never()).setDeliveredRaw(any());
+    }
+
+    @Test
+    public void ninthFailureStillRetries() {
+        when(row.getAttempts()).thenReturn(8);
+        doThrow(new IllegalStateException()).when(handler).accept(anyString(), any());
+        queue.runJob(null);
+        verify(row).setAttempts(9);
+        verify(row, never()).setQuarantinedAt(any());
+    }
+
+    @Test
+    public void onlyManualDeliveryMayRunAfterRetryLimit() {
+        when(row.getAttempts()).thenReturn(10);
+        when(row.getQuarantinedAt()).thenReturn(new Date());
+        String payload = new ru.my.model.QueuedIssueEvent(1L, null, 2L, false, null, null, false,
+                new ru.my.model.DiffResult(java.util.List.of())).encode();
+        when(row.getPayload()).thenReturn(payload);
+        queue.runJob(null);
+        verifyNoInteractions(handler);
+        assertEquals(PersistentNotificationQueue.RetryResult.SCHEDULED, queue.retryNow(1, job -> true));
+        verify(handler).accept(eq(payload), any());
+        verify(ao).delete(row);
+    }
+
+    @Test
+    public void retryLimitDoesNotPermitCorruptDeliveryLedger() {
+        when(row.getAttempts()).thenReturn(10);
+        when(row.getQuarantinedAt()).thenReturn(new Date());
+        when(row.getDeliveredRaw()).thenReturn("broken");
+        assertEquals(PersistentNotificationQueue.RetryResult.NOT_FOUND, queue.retryNow(1, job -> true));
+        verifyNoInteractions(handler);
+    }
 }

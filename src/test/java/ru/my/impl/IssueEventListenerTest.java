@@ -66,6 +66,13 @@ public class IssueEventListenerTest {
 
     @Before
     public void setUp() {
+        org.mockito.Mockito.lenient().when(adminSettingsService.get(org.mockito.ArgumentMatchers.startsWith("features."), eq("false")))
+                .thenReturn("true");
+        var on = new ProjectContext.ActionSetting(true, "");
+        var context = new ProjectContext(ProjectContexts.DEFAULT_ID, "Default", java.util.Set.of(), java.util.Set.of(),
+                Map.of("mention", on, "commentAdded", on), Map.of());
+        org.mockito.Mockito.lenient().when(adminSettingsService.get(ProjectContexts.KEY, ""))
+                .thenReturn(ProjectContexts.format(List.of(context)));
         listener = new IssueEventListener(eventPublisher, queue, issueManager, userManager,
                 applicationProperties, entityProperties, notificationService, adminSettingsService, new EventIntakeDiagnostics());
         doAnswer(inv -> {
@@ -593,5 +600,52 @@ public class IssueEventListenerTest {
 
         return new IssueEvent(issue, null, null, null, changeLog,
                 Collections.emptyMap(), typeId);
+    }
+
+    private void mentionsOnly() {
+        org.mockito.Mockito.lenient().when(adminSettingsService.get(org.mockito.ArgumentMatchers.startsWith("features."), eq("false")))
+                .thenReturn("false");
+    }
+
+    @Test
+    public void mentionsOnlyDropsOrdinaryCommentsAndChangesBeforeEnqueue() {
+        mentionsOnly();
+        Comment comment = mock(Comment.class);
+        org.mockito.Mockito.when(comment.getBody()).thenReturn("Текст с @ и без разметки Jira");
+        route(new IssueEvent(mock(MutableIssue.class), null, comment, null, null,
+                Collections.emptyMap(), EventType.ISSUE_COMMENTED_ID));
+        route(eventWithChanges(EventType.ISSUE_UPDATED_ID));
+        route(assignedTo("petrov", mock(MutableIssue.class)));
+        verify(queue, never()).enqueue(any(String.class));
+        org.mockito.Mockito.verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    public void mentionsOnlyDeliversOnCreateAndEditWithoutCommentBroadcast() {
+        mentionsOnly();
+        ApplicationUser mentioned = mock(ApplicationUser.class);
+        org.mockito.Mockito.when(userManager.getUserByName("alice")).thenReturn(mentioned);
+        route(commentEvent("[~alice]"));
+        route(edit("alice", "[~alice]"));
+        verify(queue, org.mockito.Mockito.times(2)).enqueue(any(String.class));
+        verify(notificationService, org.mockito.Mockito.times(2)).processAction(any(), any(),
+                eq(NotificationAction.MENTION), eq(List.of(mentioned)), anyMap(), any(), any(), any(DeliveryProgress.class));
+        org.mockito.Mockito.verifyNoMoreInteractions(notificationService);
+    }
+
+    @Test
+    public void disabledContextSkipsMentionBeforeEnqueue() {
+        mentionsOnly();
+        org.mockito.Mockito.when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn("[]");
+        route(edit("alice", "[~alice]"));
+        verify(queue, never()).enqueue(any(String.class));
+    }
+
+    @Test
+    public void settingsReadFailureKeepsMentionForWorker() {
+        mentionsOnly();
+        org.mockito.Mockito.when(adminSettingsService.get(ProjectContexts.KEY, "")).thenThrow(new IllegalStateException());
+        route(edit("alice", "[~alice]"));
+        verify(queue).enqueue(any(String.class));
     }
 }

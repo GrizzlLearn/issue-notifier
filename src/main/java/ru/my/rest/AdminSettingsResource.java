@@ -88,6 +88,7 @@ public class AdminSettingsResource {
         // (см. ProjectContextResource) — здесь остаются только шаблоны
         for (NotificationAction action : NotificationAction.values()) {
             // тема есть только у письма; пусто — берётся дефолт
+            if (action != NotificationAction.MENTION) keys.add("features." + action.key());
             keys.add(ActionTemplates.subjectKey(action));
             for (NotificationChannel channel : NotificationChannel.actionChannels()) {
                 keys.add(ActionTemplates.templateKey(action, channel));
@@ -119,6 +120,9 @@ public class AdminSettingsResource {
             keys.add(channel.enabledKey());
         }
 
+        for (NotificationAction action : NotificationAction.values()) {
+            if (action != NotificationAction.MENTION) keys.add("features." + action.key());
+        }
         return Set.copyOf(keys);
     }
 
@@ -468,7 +472,6 @@ public class AdminSettingsResource {
     private String defaultFor(String key, Map<String, String> saved) {
         if (TestingSettings.ENV.equals(key)) return TestingSettings.PROD;
         if (TestingSettings.PREFIX.equals(key)) return "stg";
-        if (AdminSettingsService.DELEGATION_ENABLED_KEY.equals(key)) return "true";
         if (BOOLEAN_KEYS.contains(key)) {
             return "false";
         }

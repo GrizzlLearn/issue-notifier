@@ -74,6 +74,16 @@ public class FailedNotificationsResource {
 
     @GET
     public Response get(@QueryParam("beforeId") String beforeId) {
+        return list(beforeId, false);
+    }
+
+    @GET
+    @Path("/queue")
+    public Response queuePage(@QueryParam("beforeId") String beforeId) {
+        return list(beforeId, true);
+    }
+
+    private Response list(String beforeId, boolean allJobs) {
         ApplicationUser user = auth.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
         if (!globals.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
@@ -86,8 +96,14 @@ public class FailedNotificationsResource {
                 return UserSettingsResource.badRequest("beforeId должен быть положительным целым числом");
             }
         }
-        Query query = Query.select().where(cursor == null ? "ATTEMPTS > ?" : "ATTEMPTS > ? AND ID < ?",
-                cursor == null ? new Object[]{0} : new Object[]{0, cursor}).order("ID DESC").limit(PAGE_SIZE + 1);
+        Query query = Query.select();
+        if (allJobs) {
+            if (cursor != null) query.where("ID < ?", cursor);
+        } else {
+            if (cursor == null) query.where("ATTEMPTS > ?", 0);
+            else query.where("ATTEMPTS > ? AND ID < ?", 0, cursor);
+        }
+        query.order("ID DESC").limit(PAGE_SIZE + 1);
         NotificationJobEntity[] rows = ao.find(NotificationJobEntity.class, query);
         List<FailedNotificationDto> items = new ArrayList<>();
         int scanned = Math.min(rows.length, PAGE_SIZE);
@@ -107,11 +123,14 @@ public class FailedNotificationsResource {
         if (!globals.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
         if (id <= 0) return UserSettingsResource.badRequest("id должен быть положительным целым числом");
         // Не раскрываем наличие события, если задача или комментарий недоступны.
-        var result = queue.retryNow(id, row -> {
+        java.util.function.Predicate<NotificationJobEntity> visible = row -> {
             FailedNotificationDto item = describe(row, user);
             return item != null && item.issueId != null;
-        });
-        if (result == PersistentNotificationQueue.RetryResult.NOT_FOUND) return Response.status(404).build();
+        };
+        var result = queue.retryNow(id, visible);
+        if (result == PersistentNotificationQueue.RetryResult.NOT_FOUND) {
+            return Response.status(404).entity(java.util.Map.of("error", "Задание уже обработано или недоступно. Обновите список.")).build();
+        }
         if (result == PersistentNotificationQueue.RetryResult.BUSY) {
             return Response.status(409).entity(java.util.Map.of("error", "Очередь занята обработкой. Обновите список и попробуйте снова.")).build();
         }
@@ -150,6 +169,7 @@ public class FailedNotificationsResource {
             if (comment == null || !commentPermissions.hasBrowsePermission(user, comment)) return null;
         }
         FailedNotificationDto item = basic(row);
+        item.retryableQuarantine = PersistentNotificationQueue.retryableQuarantine(row);
         item.issueId = issue.getId();
         item.issueKey = issue.getKey();
         item.issueUrl = properties.getBaseUrl(UrlMode.CANONICAL) + "/browse/" + issue.getKey();
@@ -162,7 +182,7 @@ public class FailedNotificationsResource {
             else details.add("Поле: " + change.fieldName());
         }
         item.context = String.join("; ", details);
-        item.error = row.getLastError() == null ? "Подробности появятся после следующей попытки" : row.getLastError();
+        if (item.attempts > 0) item.error = row.getLastError() == null ? "Подробности появятся после следующей попытки" : row.getLastError();
         return item;
     }
 

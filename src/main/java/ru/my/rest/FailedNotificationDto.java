@@ -10,6 +10,8 @@ public class FailedNotificationDto {
     @JsonProperty
     public Long quarantinedAt;
     @JsonProperty
+    public boolean retryableQuarantine;
+    @JsonProperty
     public Long issueId;
     @JsonProperty
     public String issueKey;

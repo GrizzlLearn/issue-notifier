@@ -24,6 +24,7 @@ import ru.my.api.NotificationService;
 import ru.my.impl.util.MentionParser;
 import ru.my.impl.util.TextLimit;
 import ru.my.model.CommentScope;
+import ru.my.model.ActionTemplates;
 import ru.my.model.DiffResult;
 import ru.my.model.NotificationAction;
 
@@ -134,6 +135,16 @@ public class IssueEventListener {
             log.debug("Задача {}: событие {} не обрабатывается как новый комментарий", issue.getKey(), typeId);
         }
         DiffResult diff = isIgnoredEvent(event) ? new DiffResult(List.of()) : DiffFormatter.parse(event.getChangeLog());
+        try {
+            if (hasComment && !needsCommentDelivery(issue, comment, typeId)) {
+                hasComment = false;
+                addedMentions = List.of();
+            }
+            if (!diff.isEmpty() && !needsFieldDelivery(diff)) diff = new DiffResult(List.of());
+        } catch (RuntimeException unavailable) {
+            log.warn("Задача {}: настройки недоступны, оставляем проверку очереди ({})",
+                    issue.getKey(), unavailable.getClass().getSimpleName());
+        }
         if (!hasComment && diff.isEmpty()) return;
         queue.enqueue(new QueuedIssueEvent(issue.getId(), author == null ? null : author.getKey(),
                 typeId, hasComment, hasComment ? comment.getId() : null,
@@ -142,6 +153,31 @@ public class IssueEventListener {
         if (hasComment) {
             log.info("Задача {}: комментарий {} поставлен в очередь", issue.getKey(), comment.getId());
         }
+    }
+
+    private boolean enabled(NotificationAction action) {
+        return AdminSettingsService.actionEnabled(adminSettingsService, action);
+    }
+
+    private boolean watchersEnabled() {
+        return Boolean.parseBoolean(adminSettingsService.get(ActionTemplates.WATCHERS_ENABLED_KEY, "false"));
+    }
+
+    private boolean needsFieldDelivery(DiffResult diff) {
+        return watchersEnabled()
+                || (changeOf(diff, "assignee") != null && enabled(NotificationAction.ASSIGNED))
+                || (changeOf(diff, "status") != null && enabled(NotificationAction.CLOSED));
+    }
+
+    private boolean needsCommentDelivery(Issue issue, Comment comment, Long typeId) {
+        // Для правки наличие новых упоминаний уже проверено в handleIssueEvent.
+        boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(typeId);
+        boolean mention = edited || MentionParser.hasMention(comment.getBody());
+        boolean ordinary = !edited && enabled(NotificationAction.COMMENT_ADDED);
+        if (!mention && !ordinary) return false;
+        var context = NotificationServiceImpl.contextOf(issue, adminSettingsService);
+        return (mention && context.isEnabled(NotificationAction.MENTION))
+                || (ordinary && context.isEnabled(NotificationAction.COMMENT_ADDED));
     }
 
     void processQueuedEvent(String payload, DeliveryProgress progress) {
@@ -168,12 +204,12 @@ public class IssueEventListener {
             // уведомления о закрытии и рассылки наблюдателям
             List<ApplicationUser> notified = new ArrayList<>();
             DiffResult.FieldChange assigneeChange = changeOf(diff, "assignee");
-            if (assigneeChange != null) {
+            if (assigneeChange != null && enabled(NotificationAction.ASSIGNED)) {
                 step(issue, "назначение исполнителя",
                         () -> notified.addAll(notifyAssigned(issue, author, assigneeChange, progress)), failures, notified);
             }
             DiffResult.FieldChange statusChange = changeOf(diff, "status");
-            if (statusChange != null) {
+            if (statusChange != null && enabled(NotificationAction.CLOSED)) {
                 step(issue, "переход в закрывающий статус", () -> {
                     if (isClosingTransition(issue, statusChange.toId())) {
                         notified.addAll(notificationService.processAction(issue, author, NotificationAction.CLOSED,
@@ -181,8 +217,10 @@ public class IssueEventListener {
                     }
                 }, failures, notified);
             }
-            step(issue, "рассылка наблюдателям",
-                    () -> notificationService.processEvent(issue, author, diff, notified, progress), failures);
+            if (watchersEnabled()) {
+                step(issue, "рассылка наблюдателям",
+                        () -> notificationService.processEvent(issue, author, diff, notified, progress), failures);
+            }
         }
         rethrow(failures);
     }
@@ -204,7 +242,7 @@ public class IssueEventListener {
         boolean internal = CommentVisibility.isServiceDeskInternal(commentId, entityProperties);
         if (internal) {
             log.info("Задача {}: внутренний комментарий {}, упоминания не рассылаются", issue.getKey(), commentId);
-            if (edited) return;
+            if (edited || !enabled(NotificationAction.COMMENT_ADDED)) return;
         }
         CommentScope scope = new CommentScope(commentId, internal);
 
@@ -231,7 +269,7 @@ public class IssueEventListener {
             step(issue, "упоминания", () -> notified.addAll(notificationService.processAction(
                     issue, author, NotificationAction.MENTION, mentioned, values, List.of(), scope, progress)), failures, notified);
         }
-        if (!edited) {
+        if (!edited && enabled(NotificationAction.COMMENT_ADDED)) {
             step(issue, "новый комментарий", () -> notificationService.processAction(issue, author,
                     NotificationAction.COMMENT_ADDED, List.of(), values, notified, scope, progress), failures);
         }

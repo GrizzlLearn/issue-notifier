@@ -63,9 +63,30 @@ public class FailedNotificationsResourceTest {
     @Test
     public void authenticationAndAdminPermissionPrecedeAo() {
         assertEquals(401, resource.get(null).getStatus());
+        assertEquals(401, resource.queuePage(null).getStatus());
         when(auth.getLoggedInUser()).thenReturn(admin);
         assertEquals(403, resource.get(null).getStatus());
+        assertEquals(403, resource.queuePage(null).getStatus());
         verifyNoInteractions(ao);
+    }
+
+    @Test
+    public void queueIncludesFreshJobsWithoutInventingAnError() {
+        admin();
+        String payload = new QueuedIssueEvent(42L, null, 2L, false, null, null, false,
+                new DiffResult(List.of())).encode();
+        NotificationJobEntity row = row(9, payload);
+        MutableIssue issue = mock(MutableIssue.class);
+        when(issue.getId()).thenReturn(42L);
+        when(issues.getIssueObject(42L)).thenReturn(issue);
+        when(permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, admin)).thenReturn(true);
+        when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[]{row});
+        FailedNotificationDto item = page(resource.queuePage("12")).items.get(0);
+        assertEquals(0, item.attempts);
+        assertNull(item.error);
+        ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+        verify(ao).find(eq(NotificationJobEntity.class), query.capture());
+        assertEquals("ID < ?", query.getValue().getWhereClause());
     }
 
     @Test

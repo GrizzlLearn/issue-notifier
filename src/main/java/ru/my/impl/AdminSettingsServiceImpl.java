@@ -14,6 +14,10 @@ import net.java.ao.Query;
 import ru.my.ao.AdminSettingsEntity;
 import ru.my.api.AdminSettingsService;
 import ru.my.model.LoggingSettings.Area;
+import ru.my.model.ChannelKeys;
+import ru.my.model.TestingSettings;
+import java.util.Map;
+import java.util.HashMap;
 import ru.my.model.NotificationChannel;
 
 import org.slf4j.Logger;
@@ -51,6 +55,11 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
     /** Сентинел в кеше: ключ отсутствует в БД — вернуть defaultValue вызывающему. */
     private static final String ABSENT = "\0";
 
+    private static final String MM_CONFIG = "delivery";
+    private static final Set<String> MM_KEYS = Set.of(ChannelKeys.MATTERMOST_DOMAIN,
+            ChannelKeys.MATTERMOST_BOT_ID, ChannelKeys.MATTERMOST_TOKEN,
+            TestingSettings.ENV, TestingSettings.STRIP, TestingSettings.PREFIX);
+    private final Cache<String, Map<String, String>> mattermost;
     private final ActiveObjects ao;
     private final Cache<String, String> cache;
     private final PluginLogging pluginLogging;
@@ -64,6 +73,11 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         this.ao = ao;
         this.pluginLogging = pluginLogging;
         this.clusterLockService = clusterLockService;
+        this.mattermost = cacheManager.getCache(
+                AdminSettingsServiceImpl.class.getName() + ".mattermost",
+                ignored -> loadMattermost(),
+                new CacheSettingsBuilder().expireAfterWrite(60, TimeUnit.SECONDS)
+                        .replicateViaInvalidation().build());
         this.cache = cacheManager.getCache(
                 AdminSettingsServiceImpl.class.getName() + ".settings",
                 this::load,
@@ -134,6 +148,27 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         }
     }
 
+    @Override
+    public Map<String, String> mattermostConfiguration() {
+        return mattermost.get(MM_CONFIG);
+    }
+
+    // Одна выборка всех полей: домен и токен должны относиться к одной версии настроек.
+    private Map<String, String> loadMattermost() {
+        Map<String, String> values = new HashMap<>();
+        String params = String.join(",", java.util.Collections.nCopies(MM_KEYS.size(), "?"));
+        Query query = Query.select("ID, SETTING_KEY, SETTING_VALUE").where("SETTING_KEY IN (" + params + ")", MM_KEYS.toArray());
+        for (AdminSettingsEntity row : ao.find(AdminSettingsEntity.class, query)) {
+            if (row.getSettingValue() != null) values.put(row.getSettingKey(), row.getSettingValue());
+        }
+        return Map.copyOf(values);
+    }
+
+    private void invalidate(Set<String> keys) {
+        if (keys.stream().anyMatch(MM_KEYS::contains)) mattermost.remove(MM_CONFIG);
+        keys.forEach(cache::remove);
+    }
+
     private java.util.Map<String, String> loadSnapshot() {
         return ao.executeInTransaction(() -> {
                 java.util.Map<String, String> values = new java.util.HashMap<>();
@@ -151,7 +186,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         try {
             storeAll(values);
         } finally {
-            try { values.keySet().forEach(cache::remove); } finally { lock.unlock(); }
+            try { invalidate(values.keySet()); } finally { lock.unlock(); }
         }
         values.keySet().forEach(this::applyLoggingIfNeeded);
     }
@@ -179,7 +214,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
             if (expected.entrySet().stream().anyMatch(e -> !Objects.equals(current.get(e.getKey()), e.getValue()))) return false;
             storeAll(values);
         } finally {
-            try { values.keySet().forEach(cache::remove); } finally { lock.unlock(); }
+            try { invalidate(values.keySet()); } finally { lock.unlock(); }
         }
         values.keySet().forEach(this::applyLoggingIfNeeded);
         return true;
@@ -192,7 +227,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         try {
             String current = load(key);
             if (!Objects.equals(ABSENT.equals(current) ? "" : current, expectedValue)) {
-                cache.remove(key);
+                invalidate(Set.of(key));
                 return false;
             }
             store(key, value);
@@ -210,7 +245,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
     private void store(String key, String value) {
         AoUpsert.save(ao, AdminSettingsEntity.class, "SETTING_KEY", key,
                 entity -> entity.setSettingValue(value));
-        cache.remove(key);
+        invalidate(Set.of(key));
     }
 
     private void applyLoggingIfNeeded(String key) {

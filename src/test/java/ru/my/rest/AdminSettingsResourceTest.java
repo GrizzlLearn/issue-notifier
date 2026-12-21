@@ -54,7 +54,7 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.snapshot()).thenAnswer(call -> {
             java.util.Map<String, String> values = new java.util.HashMap<>();
             for (String key : AdminSettingsResource.KNOWN_KEYS) {
-                String value = adminSettingsService.get(key, key.endsWith("enabled") || key.startsWith("logging.") || key.equals(ActionTemplates.HIDE_COMMENT_TEXT_KEY) ? "false" : "");
+                String value = adminSettingsService.get(key, AdminSettingsResource.BOOLEAN_KEYS.contains(key) ? "false" : "");
                 if (!value.isBlank()) values.put(key, value);
             }
             for (NotificationChannel channel : NotificationChannel.values()) {
@@ -601,11 +601,15 @@ public class AdminSettingsResourceTest {
     }
 
     @Test
-    public void defaultsEnableDelegationAndDisableWatchers() {
+    public void defaultsDisableOptionalFeatures() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
         Map<?, ?> settings = (Map<?, ?>) resource.get().getEntity();
-        assertEquals("true", settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY));
+        assertEquals("false", settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY));
+        for (String action : List.of("assigned", "closed", "commentAdded")) {
+            assertEquals("false", settings.get("features." + action));
+        }
+        assertFalse(settings.containsKey("features.mention"));
         assertEquals("false", settings.get(ActionTemplates.WATCHERS_ENABLED_KEY));
     }
 

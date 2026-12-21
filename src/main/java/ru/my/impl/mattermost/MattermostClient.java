@@ -89,7 +89,7 @@ public class MattermostClient {
     }
 
     public Map<String, String> configuration() {
-        return adminSettings.snapshot();
+        return adminSettings.mattermostConfiguration();
     }
 
     public Optional<String> findDirectChannelId(String email, Map<String, String> settings) {

@@ -225,7 +225,7 @@ public class NotificationServiceImpl implements NotificationService {
         // всё про «где и кому» лежит в контексте проектов задачи: одно чтение
         // настроек вместо чтения флага, области и получателей по отдельности
         ProjectContext context = contextOf(issue, adminSettingsService);
-        if (!context.isEnabled(action)) {
+        if (!AdminSettingsService.actionEnabled(adminSettingsService, action) || !context.isEnabled(action)) {
             logAction(action, "Задача {}: действие {} выключено в контексте проектов «{}»",
                     issue.getKey(), action, context.name());
             return List.of();

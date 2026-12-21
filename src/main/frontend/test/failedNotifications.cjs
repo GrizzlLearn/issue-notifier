@@ -31,9 +31,13 @@ async function main() {
   assert.equal(calls[3].options.method, 'POST');
   await api.getIntakeDiagnostics(signal);
   assert.equal(calls[4].url, '/rest/issue-notifier/1/admin/intake-diagnostics');
+  await api.getFailedNotifications(null, signal, true);
+  await api.getFailedNotifications(42, signal, true);
+  assert.equal(calls[5].url, '/rest/issue-notifier/1/admin/failed-notifications/queue');
+  assert.equal(calls[6].url, '/rest/issue-notifier/1/admin/failed-notifications/queue?beforeId=42');
   const source = fs.readFileSync(path.join(frontend, 'src/admin/FailedNotificationsTab.jsx'), 'utf8');
   const refreshHandler = source.slice(source.indexOf('  function refreshNewest()'), source.indexOf('\n  return (', source.indexOf('  function refreshNewest()')));
-  const refreshState = { setLoading: value => assert.equal(value, true),
+  const refreshState = { setData: () => {}, setError: () => {}, setMessage: () => {}, setLoading: value => assert.equal(value, true),
     setPages: value => assert.equal(JSON.stringify(value), '[null]'),
     setRefresh: update => assert.equal(update(5), 6) };
   vm.createContext(refreshState);
@@ -45,7 +49,7 @@ async function main() {
   }).code;
   const module = { exports: {} };
   vm.runInNewContext(compiled, {
-    exports: module.exports, module,
+    exports: module.exports, module, document: { hidden: false },
     require: name => name === 'react' ? React : {},
   });
   const { FailedNotificationsTable, default: Tab } = module.exports;
@@ -64,7 +68,40 @@ async function main() {
   const quarantined = renderToStaticMarkup(React.createElement(FailedNotificationsTable, { items: [{ id: 2, quarantinedAt: 123, attempts: 1 }], onDiscard: () => {} }));
   assert.match(quarantined, /Карантин: автоматический повтор остановлен/);
   assert.match(quarantined, /Удалить из карантина/);
+  const fresh = renderToStaticMarkup(React.createElement(FailedNotificationsTable, {
+    items: [{ id: 8, issueId: 10, attempts: 0, event: 'Комментарий' }], onRetry: () => {},
+  }));
+  assert.match(fresh, /В очереди/);
+  assert.match(fresh, /Отправить сейчас/);
+  assert.doesNotMatch(fresh, /disabled/);
+  assert.doesNotMatch(quarantined, /Отправить сейчас/);
+  assert.match(html, /Ожидает повтора/);
+  const exhausted = renderToStaticMarkup(React.createElement(FailedNotificationsTable, {
+    items: [{ id: 9, issueId: 10, attempts: 10, quarantinedAt: 123, retryableQuarantine: true }],
+    onRetry: () => {},
+  }));
+  assert.match(exhausted, /Отправить сейчас/);
+
+  const effects = [];
+  const visibility = [];
+  const hiddenTab = {};
+  const doc = { hidden: true, addEventListener(name, fn) { this[name] = fn; } };
+  const hooks = { ...React, useEffect: fn => effects.push(fn),
+    useState: value => typeof value === 'function'
+      ? [value(), state => visibility.push(state)] : [value === true ? false : value, () => {}] };
+  vm.runInNewContext(compiled, { exports: hiddenTab, document: doc,
+    require: name => name === 'react' ? hooks : {},
+    setTimeout: () => assert.fail('hidden tab started polling'),
+    AbortController: () => assert.fail('hidden tab requested data'),
+  });
+  hiddenTab.default();
+  effects.forEach(run => run());
+  doc.hidden = false;
+  doc.visibilitychange();
+  assert.deepEqual(visibility, [false, true]);
+
   const initial = renderToStaticMarkup(React.createElement(Tab));
+  assert.match(initial, /Только с ошибками/);
   assert.match(initial, /Загрузка…/);
   assert.match(initial, /уже подтверждённые отправки в каналы пропускаются/);
   assert.match(initial, /disabled=""/);

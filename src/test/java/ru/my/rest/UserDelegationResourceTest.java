@@ -37,13 +37,14 @@ public class UserDelegationResourceTest {
 
     @Before
     public void setUp() {
+        lenient().when(settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "false")).thenReturn("true");
         resource = new UserDelegationResource(authContext, userManager, delegationService, settings);
     }
 
     @Test
     public void disabledDelegationHidesAndPreservesSavedRules() {
         when(authContext.getLoggedInUser()).thenReturn(user);
-        when(settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "true")).thenReturn("false");
+        when(settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "false")).thenReturn("false");
         assertFalse(((DelegationDto) resource.get().getEntity()).isEnabled());
         assertEquals(403, resource.set(new DelegationDto(List.of("bob"), null)).getStatus());
         assertEquals(403, resource.remove().getStatus());

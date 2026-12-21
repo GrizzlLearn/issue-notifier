@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle } from './adminData';
 
 // Положительный ключ: пустая настройка — не уведомляем (рассылка по всем полям шумная).
-const WATCHERS_ENABLED_KEY = 'watchers.enabled';
+const WATCHERS_ENABLED_KEY = 'features.watchers';
 const COMMENT_TEXT_MODE_KEY = 'comment.textMode';
 const WATCHED_FIELDS_KEY = 'watchers.fields';
 
@@ -408,7 +408,6 @@ function watchedGroups(values) {
 // Рассылка наблюдателям об изменениях задач: общий выключатель и группы полей,
 // которые считаются поводом для уведомления.
 function IssueChangesSection({ values, setValue }) {
-  const on = values[WATCHERS_ENABLED_KEY] === 'true';
   const groups = watchedGroups(values);
 
   function toggleGroup(value, checked) {
@@ -419,21 +418,6 @@ function IssueChangesSection({ values, setValue }) {
   return (
     <fieldset className="in-section">
       <legend>Изменения задач</legend>
-      <label className="in-check">
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={e => setValue(WATCHERS_ENABLED_KEY, e.target.checked ? 'true' : 'false')}
-        />
-        <span>Уведомлять наблюдателей об изменениях задач</span>
-      </label>
-      <div style={hintStyle}>
-        По умолчанию выключено. Пока выключено — рассылка об изменении полей не идёт.
-        Уведомления о действиях ниже работают независимо, включая те, где получателями
-        выбраны наблюдатели.
-      </div>
-
-      {on && (
         <div style={{ marginTop: 10, marginLeft: 20 }}>
           <div className="label">Какие изменения считать поводом</div>
           {FIELD_GROUPS.map(([value, label, note]) => (
@@ -460,15 +444,19 @@ function IssueChangesSection({ values, setValue }) {
             </div>
           )}
         </div>
-      )}
     </fieldset>
   );
 }
 
 // Что включено в контексте — строкой в свёрнутой шапке, чтобы не раскрывать
 // каждый контекст ради ответа «а тут что-нибудь настроено?».
-function enabledActionTitles(context) {
-  return (PAGE_DATA.actions || [])
+export function visibleActions(values) {
+  return (PAGE_DATA.actions || []).filter(action => action.key === 'mention'
+    || values[`features.${action.key}`] === 'true');
+}
+
+function enabledActionTitles(context, actions) {
+  return actions
     .filter(action => contextAction(context, action.key).enabled)
     .map(action => action.title);
 }
@@ -476,9 +464,32 @@ function enabledActionTitles(context) {
 // Вкладка «Действия»: все контексты списком, каждый раскрывается по клику.
 export default function ActionsTab({ values, setValue, contexts, setContexts, errors }) {
 
+  const actions = visibleActions(values);
+  const options = [
+    ...(PAGE_DATA.actions || []).filter(a => a.key !== 'mention').map(a => [`features.${a.key}`, a.title]),
+    [WATCHERS_ENABLED_KEY, 'Наблюдение за изменениями полей'],
+    ['features.delegation', 'Делегирование уведомлений'],
+  ];
   return (
     <>
-      <IssueChangesSection values={values} setValue={setValue} />
+      <fieldset className="in-section">
+        <legend>Дополнительные функции</legend>
+        <div style={hintStyle}>
+          По умолчанию доступны только упоминания в комментариях. Включите нужные функции для всей Jira.
+          Действия настраиваются ниже по контекстам. При отключении настройки сохраняются.
+        </div>
+        {options.map(([key, title]) => (
+          <label key={key} className="in-check" style={{ marginTop: 6 }}>
+            <input type="checkbox" checked={values[key] === 'true'}
+                   onChange={e => setValue(key, String(e.target.checked))} />
+            <span>{title}</span>
+          </label>
+        ))}
+        {values['features.delegation'] === 'true' && <div style={hintStyle}>
+          Пользователям доступна вкладка «Делегирование». Сохранённые правила с действующим сроком применяются снова.
+        </div>}
+      </fieldset>
+      {values[WATCHERS_ENABLED_KEY] === 'true' && <IssueChangesSection values={values} setValue={setValue} />}
 
       <fieldset className="in-section">
         <legend>Текст комментариев</legend>
@@ -508,7 +519,7 @@ export default function ActionsTab({ values, setValue, contexts, setContexts, er
         </div>
 
         {contexts.map(context => {
-          const enabled = enabledActionTitles(context);
+          const enabled = enabledActionTitles(context, actions);
           const isDefault = context.id === DEFAULT_CONTEXT;
           const projects = contextProjects(context, contexts);
 
@@ -532,7 +543,7 @@ export default function ActionsTab({ values, setValue, contexts, setContexts, er
 
               <div className="in-context-body">
                 <ActionsPanel
-                  actions={PAGE_DATA.actions}
+                  actions={actions}
                   labels={PROJECT_LABELS}
                   context={context}
                   contexts={contexts}

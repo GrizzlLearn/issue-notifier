@@ -105,9 +105,9 @@ export async function testChannel(channel, settings, recipientType, recipient) {
   return (await resp.json()).message;
 }
 
-export function getFailedNotifications(beforeId, signal) {
+export function getFailedNotifications(beforeId, signal, queue = false) {
   const query = beforeId == null ? '' : `?beforeId=${encodeURIComponent(beforeId)}`;
-  return getJson(`/admin/failed-notifications${query}`, signal);
+  return getJson(`/admin/failed-notifications${queue ? '/queue' : ''}${query}`, signal);
 }
 
 export async function retryFailedNotification(id) {
