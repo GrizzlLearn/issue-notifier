@@ -200,6 +200,21 @@ public class NotificationServiceTest {
     }
 
     @Test
+    public void disabledDelegationSendsDirectlyToWatcher() {
+        when(adminSettingsService.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "true")).thenReturn("false");
+        when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.builder()
+                .projects(List.of("*")).channels(List.of(NotificationChannel.MATTERMOST)).build());
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
+        when(formatter.format(any(), any())).thenReturn("msg");
+
+        service.processEvent(issue, null, NON_EMPTY_DIFF);
+
+        verify(delegationService, never()).getEffectiveRecipients(any());
+        verify(sender).send(watcher, "msg");
+    }
+
+    @Test
     public void skipsWatcherIfSettingsDisabled() {
         when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
         when(userSettingsService.getSettings(watcher))

@@ -569,7 +569,7 @@ export default function UserSettingsModal({ onClose }) {
   const tabs = [
     ['settings', 'Настройки'],
     ...(settings?.watchersEnabled === true ? [['watching', 'Наблюдение']] : []),
-    ['delegation', 'Делегирование'],
+    ...(delegation?.enabled === false ? [] : [['delegation', 'Делегирование']]),
   ];
 
   function renderBody() {
@@ -597,11 +597,13 @@ export default function UserSettingsModal({ onClose }) {
                          onSaved={saved => { savedSettingsRef.current = JSON.stringify(saved); }} />
           </div>
         )}
-        <div role="tabpanel" id="in-panel-delegation" aria-labelledby="in-tab-delegation"
-             className={'in-tab-layer' + (tab === 'delegation' ? ' in-active' : '')}>
-          <DelegationTab delegation={delegation} delegateItems={delegateItems} onSaved={setDelegation}
-                         onDirtyChange={setDelegationDirty} />
-        </div>
+        {delegation?.enabled !== false && (
+          <div role="tabpanel" id="in-panel-delegation" aria-labelledby="in-tab-delegation"
+               className={'in-tab-layer' + (tab === 'delegation' ? ' in-active' : '')}>
+            <DelegationTab delegation={delegation} delegateItems={delegateItems} onSaved={setDelegation}
+                           onDirtyChange={setDelegationDirty} />
+          </div>
+        )}
       </fieldset>
     );
   }

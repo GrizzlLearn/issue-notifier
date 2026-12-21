@@ -4,6 +4,7 @@ import com.atlassian.jira.security.JiraAuthenticationContext;
 import com.atlassian.jira.user.ApplicationUser;
 import com.atlassian.jira.user.util.UserManager;
 import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
+import ru.my.api.AdminSettingsService;
 import ru.my.api.DelegationService;
 import ru.my.model.DelegationInfo;
 
@@ -32,13 +33,15 @@ public class UserDelegationResource {
 
     private final JiraAuthenticationContext authContext;
     private final DelegationService delegationService;
+    private final AdminSettingsService settings;
     private final UserManager userManager;
 
     @Inject
     public UserDelegationResource(
             @ComponentImport JiraAuthenticationContext authContext,
             @ComponentImport UserManager userManager,
-            DelegationService delegationService) {
+            DelegationService delegationService, AdminSettingsService settings) {
+        this.settings = settings;
         this.authContext = authContext;
         this.userManager = userManager;
         this.delegationService = delegationService;
@@ -49,6 +52,7 @@ public class UserDelegationResource {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
 
+        if (!AdminSettingsService.delegationEnabled(settings)) return Response.ok(DelegationDto.disabled()).build();
         log.debug("{} запросил своё делегирование", user.getKey());
         Optional<DelegationInfo> delegation = delegationService.getDelegation(user);
         if (delegation.isEmpty()) {
@@ -70,6 +74,7 @@ public class UserDelegationResource {
     public Response set(DelegationDto dto) {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!AdminSettingsService.delegationEnabled(settings)) return UserSettingsResource.forbidden();
         log.debug("{} настраивает делегирование: получателей {}", user.getKey(),
                 dto == null || dto.getToUserKeys() == null ? 0 : dto.getToUserKeys().size());
         if (dto == null || dto.getToUserKeys() == null || dto.getToUserKeys().isEmpty()) {
@@ -124,6 +129,7 @@ public class UserDelegationResource {
     public Response remove() {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!AdminSettingsService.delegationEnabled(settings)) return UserSettingsResource.forbidden();
         log.debug("{} снимает своё делегирование", user.getKey());
         delegationService.removeDelegation(user);
         return Response.noContent().build();

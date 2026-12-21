@@ -462,7 +462,8 @@ public class NotificationServiceImpl implements NotificationService {
                                                     CommentScope scope, Comment comment, List<Exception> failures) {
         Map<String, Recipient> uniqueRecipients = new LinkedHashMap<>();
 
-        boolean allowDelegation = scope == null || !scope.blocksDelegation();
+        boolean allowDelegation = (scope == null || !scope.blocksDelegation())
+                && AdminSettingsService.delegationEnabled(adminSettingsService);
 
         for (ApplicationUser candidate : candidates) {
             checkInterrupted();

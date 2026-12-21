@@ -14,6 +14,17 @@ public class DelegationDto {
     @JsonProperty
     private String activeUntil;
 
+    @JsonProperty
+    private boolean enabled = true;
+
+    public static DelegationDto disabled() {
+        DelegationDto dto = new DelegationDto(List.of(), null);
+        dto.enabled = false;
+        return dto;
+    }
+
+    public boolean isEnabled() { return enabled; }
+
     public DelegationDto() {}
 
     public DelegationDto(List<String> toUserKeys, String activeUntil) {

@@ -599,20 +599,22 @@ public class AdminSettingsResourceTest {
         assertEquals("Токен не подошёл", ((Map<?, ?>) response.getEntity()).get("error"));
     }
 
-    // --- рассылка наблюдателям ---
-
-    /**
-     * Записи нет — админка должна показать снятую галку, а не унаследованное «включено».
-     * Проверяется дефолт, с которым ресурс спрашивает настройку: сам ответ в этом тесте
-     * приходит от мока, а не от сервиса (см. общий стаб в setUp).
-     */
     @Test
-    public void getAsksWatchersSettingWithDisabledDefault() {
+    public void defaultsEnableDelegationAndDisableWatchers() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
-        resource.get();
+        Map<?, ?> settings = (Map<?, ?>) resource.get().getEntity();
+        assertEquals("true", settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY));
+        assertEquals("false", settings.get(ActionTemplates.WATCHERS_ENABLED_KEY));
+    }
 
-        verify(adminSettingsService).get(ActionTemplates.WATCHERS_ENABLED_KEY, "false");
+    @Test
+    public void putDisablesDelegation() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        String key = AdminSettingsService.DELEGATION_ENABLED_KEY;
+        assertEquals(400, resource.set(Map.of(key, "invalid")).getStatus());
+        assertEquals(204, resource.set(Map.of(key, "false")).getStatus());
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> "false".equals(values.get(key))));
     }
 
     @Test

@@ -72,6 +72,7 @@ public class AdminSettingsResource {
                 ChannelKeys.TELEGRAM_BOT_TOKEN + IS_SET_SUFFIX,
                 ActionTemplates.HIDE_COMMENT_TEXT_KEY,
                 ActionTemplates.WATCHERS_ENABLED_KEY,
+                AdminSettingsService.DELEGATION_ENABLED_KEY,
                 WatchedFields.KEY,
                 CommentTextMode.KEY));
         for (Area area : Area.values()) {
@@ -106,7 +107,8 @@ public class AdminSettingsResource {
 
     private static Set<String> buildBooleanKeys() {
         Set<String> keys = new LinkedHashSet<>(Set.of(
-                ActionTemplates.HIDE_COMMENT_TEXT_KEY, ActionTemplates.WATCHERS_ENABLED_KEY));
+                ActionTemplates.HIDE_COMMENT_TEXT_KEY, ActionTemplates.WATCHERS_ENABLED_KEY,
+                AdminSettingsService.DELEGATION_ENABLED_KEY));
         for (Area area : Area.values()) {
             keys.add(area.key());
         }
@@ -449,10 +451,11 @@ public class AdminSettingsResource {
     /**
      * Значение по умолчанию для ключа, которого нет в базе.
      * <p>
-     * Булев ключ без записи — это «выключено», а не «пусто»: клиент отправляет
+     * Для булевых ключей нужен явный ответ: клиент отправляет
      * полученное значение обратно, и {@code ""} не прошло бы валидацию PUT.
      */
     private String defaultFor(String key, Map<String, String> saved) {
+        if (AdminSettingsService.DELEGATION_ENABLED_KEY.equals(key)) return "true";
         if (BOOLEAN_KEYS.contains(key)) {
             return "false";
         }

@@ -172,7 +172,7 @@ export default function AdminApp() {
   // порядок совпадает со сценарием настройки: подключить канал, отметить
   // проекты, включить действия
   const tabs = [['channels', 'Каналы'], ['projects', 'Контекст проектов'], ['actions', 'Действия'],
-    ['diagnostics', 'Диагностика'], ['failed', 'Ошибки отправки']];
+    ['delegation', 'Делегирование'], ['diagnostics', 'Диагностика'], ['failed', 'Ошибки отправки']];
 
   return (
     <div className="in-admin-wrap">
@@ -205,6 +205,20 @@ export default function AdminApp() {
           {tab === 'actions' && (
             <ActionsTab values={values} setValue={setValue} contexts={contexts}
                         setContexts={setContexts} errors={errors} />
+          )}
+          {tab === 'delegation' && (
+            <div className="field-group">
+              <label className="in-check">
+                <input type="checkbox" checked={values['delegation.enabled'] === 'true'}
+                       onChange={e => setValue('delegation.enabled', String(e.target.checked))} />
+                <span>Разрешить пользователям делегировать уведомления</span>
+              </label>
+              <div className="description">
+                При отключении вкладка «Делегирование» исчезнет из личных настроек.
+                Уведомления будут приходить исходным получателям. После повторного включения
+                сохранённые правила снова заработают, если их срок ещё не истёк.
+              </div>
+            </div>
           )}
           {tab === 'projects' && <ContextsTab contexts={contexts} setContexts={setContexts} />}
           {tab === 'failed' && <FailedNotificationsTab />}

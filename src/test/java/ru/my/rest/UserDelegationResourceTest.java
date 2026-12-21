@@ -8,6 +8,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import ru.my.api.AdminSettingsService;
 import ru.my.api.DelegationService;
 import ru.my.model.DelegationInfo;
 
@@ -28,6 +29,7 @@ public class UserDelegationResourceTest {
     @Mock private UserManager userManager;
     @Mock private DelegationService delegationService;
 
+    @Mock private AdminSettingsService settings;
     private UserDelegationResource resource;
     private final MockApplicationUser user = new MockApplicationUser("jdoe");
     private final MockApplicationUser bob = new MockApplicationUser("bob");
@@ -35,7 +37,17 @@ public class UserDelegationResourceTest {
 
     @Before
     public void setUp() {
-        resource = new UserDelegationResource(authContext, userManager, delegationService);
+        resource = new UserDelegationResource(authContext, userManager, delegationService, settings);
+    }
+
+    @Test
+    public void disabledDelegationHidesAndPreservesSavedRules() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "true")).thenReturn("false");
+        assertFalse(((DelegationDto) resource.get().getEntity()).isEnabled());
+        assertEquals(403, resource.set(new DelegationDto(List.of("bob"), null)).getStatus());
+        assertEquals(403, resource.remove().getStatus());
+        verifyNoInteractions(delegationService);
     }
 
     // --- GET ---

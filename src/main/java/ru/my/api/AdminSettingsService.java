@@ -9,6 +9,13 @@ import ru.my.model.NotificationChannel;
  */
 public interface AdminSettingsService {
 
+    String DELEGATION_ENABLED_KEY = "delegation.enabled";
+
+    // До появления настройки делегирование всегда было доступно.
+    static boolean delegationEnabled(AdminSettingsService settings) {
+        return !"false".equals(settings.get(DELEGATION_ENABLED_KEY, "true"));
+    }
+
     /**
      * Возвращает значение настройки по ключу.
      *
