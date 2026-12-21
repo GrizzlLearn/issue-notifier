@@ -164,12 +164,15 @@ public class FailedNotificationsResource {
         }
         Issue issue = issues.getIssueObject(event.issueId());
         if (issue == null || !permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)) return null;
+        String preview = null;
         if (event.hasComment() && event.commentId() != null) {
             Comment comment = comments.getCommentById(event.commentId());
             if (comment == null || !commentPermissions.hasBrowsePermission(user, comment)) return null;
+            preview = commentPreview(comment.getBody());
         }
         FailedNotificationDto item = basic(row);
         item.retryableQuarantine = PersistentNotificationQueue.retryableQuarantine(row);
+        item.commentPreview = preview;
         item.issueId = issue.getId();
         item.issueKey = issue.getKey();
         item.issueUrl = properties.getBaseUrl(UrlMode.CANONICAL) + "/browse/" + issue.getKey();
@@ -184,6 +187,13 @@ public class FailedNotificationsResource {
         item.context = String.join("; ", details);
         if (item.attempts > 0) item.error = row.getLastError() == null ? "Подробности появятся после следующей попытки" : row.getLastError();
         return item;
+    }
+
+    private static String commentPreview(String body) {
+        if (body == null || body.isBlank()) return null;
+        final int limit = 300;
+        if (body.codePointCount(0, body.length()) <= limit) return body;
+        return body.substring(0, body.offsetByCodePoints(0, limit - 1)) + "…";
     }
 
     private static FailedNotificationDto basic(NotificationJobEntity row) {

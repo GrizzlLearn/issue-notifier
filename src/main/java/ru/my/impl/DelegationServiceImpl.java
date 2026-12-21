@@ -29,6 +29,8 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
+import static ru.my.impl.util.NotificationErrors.login;
+
 /**
  * Реализация {@link DelegationService} на базе Active Objects.
  * <p>
@@ -92,8 +94,8 @@ public class DelegationServiceImpl implements DelegationService {
                 .map(d -> resolveDelegates(d.getToUserKeys()))
                 .orElse(List.of());
         if (!recipients.isEmpty() && log.isDebugEnabled()) {
-            log.debug("Делегирование {} → {}", user.getKey(),
-                    recipients.stream().map(ApplicationUser::getKey).collect(Collectors.joining(", ")));
+            log.debug("Делегирование {} → {}", login(user),
+                    recipients.stream().map(u -> login(u)).collect(Collectors.joining(", ")));
         }
         return recipients.isEmpty() ? List.of(user) : recipients;
     }
@@ -123,7 +125,7 @@ public class DelegationServiceImpl implements DelegationService {
             }
         }
         log.debug("{} делегирует уведомления {} получателям до {}",
-                from.getKey(), to.size(), activeUntil == null ? "отмены" : activeUntil);
+                login(from), to.size(), activeUntil == null ? "отмены" : activeUntil);
         String toUserKeysCsv = to.stream()
                 .map(ApplicationUser::getKey)
                 .distinct()
@@ -135,7 +137,7 @@ public class DelegationServiceImpl implements DelegationService {
             entity.setActiveUntil(dateUntil);
         });
         cache.remove(from.getKey());
-        log.debug("Делегирование {} сохранено", from.getKey());
+        log.debug("Делегирование {} сохранено", login(from));
     }
 
     @Override

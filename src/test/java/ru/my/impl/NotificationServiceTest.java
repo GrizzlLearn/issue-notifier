@@ -34,6 +34,7 @@ import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -1117,6 +1118,8 @@ public class NotificationServiceTest {
 
     @Test
     public void deliveryFailurePreservesActionChannelRecipientAndSafeReason() {
+        watcher = org.mockito.Mockito.spy(watcher);
+        org.mockito.Mockito.doReturn("stgTest.User").when(watcher).getName();
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий в {issueKey}");
         setupWatcherWithChannels(List.of(NotificationChannel.MATTERMOST));
         org.mockito.Mockito.doThrow(new ru.my.impl.mattermost.MattermostClient.MattermostException(
@@ -1127,7 +1130,8 @@ public class NotificationServiceTest {
         String detail = ru.my.impl.util.NotificationErrors.summarize(failure);
         assertTrue(detail.contains(NotificationAction.COMMENT_ADDED.title()));
         assertTrue(detail.contains(NotificationChannel.MATTERMOST.name()));
-        assertTrue(detail.contains(watcher.getKey()));
+        assertTrue(detail.contains("получатель stgTest.User"));
+        assertFalse(detail.contains("получатель " + watcher.getKey()));
         assertTrue(detail.contains("HTTP 403"));
     }
 

@@ -57,12 +57,13 @@ async function main() {
   assert.match(renderToStaticMarkup(React.createElement(FailedNotificationsTable, { items: [], nextBeforeId: 7 })), /На этой странице нет доступных/);
   const html = renderToStaticMarkup(React.createElement(FailedNotificationsTable, { items: [{
     id: 1, issueId: 23, issueKey: 'PROJ-23', issueUrl: '/browse/PROJ-23', event: 'Комментарий',
-    context: '<b>Контекст</b>', error: '<script>secret</script>\nОшибка канала', attempts: 2,
+    commentPreview: '<script>Тест</script>', context: '<b>Контекст</b>', error: '<script>secret</script>\nОшибка канала', attempts: 2,
     lastFailedAt: null, nextAttemptAt: null,
   }] }));
   assert.match(html, /href="\/browse\/PROJ-23"/);
   assert.match(html, /&lt;script&gt;secret&lt;\/script&gt;/);
   assert.match(html, /&lt;b&gt;Контекст&lt;\/b&gt;/);
+  assert.match(html, /&lt;script&gt;Тест&lt;\/script&gt;/);
   assert.match(html, /white-space:pre-wrap/);
   assert.doesNotMatch(html, /<script>/);
   const quarantined = renderToStaticMarkup(React.createElement(FailedNotificationsTable, { items: [{ id: 2, quarantinedAt: 123, attempts: 1 }], onDiscard: () => {} }));

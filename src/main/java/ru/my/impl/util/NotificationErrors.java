@@ -1,5 +1,6 @@
 package ru.my.impl.util;
 
+import com.atlassian.jira.user.ApplicationUser;
 import ru.my.impl.telegram.TelegramClient;
 import ru.my.impl.mattermost.MattermostClient;
 import ru.my.model.NotificationAction;
@@ -22,11 +23,17 @@ public final class NotificationErrors {
     private static final Pattern STATUS = Pattern.compile("(?:Telegram API|Mattermost API|getUpdates) вернул статус ([1-5][0-9]{2})");
     private NotificationErrors() { }
 
-    /** Добавляет только действие, канал и нормализованный ключ Jira к причине сбоя. */
+    public static String login(ApplicationUser user) {
+        String name = user.getName();
+        String label = name == null || name.isBlank() ? user.getKey() : name;
+        return label == null ? "?" : label.replace('\r', ' ').replace('\n', ' ');
+    }
+
+    /** Добавляет действие, канал и логин Jira к причине сбоя. */
     public static RuntimeException delivery(NotificationAction action, NotificationChannel channel,
-                                            String userKey, Throwable cause) {
+                                            String login, Throwable cause) {
         return context((action == null ? "Изменение полей" : action.title()) + "; канал " + channel.name()
-                + "; получатель " + safe(userKey, 100), cause);
+                + "; получатель " + safe(login, 100), cause);
     }
 
     /** trustedContext должен состоять из названий шагов и идентификаторов, без содержимого задач. */

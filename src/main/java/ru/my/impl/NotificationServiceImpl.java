@@ -48,6 +48,8 @@ import ru.my.model.ProjectContexts;
 import ru.my.model.WatchedFields;
 import ru.my.model.TestingSettings;
 
+import static ru.my.impl.util.NotificationErrors.login;
+
 /**
  * Оркестратор уведомлений.
  * <p>
@@ -204,7 +206,7 @@ public class NotificationServiceImpl implements NotificationService {
             // второе сообщение об изменении полей не отправляем
             if (excludedKeys.contains(r.user().getKey())) {
                 log.debug("{} уже получил уведомление о действии по задаче {}, изменения полей не дублируем",
-                        r.user().getKey(), issue.getKey());
+                        login(r.user()), issue.getKey());
                 continue;
             }
             sendToRecipient(issue, watched, r.user(), r.settings(), channelCache, messages, failures, progress);
@@ -285,7 +287,7 @@ public class NotificationServiceImpl implements NotificationService {
 
                 if (r.settings().getChannels().isEmpty()) {
                     logAction(action, "Задача {}: {} пропущено для {}, в личных настройках не выбраны каналы",
-                            issue.getKey(), action, r.user().getKey());
+                            issue.getKey(), action, login(r.user()));
                     continue;
                 }
                 boolean sent = false;
@@ -296,7 +298,7 @@ public class NotificationServiceImpl implements NotificationService {
                         sent |= sendAction(issue.getKey(), action, channel, r.user(), values, withText, failures, progress);
                     } else {
                         logAction(action, "Задача {}: {} пропущено для {}, канал {} отключён", issue.getKey(),
-                                action, r.user().getKey(), channel);
+                                action, login(r.user()), channel);
                     }
                 }
                 if (sent) {
@@ -304,8 +306,8 @@ public class NotificationServiceImpl implements NotificationService {
                 }
             } catch (Exception e) {
                 log.warn("Задача {}: уведомление о действии {} для {} не отправлено: {}",
-                        issue.getKey(), action, r.user().getKey(), NotificationErrors.summarize(e));
-                failures.add(NotificationErrors.context(action.title() + "; получатель " + r.user().getKey(), e));
+                        issue.getKey(), action, login(r.user()), NotificationErrors.summarize(e));
+                failures.add(NotificationErrors.context(action.title() + "; получатель " + login(r.user()), e));
             }
         }
         logAction(action, "Задача {}: {}, кандидатов {}, уведомлено {}, ошибок {}", issue.getKey(), action,
@@ -385,12 +387,12 @@ public class NotificationServiceImpl implements NotificationService {
             deliver(sender, recipient, subjectFor(action, channel, placeholders),
                     ActionTemplates.render(template, placeholders, channel));
             progress.record(action, channel, recipient.getKey());
-            log.info("Задача {}: {} отправлено через {} для {}", issueKey, action, channel, recipient.getKey());
+            log.info("Задача {}: {} отправлено через {} для {}", issueKey, action, channel, login(recipient));
             return true;
         } catch (Exception e) {
             log.warn("Задача {}: ошибка отправки {} через {} для {}: {}",
-                    issueKey, action, channel, recipient.getKey(), NotificationErrors.summarize(e));
-            failures.add(NotificationErrors.delivery(action, channel, recipient.getKey(), e));
+                    issueKey, action, channel, login(recipient), NotificationErrors.summarize(e));
+            failures.add(NotificationErrors.delivery(action, channel, login(recipient), e));
             return false;
         }
     }
@@ -482,8 +484,8 @@ public class NotificationServiceImpl implements NotificationService {
                 // сбой у одного кандидата (чтение настроек, делегирование, права)
                 // не должен стоить уведомлений всем остальным
                 log.warn("Задача {}: кандидат {} пропущен из-за ошибки: {}",
-                        issue.getKey(), candidate.getKey(), NotificationErrors.summarize(e));
-                failures.add(NotificationErrors.context("Отбор получателей; пользователь " + candidate.getKey(), e));
+                        issue.getKey(), login(candidate), NotificationErrors.summarize(e));
+                failures.add(NotificationErrors.context("Отбор получателей; пользователь " + login(candidate), e));
             }
         }
         return uniqueRecipients.values();
@@ -493,18 +495,18 @@ public class NotificationServiceImpl implements NotificationService {
                                   boolean applyUserProjectFilter, boolean allowDelegation, boolean allowSelfMention,
                                   Comment comment, Map<String, Recipient> uniqueRecipients) {
         if (!candidate.isActive()) {
-            log.debug("{} отсеян: пользователь неактивен", candidate.getKey());
+            log.debug("{} отсеян: пользователь неактивен", login(candidate));
             return;
         }
         boolean isAuthor = author != null && Objects.equals(candidate.getKey(), author.getKey());
         if (isAuthor && allowSelfMention) {
-            log.debug("Задача {}: разрешено упоминание себя для {}", issue.getKey(), candidate.getKey());
+            log.debug("Задача {}: разрешено упоминание себя для {}", issue.getKey(), login(candidate));
         }
         if (isAuthor && !allowSelfMention) {
             if (applyUserProjectFilter) {
-                log.debug("Задача {}: {} отсеян как автор изменения", issue.getKey(), candidate.getKey());
+                log.debug("Задача {}: {} отсеян как автор изменения", issue.getKey(), login(candidate));
             } else {
-                log.info("Задача {}: {} отсеян как автор, самоуведомление не разрешено", issue.getKey(), candidate.getKey());
+                log.info("Задача {}: {} отсеян как автор, самоуведомление не разрешено", issue.getKey(), login(candidate));
             }
             return;
         }
@@ -512,12 +514,12 @@ public class NotificationServiceImpl implements NotificationService {
         UserSettings candidateSettings = userSettingsService.getSettings(candidate);
         if (!candidateSettings.isEnabled()) {
             log.info("Задача {}: у {} уведомления выключены в личных настройках (enabled=false)",
-                    issue.getKey(), candidate.getKey());
+                    issue.getKey(), login(candidate));
             return;
         }
         if (applyUserProjectFilter && !isProjectIncluded(candidateSettings, issue)) {
             log.debug("{} отсеян: проект задачи {} не входит в его список проектов",
-                    candidate.getKey(), issue.getKey());
+                    login(candidate), issue.getKey());
             return;
         }
 
@@ -533,20 +535,20 @@ public class NotificationServiceImpl implements NotificationService {
             }
             // делегат мог быть уволен уже после настройки делегирования
             if (!recipient.isActive()) {
-                log.debug("Делегат {} отсеян: пользователь неактивен", recipient.getKey());
+                log.debug("Делегат {} отсеян: пользователь неактивен", login(recipient));
                 continue;
             }
             // автор отсеивается и среди делегатов: иначе B, которому A делегировал
             // уведомления, получал бы сообщение о своём же комментарии
             if (!isAuthor && author != null && Objects.equals(recipient.getKey(), author.getKey())) {
-                log.debug("Делегат {} отсеян: это автор изменения", recipient.getKey());
+                log.debug("Делегат {} отсеян: это автор изменения", login(recipient));
                 continue;
             }
             // содержимое задачи уходит только тому, кто и так может её открыть:
             // делегат и упомянутый в комментарии наблюдателями не являются
             if (!permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, recipient)) {
                 log.debug("У {} нет прав на задачу {}, уведомление не отправляем",
-                        recipient.getKey(), issue.getKey());
+                        login(recipient), issue.getKey());
                 continue;
             }
             // ограничение комментария по группе или роли проекта правами на задачу
@@ -554,7 +556,7 @@ public class NotificationServiceImpl implements NotificationService {
             // тому, кто в эту группу не входит
             if (comment != null && !commentPermissionManager.hasBrowsePermission(recipient, comment)) {
                 log.debug("У {} нет прав на комментарий по задаче {}, уведомление не отправляем",
-                        recipient.getKey(), issue.getKey());
+                        login(recipient), issue.getKey());
                 continue;
             }
 
@@ -565,13 +567,13 @@ public class NotificationServiceImpl implements NotificationService {
 
             if (!recipientSettings.isEnabled()) {
                 log.debug("Делегат {} отсеян: уведомления выключены в его личных настройках",
-                        recipient.getKey());
+                        login(recipient));
                 continue;
             }
 
             if (!Objects.equals(recipient.getKey(), candidate.getKey())) {
                 log.debug("{} получит уведомление вместо {} (делегирование)",
-                        recipient.getKey(), candidate.getKey());
+                        login(recipient), login(candidate));
             }
             uniqueRecipients.put(recipient.getKey(), new Recipient(recipient, recipientSettings));
         }
@@ -607,11 +609,11 @@ public class NotificationServiceImpl implements NotificationService {
             deliver(sender, recipient, subjectFor(issue, channel), message);
             progress.record(null, channel, recipient.getKey());
             log.info("Задача {}: уведомление отправлено {} через {}",
-                    issue.getKey(), recipient.getKey(), channel);
+                    issue.getKey(), login(recipient), channel);
         } catch (Exception e) {
             log.warn("Задача {}: ошибка отправки уведомления через {} для {}: {}",
-                    issue.getKey(), channel, recipient.getKey(), NotificationErrors.summarize(e));
-            failures.add(NotificationErrors.delivery(null, channel, recipient.getKey(), e));
+                    issue.getKey(), channel, login(recipient), NotificationErrors.summarize(e));
+            failures.add(NotificationErrors.delivery(null, channel, login(recipient), e));
         }
     }
 

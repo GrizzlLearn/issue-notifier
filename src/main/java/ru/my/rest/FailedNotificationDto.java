@@ -3,7 +3,7 @@ package ru.my.rest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
-/** Сведения о неудачной попытке без тела события и секретов; ошибка может содержать ключ получателя. */
+/** Задание очереди с коротким фрагментом доступного комментария. */
 public class FailedNotificationDto {
     @JsonProperty
     public int id;
@@ -21,6 +21,8 @@ public class FailedNotificationDto {
     public String event;
     @JsonProperty
     public String context;
+    @JsonProperty
+    public String commentPreview;
     @JsonProperty
     public String error;
     @JsonProperty

@@ -169,12 +169,17 @@ public class FailedNotificationsResourceTest {
         com.atlassian.jira.issue.comments.Comment comment = mock(com.atlassian.jira.issue.comments.Comment.class);
         when(comments.getCommentById(88L)).thenReturn(comment);
         when(commentPermissions.hasBrowsePermission(admin, comment)).thenReturn(true);
+        String prefix = "я".repeat(298) + "🙂";
+        when(comment.getBody()).thenReturn(prefix + "12", prefix + "1", "Тест");
         when(properties.getBaseUrl(any())).thenReturn("https://jira.example");
         when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[]{row});
 
         FailedNotificationDto.Page result = page(resource.get(null));
         FailedNotificationDto item = result.items.get(0);
 
+        assertEquals(prefix + "…", item.commentPreview);
+        assertEquals(prefix + "1", page(resource.queuePage(null)).items.get(0).commentPreview);
+        assertEquals("Тест", page(resource.queuePage(null)).items.get(0).commentPreview);
         assertNull(result.nextBeforeId);
         assertEquals("https://jira.example/browse/PROJ-1", item.issueUrl);
         assertEquals("Комментарий №88; Изменение исполнителя; Изменение статуса; Поле: summary", item.context);
@@ -204,6 +209,7 @@ public class FailedNotificationsResourceTest {
         assertTrue(page(resource.get(null)).items.isEmpty());
         assertTrue(page(resource.get(null)).items.isEmpty());
         verify(commentPermissions).hasBrowsePermission(admin, comment);
+        verify(comment, never()).getBody();
         verify(row, never()).getLastError();
         verifyNoInteractions(properties);
     }

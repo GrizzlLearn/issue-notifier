@@ -22,7 +22,15 @@ export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDisca
             <td><div className="description">№{item.id}</div>{item.issueUrl
               ? <a href={item.issueUrl}>{item.issueKey || item.issueId}</a>
               : item.issueKey || item.issueId || '—'}</td>
-            <td>{item.event}<div className="description">{item.context}</div></td>
+            <td>
+              {item.event}
+              <div className="description">{item.context}</div>
+              {item.commentPreview && (
+                <div style={{ marginTop: 4, maxWidth: '48ch', overflowWrap: 'anywhere' }}>
+                  {item.commentPreview}
+                </div>
+              )}
+            </td>
             <td>{item.quarantinedAt != null
               ? <span className="aui-lozenge aui-lozenge-error">Карантин</span>
               : item.attempts > 0
