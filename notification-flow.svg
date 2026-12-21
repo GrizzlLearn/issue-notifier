@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1060" viewBox="0 0 1040 1060" role="img" aria-labelledby="title desc">
+  <title id="title">Issue Notifier. От настройки до доставки</title>
+  <desc id="desc">Администратор включает канал и настраивает правила, получатель выбирает канал. Плагин проверяет событие, ставит его в очередь, проверяет права и отправляет сообщение. Ошибки доставки повторяются до десяти попыток.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#546981"/></marker>
+    <style>
+      text {font: 18px Arial, sans-serif; fill:#263e59; text-anchor:middle}
+      .heading {font-weight:bold;font-size:21px;fill:#142f50}
+      .section {font-weight:bold;font-size:16px;letter-spacing:1.5px;text-anchor:start;fill:#365574}
+      .link {stroke:#546981;stroke-width:2;fill:none;marker-end:url(#arrow)}
+      .label {font-weight:bold;font-size:16px;fill:#465d74}
+      .admin {fill:#e9f2ff;stroke:#8ab6f1}
+      .step {fill:#fff;stroke:#92a8bf}
+      .check {fill:#e1f6f3;stroke:#60afa7}
+      .skip {fill:#eef1f6;stroke:#b5c3d2}
+      .retry {fill:#fff3db;stroke:#e5b254}
+    </style>
+  </defs>
+  <rect width="1040" height="1060" fill="#f8fafd" rx="18"/>
+  <text class="section" x="30" y="35">01   НАСТРОЙКИ АДМИНИСТРАТОРА</text>
+  <rect class="admin" x="30" y="55" width="290" height="108" rx="12"/>
+  <text class="heading" x="175" y="88">Каналы</text>
+  <text x="175" y="119">Проверить и включить</text>
+  <text x="175" y="143">Email / Mattermost / Telegram</text>
+  <path class="link" d="M320 109H354"/>
+  <rect class="admin" x="356" y="55" width="300" height="108" rx="12"/>
+  <text class="heading" x="506" y="88">Контекст проектов</text>
+  <text x="506" y="119">Выбрать проекты, категорию</text>
+  <text x="506" y="143">или «Остальные проекты»</text>
+  <path class="link" d="M656 109H690"/>
+  <rect class="admin" x="692" y="55" width="318" height="108" rx="12"/>
+  <text class="heading" x="851" y="88">Действия</text>
+  <text x="851" y="119">Включить нужные события</text>
+  <text x="851" y="143">и заполнить шаблоны</text>
+  <text class="section" x="30" y="201">02   НАСТРОЙКИ ПОЛУЧАТЕЛЯ</text>
+  <path class="link" d="M851 163V218"/>
+  <rect x="30" y="220" width="980" height="80" rx="12" fill="#f1ecff" stroke="#b09ce2"/>
+  <text class="heading" x="520" y="252">Уведомления → Настройки → Каналы доставки</text>
+  <text x="520" y="280">Выбрать хотя бы один включённый канал и сохранить настройки</text>
+  <text class="section" x="30" y="342">03   ОБРАБОТКА СОБЫТИЯ В JIRA</text>
+  <rect class="step" x="30" y="364" width="580" height="58" rx="12"/>
+  <text class="heading" x="320" y="400">Комментарий или изменение задачи</text>
+  <path class="link" d="M320 422V452"/>
+  <rect class="check" x="30" y="454" width="580" height="85" rx="12"/>
+  <text class="heading" x="320" y="487">Есть повод для уведомления?</text>
+  <text x="320" y="516">Новое упоминание или другое включённое событие</text>
+  <path class="link" d="M610 496H692"/>
+  <text class="label" x="652" y="484">Нет</text>
+  <rect class="skip" x="694" y="454" width="316" height="85" rx="12"/>
+  <text class="heading" x="852" y="487">Пропуск события</text>
+  <text x="852" y="516">Задание не создаётся</text>
+  <path class="link" d="M320 539V575"/>
+  <text class="label" x="346" y="563">Да</text>
+  <rect class="step" x="30" y="577" width="580" height="66" rx="12"/>
+  <text class="heading" x="320" y="618">Очередь уведомлений плагина</text>
+  <path class="link" d="M320 643V677"/>
+  <rect class="check" x="30" y="679" width="580" height="108" rx="12"/>
+  <text class="heading" x="320" y="712">Можно отправить получателю?</text>
+  <text x="320" y="742">Проверить правила, делегирование, права,</text>
+  <text x="320" y="766">личные каналы и подходящий шаблон</text>
+  <path class="link" d="M610 733H692"/>
+  <text class="label" x="652" y="721">Нет</text>
+  <rect class="skip" x="694" y="689" width="316" height="88" rx="12"/>
+  <text class="heading" x="852" y="722">Пропуск доставки</text>
+  <text x="852" y="752">Без повтора</text>
+  <path class="link" d="M320 787V821"/>
+  <text class="label" x="346" y="811">Да</text>
+  <rect class="step" x="30" y="823" width="580" height="70" rx="12"/>
+  <text class="heading" x="320" y="865">Отправка по выбранному каналу</text>
+  <path class="link" d="M610 858H692"/>
+  <text class="label" x="652" y="846">Ошибка</text>
+  <rect class="retry" x="694" y="823" width="316" height="70" rx="12"/>
+  <text class="heading" x="852" y="852">Повтор через очередь</text>
+  <text x="852" y="878">Для отправок с ошибкой</text>
+  <path class="link" d="M320 893V945"/>
+  <text class="label" x="360" y="924">Успех</text>
+  <rect x="30" y="947" width="580" height="86" rx="12" fill="#ddf6e8" stroke="#62b98d"/>
+  <text class="heading" x="320" y="980">Канал принял сообщение</text>
+  <text x="320" y="1010">Сохранить подтверждение отправки</text>
+  <path class="link" d="M852 893V945"/>
+  <text class="label" x="930" y="924">10 ошибок</text>
+  <rect class="retry" x="694" y="947" width="316" height="86" rx="12"/>
+  <text class="heading" x="852" y="980">Карантин</text>
+  <text x="852" y="1010">Можно повторить вручную</text>
+</svg>

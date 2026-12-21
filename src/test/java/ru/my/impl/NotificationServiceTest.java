@@ -836,6 +836,63 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
+    @Test
+    public void directMentionUsesConfiguredTemplateWithoutIssuePermissionCheck() {
+        enableAction(NotificationAction.MENTION, "{issueUrl} — {summary} — {comment}");
+        setupWatcherWithChannels(List.of(NotificationChannel.MATTERMOST));
+        when(adminSettingsService.get(CommentTextMode.KEY, "")).thenReturn(CommentTextMode.SHOWN.key());
+        Comment comment = mock(Comment.class);
+        when(comment.getRoleLevelId()).thenReturn(null);
+        when(commentManager.getCommentById(7L)).thenReturn(comment);
+
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher),
+                Map.of("issueUrl", "https://jira.example/browse/PROJ-1", "summary", "Задача", "comment", "Проверьте"),
+                List.of(), new CommentScope(7L, false));
+
+        org.mockito.Mockito.verifyNoInteractions(permissionManager, commentPermissionManager);
+        verify(sender).send(watcher, "https://jira.example/browse/PROJ-1 — Задача — Проверьте");
+    }
+
+    @Test
+    public void ordinaryCommentStillRequiresIssuePermission() {
+        enableAction(NotificationAction.COMMENT_ADDED, "Комментарий");
+        setupWatcherWithChannels(List.of(NotificationChannel.MATTERMOST));
+        when(permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, watcher)).thenReturn(false);
+
+        service.processAction(issue, null, NotificationAction.COMMENT_ADDED, List.of(watcher), Map.of());
+
+        verify(sender, never()).send(any(), any());
+    }
+
+    @Test
+    public void directMentionExceptionDoesNotApplyToDelegate() {
+        enableAction(NotificationAction.MENTION, "Упоминание");
+        setupWatcherWithChannels(List.of(NotificationChannel.MATTERMOST));
+        ApplicationUser delegate = new MockApplicationUser("bob");
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(delegate));
+        when(permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, delegate)).thenReturn(false);
+
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+
+        verify(permissionManager).hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, delegate);
+        verify(sender, never()).send(any(), any());
+    }
+
+    @Test
+    public void directMentionRespectsRestrictedComment() {
+        enableAction(NotificationAction.MENTION, "Упоминание");
+        setupWatcherWithChannels(List.of(NotificationChannel.MATTERMOST));
+        Comment comment = mock(Comment.class);
+        when(commentManager.getCommentById(7L)).thenReturn(comment);
+        when(comment.getGroupLevel()).thenReturn("support");
+        when(commentPermissionManager.hasBrowsePermission(watcher, comment)).thenReturn(false);
+
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher),
+                Map.of("comment", "restricted"), List.of(), new CommentScope(7L, false));
+
+        verify(sender, never()).send(any(), any());
+    }
+
     // ---- ограничения комментария (К3) -----------------------------------
 
     /**

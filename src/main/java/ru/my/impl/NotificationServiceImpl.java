@@ -191,7 +191,7 @@ public class NotificationServiceImpl implements NotificationService {
         Set<String> excludedKeys = exclude.stream().map(ApplicationUser::getKey).collect(Collectors.toSet());
 
         List<Exception> failures = new ArrayList<>();
-        Collection<Recipient> selected = collectRecipients(issue, author, watchers, true, false,
+        Collection<Recipient> selected = collectRecipients(issue, author, watchers, RecipientSource.WATCHERS, false,
                 CommentScope.NONE, null, failures);
 
         // текст сообщения одинаков для всех получателей канала, а построчный diff
@@ -270,10 +270,11 @@ public class NotificationServiceImpl implements NotificationService {
         // Пользовательский фильтр проектов здесь не применяется: он относится
         // к наблюдению за изменениями задач, а область действий задаёт администратор.
         List<Exception> failures = new ArrayList<>();
-        boolean allowSelfMention = action == NotificationAction.MENTION && author != null
-                && recipients != null && !recipients.isEmpty()
+        RecipientSource source = action == NotificationAction.MENTION && recipients != null && !recipients.isEmpty()
+                ? RecipientSource.MENTION : RecipientSource.ACTION;
+        boolean allowSelfMention = source == RecipientSource.MENTION && author != null
                 && TestingSettings.allowSelfMention(adminSettingsService);
-        for (Recipient r : collectRecipients(issue, author, base, false, allowSelfMention, scope, comment, failures)) {
+        for (Recipient r : collectRecipients(issue, author, base, source, allowSelfMention, scope, comment, failures)) {
             checkInterrupted();
             if (excludedKeys.contains(r.user().getKey())) {
                 continue;
@@ -445,30 +446,24 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
+    private enum RecipientSource { WATCHERS, MENTION, ACTION }
+
     /**
      * Отбирает итоговых получателей: отсеивает неактивных, автора события
      * и отключивших уведомления, применяет делегирование и дедуплицирует —
      * каждый получатель попадает в результат ровно один раз, даже если на него
      * делегировали несколько наблюдателей.
      * <p>
-     * Итоговый получатель проверяется на право видеть задачу, включая наблюдателя,
-     * который мог потерять доступ после изменения прав. Делегат, упомянутый через
-     * {@code [~user]} и пользователь из кастомного поля также проходят эту проверку.
-     * <p>
-     * Если событие про комментарий, итоговый получатель проверяется ещё и на право
-     * видеть сам комментарий: ограничение по группе или роли проекта правами на
-     * задачу не проверяется. По внутреннему комментарию Service Desk делегирование
-     * не применяется — делегат агентом быть не обязан.
+     * Исключение для упоминаний относится только к самому упомянутому пользователю.
+     * Делегатам и остальным получателям по-прежнему нужен доступ к задаче.
      *
-     * @param applyUserProjectFilter учитывать ли список проектов в настройках
-     *                               получателя; он относится только к уведомлениям
-     *                               об изменениях задач, за которыми тот наблюдает
+     * @param source источник получателей определяет правила доступа и фильтрации проектов
      * @param scope   ограничения комментария события
      * @param comment сам комментарий или {@code null}, если событие не про комментарий
      */
     private Collection<Recipient> collectRecipients(Issue issue, ApplicationUser author,
                                                     List<ApplicationUser> candidates,
-                                                    boolean applyUserProjectFilter, boolean allowSelfMention,
+                                                    RecipientSource source, boolean allowSelfMention,
                                                     CommentScope scope, Comment comment, List<Exception> failures) {
         Map<String, Recipient> uniqueRecipients = new LinkedHashMap<>();
 
@@ -478,7 +473,7 @@ public class NotificationServiceImpl implements NotificationService {
         for (ApplicationUser candidate : candidates) {
             checkInterrupted();
             try {
-                collectCandidate(issue, author, candidate, applyUserProjectFilter,
+                collectCandidate(issue, author, candidate, source,
                         allowDelegation, allowSelfMention, comment, uniqueRecipients);
             } catch (Exception e) {
                 // сбой у одного кандидата (чтение настроек, делегирование, права)
@@ -492,7 +487,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void collectCandidate(Issue issue, ApplicationUser author, ApplicationUser candidate,
-                                  boolean applyUserProjectFilter, boolean allowDelegation, boolean allowSelfMention,
+                                  RecipientSource source, boolean allowDelegation, boolean allowSelfMention,
                                   Comment comment, Map<String, Recipient> uniqueRecipients) {
         if (!candidate.isActive()) {
             log.debug("{} отсеян: пользователь неактивен", login(candidate));
@@ -503,7 +498,7 @@ public class NotificationServiceImpl implements NotificationService {
             log.debug("Задача {}: разрешено упоминание себя для {}", issue.getKey(), login(candidate));
         }
         if (isAuthor && !allowSelfMention) {
-            if (applyUserProjectFilter) {
+            if (source == RecipientSource.WATCHERS) {
                 log.debug("Задача {}: {} отсеян как автор изменения", issue.getKey(), login(candidate));
             } else {
                 log.info("Задача {}: {} отсеян как автор, самоуведомление не разрешено", issue.getKey(), login(candidate));
@@ -517,7 +512,7 @@ public class NotificationServiceImpl implements NotificationService {
                     issue.getKey(), login(candidate));
             return;
         }
-        if (applyUserProjectFilter && !isProjectIncluded(candidateSettings, issue)) {
+        if (source == RecipientSource.WATCHERS && !isProjectIncluded(candidateSettings, issue)) {
             log.debug("{} отсеян: проект задачи {} не входит в его список проектов",
                     login(candidate), issue.getKey());
             return;
@@ -544,17 +539,17 @@ public class NotificationServiceImpl implements NotificationService {
                 log.debug("Делегат {} отсеян: это автор изменения", login(recipient));
                 continue;
             }
-            // содержимое задачи уходит только тому, кто и так может её открыть:
-            // делегат и упомянутый в комментарии наблюдателями не являются
-            if (!permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, recipient)) {
+            boolean directMention = source == RecipientSource.MENTION
+                    && Objects.equals(recipient.getKey(), candidate.getKey());
+            if (!directMention && !permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, recipient)) {
                 log.debug("У {} нет прав на задачу {}, уведомление не отправляем",
                         login(recipient), issue.getKey());
                 continue;
             }
-            // ограничение комментария по группе или роли проекта правами на задачу
-            // не проверяется: без этого текст ограниченного комментария уходил бы
-            // тому, кто в эту группу не входит
-            if (comment != null && !commentPermissionManager.hasBrowsePermission(recipient, comment)) {
+            // Для обычного упоминания не проверяем доступ к задаче косвенно через Jira.
+            // Ограничения комментария по группе и роли остаются в силе.
+            if (comment != null && (!directMention || CommentVisibility.isRestrictedByLevel(comment))
+                    && !commentPermissionManager.hasBrowsePermission(recipient, comment)) {
                 log.debug("У {} нет прав на комментарий по задаче {}, уведомление не отправляем",
                         login(recipient), issue.getKey());
                 continue;

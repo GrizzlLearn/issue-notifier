@@ -269,6 +269,14 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
                 )}
               </div>
 
+              {action.key === 'mention' && (
+                <div className="aui-message aui-message-warning" style={{ marginBottom: 12 }}>
+                  При прямом упоминании уведомление получат и пользователи без доступа к задаче.
+                  Они увидят заголовок и текст комментария, если эти данные включены в отправляемый шаблон.
+                  Ограничения комментария по группе и роли сохраняются.
+                </div>
+              )}
+
               {enabled && noTemplates && (
                 <div className="aui-message aui-message-warning" style={{ marginBottom: 12 }}>
                   {liveChannels.length === 0
