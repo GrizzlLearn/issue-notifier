@@ -4,6 +4,7 @@ import { PAGE_DATA, DEFAULT_CONTEXT } from './adminData';
 import ChannelsTab, { SECTIONS } from './ChannelsTab';
 import ContextsTab from './ContextsTab';
 import ActionsTab from './ActionsTab';
+import TestingTab from './TestingTab';
 import DiagnosticsTab from './DiagnosticsTab';
 import FailedNotificationsTab from './FailedNotificationsTab';
 
@@ -172,7 +173,7 @@ export default function AdminApp() {
   // порядок совпадает со сценарием настройки: подключить канал, отметить
   // проекты, включить действия
   const tabs = [['channels', 'Каналы'], ['projects', 'Контекст проектов'], ['actions', 'Действия'],
-    ['delegation', 'Делегирование'], ['diagnostics', 'Диагностика'], ['failed', 'Ошибки отправки']];
+    ['delegation', 'Делегирование'], ['diagnostics', 'Диагностика'], ['testing', 'Тестирование'], ['failed', 'Ошибки отправки']];
 
   return (
     <div className="in-admin-wrap">
@@ -222,6 +223,7 @@ export default function AdminApp() {
           )}
           {tab === 'projects' && <ContextsTab contexts={contexts} setContexts={setContexts} />}
           {tab === 'failed' && <FailedNotificationsTab />}
+          {tab === 'testing' && <TestingTab values={values} setValue={setValue} />}
           {tab === 'diagnostics' && <DiagnosticsTab values={values} setValue={setValue} />}
           {tab === 'channels' && (
             <ChannelsTab values={values} setValue={setValue}

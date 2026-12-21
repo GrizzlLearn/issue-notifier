@@ -1,0 +1,54 @@
+import React from 'react';
+
+export default function TestingTab({ values, setValue }) {
+  const stage = values['testing.environment'] === 'stage';
+  const strip = values['testing.stripPrefix'] === 'true';
+  const prefix = values['testing.prefix'] || 'stg';
+
+  function option(key, label) {
+    return (
+      <label className="in-check">
+        <input type="checkbox" disabled={!stage} checked={stage && values[key] === 'true'}
+               onChange={e => setValue(key, String(e.target.checked))} />
+        <span>{label}</span>
+      </label>
+    );
+  }
+
+  return (
+    <fieldset className="in-section">
+      <legend>Тестирование</legend>
+      <div className="field-group">
+        <label htmlFor="in-environment">Текущий стенд</label>
+        <select id="in-environment" className="select" value={stage ? 'stage' : 'prod'}
+                onChange={e => setValue('testing.environment', e.target.value)}>
+          <option value="prod">Прод</option>
+          <option value="stage">Стейдж</option>
+        </select>
+        <div className="description">
+          Выбор действует на всех пользователей этой Jira. На проде тестовые опции отключены.
+          При возврате на стейдж сохранённые опции снова действуют.
+        </div>
+      </div>
+      <div className="field-group">
+        {option('testing.selfMention', 'Отправлять уведомление автору, если он упомянул себя')}
+        <div className="description">Действует при создании и редактировании комментария.</div>
+      </div>
+      <div className="field-group">
+        {option('testing.stripPrefix', 'Убирать префикс логина Jira у получателей упоминаний')}
+        <div className="description">
+          <label htmlFor="in-stage-prefix">Префикс </label>
+          <select id="in-stage-prefix" className="select" disabled={!stage || !strip} value={prefix}
+                  onChange={e => setValue('testing.prefix', e.target.value)}>
+            {['stg', 'stg-', 'stg_', 'stg.'].map(value => <option key={value}>{value}</option>)}
+          </select>
+          {' '}<code>{prefix}Ivan</code> → <code>Ivan</code>
+        </div>
+        <div className="description">
+          Плагин ищет получателя по логину без префикса. Если такой учётной записи в Jira нет, уведомление пропускается.
+          Email и ID чата Telegram не меняются.
+        </div>
+      </div>
+    </fieldset>
+  );
+}

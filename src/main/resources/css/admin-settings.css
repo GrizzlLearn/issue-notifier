@@ -161,6 +161,7 @@
    Раскладку задаём сами: стили AUI написаны под .menu-item > a */
 .in-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     border-bottom: 1px solid #dfe1e6;
     margin-bottom: 20px;

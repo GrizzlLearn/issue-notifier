@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import ru.my.api.AdminSettingsService;
 import ru.my.api.NotificationService;
 import ru.my.impl.util.MentionParser;
+import ru.my.model.TestingSettings;
 import ru.my.impl.util.TextLimit;
 import ru.my.model.CommentScope;
 import ru.my.model.DiffResult;
@@ -210,7 +211,7 @@ public class IssueEventListener {
         }
 
         List<String> names = edited ? event.addedMentions() : MentionParser.parse(event.commentBody());
-        List<ApplicationUser> mentioned = resolveUsers(names);
+        List<ApplicationUser> mentioned = resolveUsers(names, author, issue);
         log.debug("Задача {}: комментарий {}, упоминаний {}, найдено пользователей {}",
                 issue.getKey(), commentId, names.size(), mentioned.size());
         List<ApplicationUser> notified = new ArrayList<>();
@@ -242,11 +243,27 @@ public class IssueEventListener {
     }
 
     /** Резолвит имена из упоминаний в пользователей; неизвестные имена отбрасываются. */
-    private List<ApplicationUser> resolveUsers(List<String> names) {
+    private List<ApplicationUser> resolveUsers(List<String> names, ApplicationUser author, Issue issue) {
         List<ApplicationUser> users = new ArrayList<>();
         for (String name : names) {
-            ApplicationUser user = userManager.getUserByName(name);
-            if (user != null) {
+            String login = TestingSettings.mentionLogin(name, adminSettingsService);
+            boolean mapped = !login.equals(name);
+            // После замены логина ключ получателя отличается от ключа автора.
+            if (mapped && author != null && name.equalsIgnoreCase(author.getName())
+                    && !TestingSettings.allowSelfMention(adminSettingsService)) {
+                log.debug("Задача {}: уведомления при упоминании себя выключены", issue.getKey());
+                continue;
+            }
+            ApplicationUser user = login.isBlank() ? null : userManager.getUserByName(login);
+            if (mapped && user == null) {
+                log.warn("Задача {}: пользователь Jira без префикса стенда не найден, упоминание пропущено",
+                        issue.getKey());
+            }
+            if (user != null && !users.contains(user)) {
+                if (mapped) {
+                    log.debug("Задача {}: получатель упоминания после удаления префикса — {}",
+                            issue.getKey(), user.getKey());
+                }
                 users.add(user);
             }
         }

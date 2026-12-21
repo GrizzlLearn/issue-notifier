@@ -46,6 +46,7 @@ import ru.my.model.CommentTextMode;
 import ru.my.model.ProjectContext;
 import ru.my.model.ProjectContexts;
 import ru.my.model.WatchedFields;
+import ru.my.model.TestingSettings;
 
 /**
  * Оркестратор уведомлений.
@@ -188,7 +189,7 @@ public class NotificationServiceImpl implements NotificationService {
         Set<String> excludedKeys = exclude.stream().map(ApplicationUser::getKey).collect(Collectors.toSet());
 
         List<Exception> failures = new ArrayList<>();
-        Collection<Recipient> selected = collectRecipients(issue, author, watchers, true,
+        Collection<Recipient> selected = collectRecipients(issue, author, watchers, true, false,
                 CommentScope.NONE, null, failures);
 
         // текст сообщения одинаков для всех получателей канала, а построчный diff
@@ -262,7 +263,10 @@ public class NotificationServiceImpl implements NotificationService {
         // Пользовательский фильтр проектов здесь не применяется: он относится
         // к наблюдению за изменениями задач, а область действий задаёт администратор.
         List<Exception> failures = new ArrayList<>();
-        for (Recipient r : collectRecipients(issue, author, base, false, scope, comment, failures)) {
+        boolean allowSelfMention = action == NotificationAction.MENTION && author != null
+                && recipients != null && !recipients.isEmpty()
+                && TestingSettings.allowSelfMention(adminSettingsService);
+        for (Recipient r : collectRecipients(issue, author, base, false, allowSelfMention, scope, comment, failures)) {
             checkInterrupted();
             if (excludedKeys.contains(r.user().getKey())) {
                 continue;
@@ -452,7 +456,7 @@ public class NotificationServiceImpl implements NotificationService {
      */
     private Collection<Recipient> collectRecipients(Issue issue, ApplicationUser author,
                                                     List<ApplicationUser> candidates,
-                                                    boolean applyUserProjectFilter,
+                                                    boolean applyUserProjectFilter, boolean allowSelfMention,
                                                     CommentScope scope, Comment comment, List<Exception> failures) {
         Map<String, Recipient> uniqueRecipients = new LinkedHashMap<>();
 
@@ -463,7 +467,7 @@ public class NotificationServiceImpl implements NotificationService {
             checkInterrupted();
             try {
                 collectCandidate(issue, author, candidate, applyUserProjectFilter,
-                        allowDelegation, comment, uniqueRecipients);
+                        allowDelegation, allowSelfMention, comment, uniqueRecipients);
             } catch (Exception e) {
                 // сбой у одного кандидата (чтение настроек, делегирование, права)
                 // не должен стоить уведомлений всем остальным
@@ -476,14 +480,18 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void collectCandidate(Issue issue, ApplicationUser author, ApplicationUser candidate,
-                                  boolean applyUserProjectFilter, boolean allowDelegation,
+                                  boolean applyUserProjectFilter, boolean allowDelegation, boolean allowSelfMention,
                                   Comment comment, Map<String, Recipient> uniqueRecipients) {
         if (!candidate.isActive()) {
             log.debug("{} отсеян: пользователь неактивен", candidate.getKey());
             return;
         }
-        if (author != null && Objects.equals(candidate.getKey(), author.getKey())) {
-            log.debug("{} отсеян: это автор изменения", candidate.getKey());
+        boolean isAuthor = author != null && Objects.equals(candidate.getKey(), author.getKey());
+        if (isAuthor && allowSelfMention) {
+            log.debug("Задача {}: разрешено упоминание себя для {}", issue.getKey(), candidate.getKey());
+        }
+        if (isAuthor && !allowSelfMention) {
+            log.debug("Задача {}: {} отсеян как автор изменения", issue.getKey(), candidate.getKey());
             return;
         }
 
@@ -515,7 +523,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
             // автор отсеивается и среди делегатов: иначе B, которому A делегировал
             // уведомления, получал бы сообщение о своём же комментарии
-            if (author != null && Objects.equals(recipient.getKey(), author.getKey())) {
+            if (!isAuthor && author != null && Objects.equals(recipient.getKey(), author.getKey())) {
                 log.debug("Делегат {} отсеян: это автор изменения", recipient.getKey());
                 continue;
             }

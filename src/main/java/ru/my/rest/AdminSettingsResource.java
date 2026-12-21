@@ -19,6 +19,7 @@ import ru.my.model.ChannelKeys;
 import ru.my.model.NotificationAction;
 import ru.my.model.NotificationChannel;
 import ru.my.model.TestMessages;
+import ru.my.model.TestingSettings;
 
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -74,6 +75,7 @@ public class AdminSettingsResource {
                 ActionTemplates.HIDE_COMMENT_TEXT_KEY,
                 ActionTemplates.WATCHERS_ENABLED_KEY,
                 AdminSettingsService.DELEGATION_ENABLED_KEY,
+                TestingSettings.ENV, TestingSettings.SELF, TestingSettings.STRIP, TestingSettings.PREFIX,
                 WatchedFields.KEY,
                 CommentTextMode.KEY));
         for (Area area : Area.values()) {
@@ -109,7 +111,7 @@ public class AdminSettingsResource {
     private static Set<String> buildBooleanKeys() {
         Set<String> keys = new LinkedHashSet<>(Set.of(
                 ActionTemplates.HIDE_COMMENT_TEXT_KEY, ActionTemplates.WATCHERS_ENABLED_KEY,
-                AdminSettingsService.DELEGATION_ENABLED_KEY));
+                AdminSettingsService.DELEGATION_ENABLED_KEY, TestingSettings.SELF, TestingSettings.STRIP));
         for (Area area : Area.values()) {
             keys.add(area.key());
         }
@@ -200,6 +202,13 @@ public class AdminSettingsResource {
                     && !"true".equals(e.getValue()) && !"false".equals(e.getValue())) {
                 return UserSettingsResource.badRequest(
                         "Недопустимое значение для '" + e.getKey() + "': ожидается 'true' или 'false'");
+            }
+            if (TestingSettings.ENV.equals(e.getKey())
+                    && !Set.of(TestingSettings.PROD, TestingSettings.STAGE).contains(e.getValue())) {
+                return UserSettingsResource.badRequest("Неизвестный стенд");
+            }
+            if (TestingSettings.PREFIX.equals(e.getKey()) && !TestingSettings.PREFIXES.contains(e.getValue())) {
+                return UserSettingsResource.badRequest("Недопустимый префикс учётной записи");
             }
             Response invalidTemplate = validateTemplate(e.getKey(), e.getValue());
             if (invalidTemplate != null) {
@@ -452,6 +461,8 @@ public class AdminSettingsResource {
      * полученное значение обратно, и {@code ""} не прошло бы валидацию PUT.
      */
     private String defaultFor(String key, Map<String, String> saved) {
+        if (TestingSettings.ENV.equals(key)) return TestingSettings.PROD;
+        if (TestingSettings.PREFIX.equals(key)) return "stg";
         if (AdminSettingsService.DELEGATION_ENABLED_KEY.equals(key)) return "true";
         if (BOOLEAN_KEYS.contains(key)) {
             return "false";

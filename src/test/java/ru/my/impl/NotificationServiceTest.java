@@ -478,6 +478,29 @@ public class NotificationServiceTest {
     }
 
     @Test
+    public void stageSelfMentionRequiresExplicitOptIn() {
+        enableAction(NotificationAction.MENTION, "Упомянули в {issueKey}");
+        when(adminSettingsService.get("testing.environment", "prod")).thenReturn("prod", "stage", "stage");
+        when(adminSettingsService.get("testing.selfMention", "false")).thenReturn("false", "true");
+        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
+        for (int i = 0; i < 2; i++) {
+            service.processAction(issue, watcher, NotificationAction.MENTION, List.of(watcher), Map.of("issueKey", "PROJ-1"));
+            verify(sender, never()).send(any(), any());
+        }
+        service.processAction(issue, watcher, NotificationAction.MENTION, List.of(watcher), Map.of("issueKey", "PROJ-1"));
+        verify(sender).send(watcher, "Упомянули в PROJ-1");
+    }
+
+    @Test
+    public void selfMentionOptionDoesNotEnableOwnComments() {
+        enableAction(NotificationAction.COMMENT_ADDED, "Комментарий");
+        lenient().when(adminSettingsService.get("testing.environment", "prod")).thenReturn("stage");
+        lenient().when(adminSettingsService.get("testing.selfMention", "false")).thenReturn("true");
+        service.processAction(issue, watcher, NotificationAction.COMMENT_ADDED, List.of(watcher), Map.of());
+        verify(userSettingsService, never()).getSettings(watcher);
+    }
+
+    @Test
     public void actionRendersTemplateForExplicitRecipients() {
         enableAction(NotificationAction.MENTION, "Упомянули в {issueKey}");
         when(userSettingsService.getSettings(watcher))

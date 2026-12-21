@@ -610,6 +610,23 @@ public class AdminSettingsResourceTest {
     }
 
     @Test
+    public void testingDefaultsToProdAndValidatesOptions() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        Map<?, ?> settings = (Map<?, ?>) resource.get().getEntity();
+        assertEquals("prod", settings.get("testing.environment"));
+        assertEquals("false", settings.get("testing.selfMention"));
+        assertEquals("false", settings.get("testing.stripPrefix"));
+        assertEquals("stg", settings.get("testing.prefix"));
+        assertEquals(400, resource.set(Map.of("testing.environment", "unknown")).getStatus());
+        assertEquals(400, resource.set(Map.of("testing.prefix", "@")).getStatus());
+        assertEquals(400, resource.set(Map.of("testing.selfMention", "yes")).getStatus());
+        Map<String, String> stage = Map.of("testing.environment", "stage", "testing.selfMention", "true",
+                "testing.prefix", "stg.", "testing.stripPrefix", "true");
+        assertEquals(204, resource.set(stage).getStatus());
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), eq(stage));
+    }
+
+    @Test
     public void putDisablesDelegation() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         String key = AdminSettingsService.DELEGATION_ENABLED_KEY;
