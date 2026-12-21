@@ -75,8 +75,13 @@ public class IssueEventListener {
 
     @PostConstruct
     public void init() {
-        queue.start(this::processQueuedEvent);
-        eventPublisher.register(this);
+        try {
+            queue.start(this::processQueuedEvent);
+            eventPublisher.register(this);
+        } catch (RuntimeException e) {
+            log.error("Не удалось запустить очередь или зарегистрировать слушатель Jira", e);
+            throw e;
+        }
         log.info("Слушатель событий Jira зарегистрирован, обработчик очереди запущен");
     }
 
@@ -408,8 +413,10 @@ public class IssueEventListener {
 
     @PreDestroy
     public void destroy() {
+        log.info("Останавливаем приём событий Jira и локальные обработчики очереди");
         eventPublisher.unregister(this);
         queue.stop();
+        log.info("Приём событий Jira остановлен, незавершённые задания остаются в БД");
     }
 
     /**

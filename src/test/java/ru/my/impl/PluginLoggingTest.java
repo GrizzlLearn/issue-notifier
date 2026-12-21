@@ -1,5 +1,6 @@
 package ru.my.impl;
 
+import com.atlassian.event.api.EventPublisher;
 import com.atlassian.jira.config.util.JiraHome;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LoggerContext;
@@ -27,7 +28,9 @@ public class PluginLoggingTest {
         var service = context.getLogger(NotificationServiceImpl.class.getName());
         var queue = context.getLogger(PersistentNotificationQueue.class.getName());
         var listener = context.getLogger(IssueEventListener.class.getName());
-        PluginLogging logging = new PluginLogging(jiraHome);
+        EventPublisher events = mock(EventPublisher.class);
+        PluginLogging logging = new PluginLogging(jiraHome, events);
+        logging.start();
         try {
             logging.applyAreas(Set.of());
             service.info("delivery-ok");
@@ -51,5 +54,8 @@ public class PluginLoggingTest {
         } finally {
             logging.destroy();
         }
+        var listenerCapture = org.mockito.ArgumentCaptor.forClass(PluginLifecycleLog.class);
+        verify(events).register(listenerCapture.capture());
+        verify(events).unregister(listenerCapture.getValue());
     }
 }

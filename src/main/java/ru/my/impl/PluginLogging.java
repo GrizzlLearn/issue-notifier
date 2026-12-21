@@ -1,5 +1,6 @@
 package ru.my.impl;
 
+import com.atlassian.event.api.EventPublisher;
 import com.atlassian.jira.config.util.JiraHome;
 import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
 import org.apache.logging.log4j.Level;
@@ -29,6 +30,7 @@ import ru.my.model.LoggingSettings.Area;
 import ru.my.rest.UserSettingsResource;
 import ru.my.servlet.AdminSettingsServlet;
 
+import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -71,11 +73,26 @@ public class PluginLogging {
     private static final String KEEP_FILES = "5";
 
     private final JiraHome jiraHome;
+    private final EventPublisher events;
+    private final PluginLifecycleLog lifecycle = new PluginLifecycleLog(log);
+    private boolean registered;
 
     @Inject
-    public PluginLogging(@ComponentImport JiraHome jiraHome) {
+    public PluginLogging(@ComponentImport JiraHome jiraHome, @ComponentImport EventPublisher events) {
+        this.events = events;
         this.jiraHome = jiraHome;
         attach();
+    }
+
+    @PostConstruct
+    public void start() {
+        lifecycle.starting();
+        try {
+            events.register(lifecycle);
+            registered = true;
+        } catch (RuntimeException e) {
+            log.warn("Не удалось подписаться на события обновления Issue Notifier", e);
+        }
     }
 
     /**
@@ -86,28 +103,32 @@ public class PluginLogging {
      * задаёт DEBUG всем областям независимо от отдельных галочек.
      */
     public void applyAreas(Set<Area> enabled) {
-        boolean all = enabled.contains(Area.ALL);
         try {
-            LoggerContext context = context();
-            Configuration configuration = context.getConfiguration();
-
-            setLevel(configuration, PLUGIN_LOGGER, all ? Level.DEBUG : Level.INFO);
-            for (Area area : Area.values()) {
-                if (area == Area.ALL) {
-                    continue;
-                }
-                Level level = all || enabled.contains(area) ? Level.DEBUG : Level.INFO;
-                for (String logger : loggers(area)) {
-                    setLevel(configuration, logger, level);
-                }
-            }
-            context.updateLoggers();
+            applyLevels(context(), enabled);
             log.info("Логирование включено для: {}", enabled.isEmpty()
                     ? "важных событий и ошибок"
                     : enabled.stream().map(Area::label).collect(Collectors.joining(", ")));
         } catch (Exception | LinkageError e) {
             log.warn("Не удалось изменить уровни логирования: {}", e.toString());
         }
+    }
+
+    // Общим контекстом Log4j управляет Jira. Плагин меняет уровни и не закрывает контекст.
+    private static void applyLevels(LoggerContext context, Set<Area> enabled) {
+        boolean all = enabled.contains(Area.ALL);
+        Configuration configuration = context.getConfiguration();
+
+        setLevel(configuration, PLUGIN_LOGGER, all ? Level.DEBUG : Level.INFO);
+        for (Area area : Area.values()) {
+            if (area == Area.ALL) {
+                continue;
+            }
+            Level level = all || enabled.contains(area) ? Level.DEBUG : Level.INFO;
+            for (String logger : loggers(area)) {
+                setLevel(configuration, logger, level);
+            }
+        }
+        context.updateLoggers();
     }
 
     /**
@@ -198,6 +219,12 @@ public class PluginLogging {
      */
     @PreDestroy
     public void destroy() {
+        lifecycle.stopping();
+        try {
+            if (registered) events.unregister(lifecycle);
+        } catch (RuntimeException e) {
+            log.warn("Не удалось отписаться от событий обновления Issue Notifier", e);
+        }
         try {
             detach(context());
         } catch (Exception | LinkageError e) {
