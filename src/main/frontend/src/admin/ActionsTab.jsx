@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import TemplateHelp from './TemplateHelp';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle } from './adminData';
 
 // Положительный ключ: пустая настройка — не уведомляем (рассылка по всем полям шумная).
@@ -322,10 +323,13 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
 
                 return (
                   <div key={ch.templateKey} className="field-group" style={{ marginBottom: 12 }}>
-                    <label className="label" htmlFor={`${context.id}-${ch.templateKey}`}>
-                      {CHANNEL_TITLES[ch.channel] || ch.channel}
-                      {channelOff && <span style={{ ...hintStyle, marginLeft: 8, fontWeight: 'normal' }}>канал отключён</span>}
-                    </label>
+                    <div className="in-example-row">
+                      <label className="label" htmlFor={`${context.id}-${ch.templateKey}`}>
+                        {CHANNEL_TITLES[ch.channel] || ch.channel}
+                        {channelOff && <span style={{ ...hintStyle, marginLeft: 8, fontWeight: 'normal' }}>канал отключён</span>}
+                      </label>
+                      <TemplateHelp action={action} ch={ch} values={values} setValue={readOnly ? null : setValue} />
+                    </div>
                     {ch.subjectKey && (
                       <>
                         <input
@@ -338,7 +342,7 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
                           onChange={readOnly ? undefined : e => setValue(ch.subjectKey, e.target.value)}
                           aria-invalid={Boolean(errors[ch.subjectKey])}
                           aria-label="Тема письма"
-                          style={{ width: '100%', marginBottom: 6, background: readOnly ? '#f4f5f7' : undefined }}
+                          style={{ width: '100%', marginBottom: 6 }}
                         />
                         {errors[ch.subjectKey] && (
                           <div className="in-field-error">{errors[ch.subjectKey]}</div>
@@ -356,7 +360,6 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
                       readOnly={readOnly}
                       onChange={readOnly ? undefined : e => setValue(ch.templateKey, e.target.value)}
                       aria-invalid={Boolean(errors[ch.templateKey])}
-                      style={{ width: '100%', background: readOnly ? '#f4f5f7' : undefined }}
                     />
                     {errors[ch.templateKey] && (
                       <div className="in-field-error">{errors[ch.templateKey]}</div>
@@ -375,7 +378,6 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
                           readOnly={readOnly}
                           onChange={readOnly ? undefined : e => setValue(ch.templateKeyNoText, e.target.value)}
                           aria-invalid={Boolean(errors[ch.templateKeyNoText])}
-                          style={{ width: '100%', background: readOnly ? '#f4f5f7' : undefined }}
                         />
                         {errors[ch.templateKeyNoText] && (
                           <div className="in-field-error">{errors[ch.templateKeyNoText]}</div>

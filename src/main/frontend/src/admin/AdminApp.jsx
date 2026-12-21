@@ -53,7 +53,7 @@ export default function AdminApp() {
   const [saved, setSaved] = useState({});
   // каналы, по которым проверка прошла в этом сеансе: включить канал без неё
   // нельзя, иначе настройку сохраняют «на глаз» и уведомления молча не уходят
-  const [testedChannels, setTestedChannels] = useState([]);
+  const [checks, setChecks] = useState({});
   // контексты живут отдельным эндпоинтом и правятся списком целиком
   const [contexts, setContexts] = useState([]);
   const [savedContexts, setSavedContexts] = useState('');
@@ -106,7 +106,7 @@ export default function AdminApp() {
     const nameless = contextsToSave.find(c => c.id !== DEFAULT_CONTEXT && !(c.name || '').trim());
     if (nameless) {
       setTab('projects');
-      setError('У контекста не задано название — вкладка «Контекст проектов».');
+      setError('У контекста не задано название — вкладка «Контексты проектов».');
       return;
     }
     // проверяем только те каналы, которые включают прямо сейчас: уже включённый
@@ -114,8 +114,9 @@ export default function AdminApp() {
     const untested = SECTIONS.filter(section => section.channel
       && values[`${section.channel.toLowerCase()}.enabled`] === 'true'
       && saved[`${section.channel.toLowerCase()}.enabled`] !== 'true'
-      && !testedChannels.includes(section.channel));
+      && !checks[section.channel]?.ok);
     if (untested.length > 0) {
+      setTab('channels');
       setError(`Отправьте проверку перед включением: ${untested.map(s => s.title).join(', ')}.`);
       return;
     }
@@ -156,13 +157,18 @@ export default function AdminApp() {
   }
 
   function setValue(key, val) {
+    const affected = SECTIONS.find(section =>
+      section.fields.some(field => field.type !== 'checkbox' && field.key === key)
+      || (section.channel === 'MATTERMOST'
+        && ['testing.environment', 'testing.stripPrefix', 'testing.prefix'].includes(key)));
+    if (affected) setChecks(prev => ({ ...prev, [affected.channel]: undefined }));
     setValues(prev => ({ ...prev, [key]: val }));
   }
 
   function handleCancel() {
     setValues(saved);
     setContexts(JSON.parse(savedContexts));
-    setTestedChannels([]);
+    setChecks({});
     setError(null);
     setSuccess(false);
     clearTimeout(successTimerRef.current);
@@ -172,8 +178,8 @@ export default function AdminApp() {
 
   // порядок совпадает со сценарием настройки: подключить канал, отметить
   // проекты, включить действия
-  const tabs = [['channels', 'Каналы'], ['projects', 'Контекст проектов'], ['actions', 'Действия'],
-    ['diagnostics', 'Диагностика'], ['testing', 'Тестирование'], ['queue', 'Очередь уведомлений']];
+  const tabs = [['channels', 'Каналы'], ['projects', 'Контексты проектов'], ['actions', 'Действия'],
+    ['queue', 'Очередь'], ['diagnostics', 'Диагностика'], ['testing', 'Тестирование']];
 
   return (
     <div className="in-admin-wrap">
@@ -182,7 +188,7 @@ export default function AdminApp() {
       {/* своя раскладка вкладок: AUI стилизует .menu-item a, а ссылка на "#"
           дёргала hash страницы и не давала доступной кнопки */}
       <div>
-        <div className="in-tabs" role="tablist">
+        <div className="in-tabs" role="tablist" aria-label="Разделы Issue Notifier">
           {tabs.map(([id, label]) => (
             <button
               key={id}
@@ -213,8 +219,7 @@ export default function AdminApp() {
           {tab === 'diagnostics' && <DiagnosticsTab values={values} setValue={setValue} />}
           {tab === 'channels' && (
             <ChannelsTab values={values} setValue={setValue}
-                         onTested={channel => setTestedChannels(prev =>
-                           prev.includes(channel) ? prev : [...prev, channel])} />
+                         checks={checks} setChecks={setChecks} />
           )}
         </fieldset>
       </div>

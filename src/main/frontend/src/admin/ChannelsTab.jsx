@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { testChannel } from '../api';
 import { hintStyle } from './adminData';
 
@@ -76,19 +76,20 @@ const TEST_RECIPIENTS = [
   ['email', 'На адрес почты'],
 ];
 
-function ChannelTestButton({ section, values, onTested }) {
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState(null);
+function ChannelTestButton({ section, values, check, setChecks }) {
+  const busy = check?.pending;
   const [recipientType, setRecipientType] = useState('me');
   const [recipient, setRecipient] = useState('');
-  // вкладка «Каналы» размонтируется при переключении вкладок, а запрос идёт до 10 секунд:
-  // без этой проверки ответ пришёл бы в размонтированный компонент
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
 
   async function handleClick() {
-    setBusy(true); setError(null); setResult(null);
+    // Правка настроек, отмена или другая проверка делают старый ответ неактуальным.
+    const request = { pending: true };
+    const channel = section.channel;
+    setChecks(prev => ({ ...prev, [channel]: request }));
+    function finish(ok, message) {
+      const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      setChecks(prev => prev[channel] === request ? { ...prev, [channel]: { ok, message, time } } : prev);
+    }
     try {
       const settings = Object.fromEntries(
         section.fields.filter(f => !f.isSetKey || values[f.key]).map(f => [f.key, values[f.key] || ''])
@@ -100,14 +101,9 @@ function ChannelTestButton({ section, values, onTested }) {
       }
       const message = await testChannel(section.channel, settings, recipientType,
         recipientType === 'me' ? '' : recipient.trim());
-      if (alive.current) {
-        setResult(message);
-        onTested(section.channel);
-      }
+      finish(true, message);
     } catch (e) {
-      if (alive.current) setError(e.message);
-    } finally {
-      if (alive.current) setBusy(false);
+      finish(false, e.message);
     }
   }
 
@@ -123,7 +119,8 @@ function ChannelTestButton({ section, values, onTested }) {
         id={`in-test-to-${section.channel}`}
         className="select"
         value={recipientType}
-        onChange={e => { setRecipientType(e.target.value); setResult(null); setError(null); }}
+        disabled={busy}
+        onChange={e => setRecipientType(e.target.value)}
       >
         {variants.map(([value, label]) => (
           <option key={value} value={value}>{label}</option>
@@ -134,6 +131,7 @@ function ChannelTestButton({ section, values, onTested }) {
         <input
           className="text"
           type={recipientType === 'email' ? 'email' : 'text'}
+          disabled={busy}
           value={recipient}
           onChange={e => setRecipient(e.target.value)}
           placeholder={recipientType === 'email' ? 'qa@example.com' : 'логин или ключ пользователя Jira'}
@@ -147,70 +145,101 @@ function ChannelTestButton({ section, values, onTested }) {
                 disabled={busy || (needsTarget && !recipient.trim())}>
           {busy ? 'Отправка…' : 'Проверить'}
         </button>
-        <span style={{ marginLeft: 8 }}>
-          {error && <span className="in-status-text is-error">{error}</span>}
-          {result && <span className="in-status-text is-success">{result}</span>}
-        </span>
+        {check?.message && (
+          <span className={'in-status-text ' + (check.ok ? 'is-success' : 'is-error')}>
+            {check.message}
+          </span>
+        )}
       </div>
 
       <div style={hintStyle}>
         {section.channel === 'MATTERMOST'
           ? 'Для пользователя Jira учитывается префикс из вкладки «Тестирование». Email приводится к нижнему регистру. '
           : ''}
-        Проверяются значения из формы, сохранять их для этого не нужно; пустое поле
-        токена означает «взять сохранённый». Без успешной проверки включённый канал
-        сохранить нельзя.
+        Проверка использует текущие значения формы. Перед первым включением канала нужна успешная отправка.
       </div>
     </div>
   );
 }
 
-export default function ChannelsTab({ values, setValue, onTested }) {
+const icons = {
+  EMAIL: <>
+    <rect width="40" height="40" rx="9" fill="#e9f2ff" />
+    <path d="M8 12H32V29H8Z M8 13L20 22L32 13" fill="none" stroke="#0052cc" strokeWidth="2" />
+  </>,
+  MATTERMOST: <>
+    <circle cx="20" cy="20" r="19" fill="#174b80" />
+    <path fill="white" d="M14 7A14 14 0 1 0 32 13A12 12 0 1 1 14 7M27 4L15 19Q13 25 21 24Z" />
+  </>,
+  TELEGRAM: <>
+    <circle cx="20" cy="20" r="19" fill="#229ed9" />
+    <path fill="white" d="M7 19L32 9L27 31L17 24L27 15L14 22Z" />
+  </>,
+};
+
+function CheckStatus({ check }) {
+  if (!check) return <span>В этом сеансе не проверялся</span>;
+  if (check.pending) return <span>Отправка…</span>;
   return (
-    <>
+    <span className={check.ok ? 'in-check-ok' : 'in-check-failed'}>
+      {check.ok ? 'Проверка пройдена' : 'Ошибка проверки'} · {check.time}
+    </span>
+  );
+}
+
+function ChannelCard({ section, values, setValue, check, setChecks }) {
+  const { title, channel, fields } = section;
+  const enabledKey = fields.find(field => field.type === 'checkbox').key;
+  const enabled = values[enabledKey] === 'true';
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="in-channel" aria-label={title}>
+      <div className="in-channel-head">
+        <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">{icons[channel]}</svg>
+        <div className="in-channel-title">
+          <strong>{title}</strong>
+          <div>{channel === 'EMAIL' ? 'Почтовый сервер Jira' : 'Бот ' + title}</div>
+        </div>
+        <div className="in-channel-status" role="status"><CheckStatus check={check} /></div>
+        <button type="button" className="in-channel-switch" role="switch"
+                aria-label={title} aria-checked={enabled}
+                onClick={() => setValue(enabledKey, String(!enabled))}>
+          {enabled ? 'Включён' : 'Выключен'}
+        </button>
+      </div>
+      <button type="button" className="in-channel-expand" aria-expanded={open}
+              aria-controls={'in-details-' + channel} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        {channel === 'EMAIL' ? 'Проверка отправки' : 'Настройки и проверка'}
+      </button>
+      <div id={'in-details-' + channel} hidden={!open} className="in-channel-details">
+        {fields.filter(field => field.type !== 'checkbox').map(field => (
+          <div key={field.key} className="field-group">
+            {field.isSetKey ? (
+              <SecretField field={field} values={values} setValue={setValue} />
+            ) : (
+              <>
+                <label className="label" htmlFor={field.key}>{field.label}</label>
+                <input id={field.key} className="text" type={field.type}
+                       value={values[field.key] || ''} placeholder={field.placeholder}
+                       onChange={e => setValue(field.key, e.target.value)} />
+              </>
+            )}
+          </div>
+        ))}
+        <ChannelTestButton section={section} values={values} check={check} setChecks={setChecks} />
+      </div>
+    </section>
+  );
+}
+
+export default function ChannelsTab({ values, setValue, checks, setChecks }) {
+  return (
+    <div className="in-channels">
       {SECTIONS.map(section => (
-        <fieldset key={section.title} className="in-section">
-          <legend>{section.title}</legend>
-
-          {section.fields.map(field => (
-            <div key={field.key} className="field-group" style={{ marginBottom: 12 }}>
-              {field.type === 'checkbox' ? (
-                <label className="in-check">
-                  <input
-                    type="checkbox"
-                    checked={values[field.key] === 'true'}
-                    onChange={e => setValue(field.key, e.target.checked ? 'true' : 'false')}
-                  />
-                  <span>{field.label}</span>
-                </label>
-              ) : field.isSetKey ? (
-                <SecretField field={field} values={values} setValue={setValue} />
-              ) : (
-                <>
-                  <label className="label" htmlFor={field.key}>{field.label}</label>
-                  <input
-                    id={field.key}
-                    className="text"
-                    type={field.type}
-                    value={values[field.key] || ''}
-                    onChange={e => setValue(field.key, e.target.value)}
-                    placeholder={field.placeholder}
-                    style={{ width: '100%' }}
-                  />
-                </>
-              )}
-            </div>
-          ))}
-
-          {section.channel && (
-            <ChannelTestButton
-              section={section}
-              values={values}
-              onTested={onTested}
-            />
-          )}
-        </fieldset>
+        <ChannelCard key={section.channel} section={section} values={values} setValue={setValue}
+                     check={checks[section.channel]} setChecks={setChecks} />
       ))}
-    </>
+    </div>
   );
 }

@@ -1,0 +1,123 @@
+import React, { useRef, useState } from 'react';
+
+const names = { EMAIL: 'Email', TELEGRAM: 'Telegram', MATTERMOST: 'Mattermost' };
+const descriptions = {
+  issueKey: 'ключ задачи', issueUrl: 'ссылка на задачу', summary: 'тема задачи',
+  project: 'проект', author: 'автор события', comment: 'текст комментария',
+  assignee: 'новый исполнитель', status: 'новый статус',
+};
+
+export function examples(action, ch) {
+  const markdown = ch.channel === 'MATTERMOST';
+  const email = ch.channel === 'EMAIL';
+  const issueUrl = '{issueUrl}';
+  const link = markdown ? `[{issueKey}](${issueUrl})` : `<a href="${issueUrl}">{issueKey}</a>`;
+  const author = markdown ? '**{author}**' : '<b>{author}</b>';
+  const messages = {
+    mention: author + ' упоминает вас в задаче ' + link,
+    commentAdded: author + ' оставил комментарий в задаче ' + link,
+    assigned: 'Новый исполнитель задачи ' + link + ' — {assignee}',
+    closed: author + ' перевёл задачу ' + link + ' в статус «{status}»',
+  };
+  const message = (messages[action.key] || link) + ' — {summary}';
+  const body = email ? '<p>' + message + '</p>' : message;
+  const comment = email ? '\n<p>{comment}</p>' : '\n\n{comment}';
+  const blocks = [];
+  if (ch.subjectKey) blocks.push([ch.subjectKey, 'Тема письма', ch.subjectDefault]);
+  blocks.push([ch.templateKey, ch.templateKeyNoText ? 'С текстом комментария' : 'Сообщение',
+    ch.templateKeyNoText ? body + comment : body]);
+  if (ch.templateKeyNoText) blocks.push([ch.templateKeyNoText, 'Без текста комментария', body]);
+  return blocks;
+}
+
+function Example({ title, text, insert }) {
+  const code = useRef(null);
+  const [notice, setNotice] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice('Скопировано');
+    } catch {
+      if (!code.current) return;
+      const range = document.createRange();
+      range.selectNodeContents(code.current);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      setNotice('Текст выделен. Нажмите Ctrl+C или ⌘C.');
+    }
+  }
+  return (
+    <section>
+      <div className="in-example-row">
+        <strong>{title}</strong>
+        <button type="button" className="aui-button" onClick={copy}>Копировать</button>
+        {insert && <button type="button" className="aui-button aui-button-primary"
+                          onClick={insert}>Вставить в пустое поле</button>}
+      </div>
+      <pre ref={code}>{text}</pre>
+      <span role="status">{notice}</span>
+    </section>
+  );
+}
+
+export function TemplateGuide({ action, ch, values, setValue }) {
+  return (
+    <div className="in-template-guide">
+      <h2>{action.title} · {names[ch.channel]}</h2>
+      <p>{ch.channel === 'MATTERMOST' ? 'Используйте Markdown для ссылок и выделения текста.'
+        : ch.channel === 'EMAIL' ? 'Тема письма — обычный текст, тело — HTML.'
+          : 'Используйте HTML Telegram. Для новой строки нажмите Enter вместо тега <br>.'}</p>
+      <p>Пишите имена переменных в фигурных скобках. При отправке плагин подставит данные задачи.</p>
+      {examples(action, ch).map(([key, title, text]) => (
+        <Example key={key} title={title} text={text}
+                 insert={setValue && !values[key] ? () => setValue(key, text) : null} />
+      ))}
+      {ch.templateKeyNoText && <p>Если текст комментария скрыт, используется второй вариант сообщения.
+        Оставьте его без <code>{'{comment}'}</code>.</p>}
+      <h3>Доступные переменные</h3>
+      <dl>{action.placeholders.map(name => (
+        <React.Fragment key={name}>
+          <dt><code>{'{' + name + '}'}</code></dt><dd>{descriptions[name] || name}</dd>
+        </React.Fragment>
+      ))}</dl>
+      <p>Шаблоны общие для всех контекстов. Если тело сообщения пустое, отправки не будет.</p>
+    </div>
+  );
+}
+
+export default function TemplateHelp(props) {
+  const dialog = useRef(null);
+  const [visible, setVisible] = useState(false);
+  const url = new URL(window.location.href);
+  url.hash = '';
+  url.search = '';
+  url.searchParams.set('templateHelp', props.ch.templateKey);
+  function handleKeyDown(e) {
+    if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.close();
+  }
+
+  function open(e) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !dialog.current?.showModal) return;
+    e.preventDefault();
+    setVisible(true);
+    dialog.current.showModal();
+  }
+  return (
+    <>
+      <a href={url.href} target="_blank" rel="noopener noreferrer" onClick={open}
+         aria-haspopup="dialog">Примеры</a>
+      <dialog className="in-template-dialog" ref={dialog} onKeyDown={handleKeyDown}
+              onClose={() => setVisible(false)} aria-label="Примеры шаблонов">
+        {visible && <TemplateGuide {...props} />}
+        <div className="in-example-row">
+          <a href={url.href} target="_blank" rel="noopener noreferrer">Открыть в новой вкладке</a>
+          <button type="button" className="aui-button" onClick={() => dialog.current.close()}>Закрыть</button>
+        </div>
+      </dialog>
+    </>
+  );
+}

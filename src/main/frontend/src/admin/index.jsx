@@ -2,7 +2,13 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import AdminApp from './AdminApp';
 
+import { PAGE_DATA } from './adminData';
+import { TemplateGuide } from './TemplateHelp';
+
 const root = document.getElementById('issue-notifier-admin-root');
 if (root) {
-  ReactDOM.render(<AdminApp />, root);
+  const key = new URLSearchParams(window.location.search).get('templateHelp');
+  const action = key && PAGE_DATA.actions.find(a => a.channels.some(ch => ch.templateKey === key));
+  const ch = action && action.channels.find(channel => channel.templateKey === key);
+  ReactDOM.render(ch ? <TemplateGuide action={action} ch={ch} /> : <AdminApp />, root);
 }

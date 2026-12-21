@@ -99,12 +99,12 @@
     z-index: 10;
     left: 0;
     right: 0;
-    margin: 0;
-    padding: 0;
+    margin: 4px 0 0;
+    padding: 4px;
     list-style: none;
     background: #fff;
     border: 1px solid #dfe1e6;
-    border-radius: 4px;
+    border-radius: 6px;
     max-height: 220px;
     overflow-y: auto;
     box-shadow: 0 4px 8px rgba(9, 30, 66, .15);
@@ -112,6 +112,8 @@
 
 .in-suggestion {
     display: block;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
     padding: 6px 10px;
     color: #172b4d;
     text-decoration: none;
@@ -324,3 +326,316 @@
 }
 
 .in-context-body { padding: 12px 16px; }
+
+.in-admin-wrap .in-channels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    background: #f4f5f7;
+    padding: 12px;
+    border-radius: 8px;
+}
+
+.in-admin-wrap .in-channel {
+    background: #fff;
+    border: 1px solid #dfe1e6;
+    border-radius: 8px;
+    padding: 16px 20px;
+    overflow-wrap: anywhere;
+}
+
+.in-channel-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.in-channel-title {
+    flex: 1 1 145px;
+    color: #536580;
+    font-size: 13px;
+}
+
+.in-channel-title strong {
+    color: #172b4d;
+    font-size: 16px;
+}
+
+.in-channel-status span {
+    display: inline-block;
+    background: #f1f2f4;
+    color: #44546f;
+    border-radius: 4px;
+    font-size: 12px;
+    padding: 4px 8px;
+}
+
+.in-channel-status .in-check-ok { background: #dffcf0; color: #216e4e; }
+.in-channel-status .in-check-failed { background: #ffeceb; color: #ae2e24; }
+
+.in-channel button.in-channel-switch,
+.in-channel button.in-channel-expand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: #42526e;
+    cursor: pointer;
+}
+
+.in-channel button.in-channel-expand {
+    color: #0052cc;
+    margin-top: 8px;
+}
+
+.in-channel-expand:hover { text-decoration: underline; }
+
+.in-channel-switch::after {
+    content: "";
+    width: 36px;
+    height: 20px;
+    border-radius: 12px;
+    background: radial-gradient(circle at 10px 50%, white 7px, transparent 7.5px) #6b778c;
+}
+
+.in-channel-switch[aria-checked="true"]::after {
+    background: radial-gradient(circle at 26px 50%, white 7px, transparent 7.5px) #0052cc;
+}
+
+.in-channel-details {
+    border-top: 1px solid #dfe1e6;
+    margin-top: 8px;
+}
+
+.in-channel-details .field-group { margin-top: 14px; }
+.in-channel-details input.text { width: 100%; }
+.in-channel-details .in-status-text { margin-left: 8px; }
+
+/* Общие поля админки. Не затрагиваем формы Jira и личные настройки. */
+.in-admin-wrap :is(input.text, select.select, textarea.textarea) {
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: 7px 10px;
+    border: 1px solid #8590a2;
+    border-radius: 6px;
+    background-color: #fff;
+    color: #172b4d;
+    font: inherit;
+    line-height: 1.45;
+}
+
+.in-admin-wrap select.select {
+    appearance: none;
+    cursor: pointer;
+    padding-right: 36px;
+    background-image: linear-gradient(45deg, transparent 50%, #44546f 50%),
+                      linear-gradient(135deg, #44546f 50%, transparent 50%);
+    background-position: right 17px center, right 12px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+}
+
+.in-admin-wrap .in-channel-details select.select {
+    display: block;
+    width: min(100%, 320px);
+}
+
+.in-admin-wrap #in-environment { margin-left: 8px; }
+.in-admin-wrap .in-section > .field-group + .field-group { margin-top: 12px; }
+
+.in-admin-wrap textarea.textarea {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 10px 12px;
+    resize: vertical;
+    font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace;
+    tab-size: 4;
+}
+
+.in-admin-wrap :is(input.text, select.select, textarea.textarea):enabled:hover {
+    border-color: #44546f;
+}
+
+.in-admin-wrap :is(input.text, textarea.textarea)[readonly],
+.in-admin-wrap :is(input.text, select.select, textarea.textarea):disabled {
+    background-color: #f4f5f7;
+    color: #536580;
+    border-color: #dfe1e6;
+}
+
+.in-admin-wrap :is(select.select, input[type="checkbox"]):disabled {
+    cursor: not-allowed;
+}
+
+.in-admin-wrap :is(input.text, select.select, textarea.textarea):focus {
+    border-color: #0052cc;
+    outline: 2px solid #85b8ff;
+    outline-offset: 1px;
+}
+
+.in-admin-wrap .in-tab-panel :is(input.text, textarea.textarea)[aria-invalid="true"] {
+    border-color: #c9372c;
+    outline-color: #e2483d;
+    background-color: #fff5f5;
+}
+
+.in-admin-wrap .in-check {
+    gap: 8px;
+    padding: 2px 0;
+    cursor: pointer;
+}
+
+.in-admin-wrap input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    border-radius: 4px;
+    border: 1.5px solid #8590a2;
+    background: #fff;
+    cursor: pointer;
+}
+
+.in-admin-wrap input[type="checkbox"]:enabled:hover {
+    border-color: #0052cc;
+    box-shadow: 0 0 0 3px #deebff;
+}
+
+.in-admin-wrap input[type="checkbox"]:checked {
+    background: #0052cc;
+    border-color: #0052cc;
+}
+
+.in-admin-wrap input[type="checkbox"]:checked::before {
+    content: "";
+    width: 8px;
+    height: 4px;
+    border: solid #fff;
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+}
+
+.in-admin-wrap input[type="checkbox"]:focus-visible {
+    outline: 2px solid #0052cc;
+    outline-offset: 2px;
+}
+
+.in-admin-wrap input[type="checkbox"]:disabled {
+    opacity: .55;
+}
+
+@media (forced-colors: none) {
+/* В старых браузерах раскрытое меню рисует сама ОС. */
+    /*noinspection CssInvalidPropertyValue*/
+    @supports (appearance: base-select) {
+        /*noinspection CssInvalidPseudoSelector*/
+        .in-admin-wrap select.select,
+        .in-admin-wrap select.select::picker(select) {
+            /*noinspection CssInvalidPropertyValue*/
+            appearance: base-select;
+        }
+
+        /*noinspection CssInvalidPseudoSelector*/
+        .in-admin-wrap select.select::picker-icon { display: none; }
+
+        /*noinspection CssInvalidPseudoSelector*/
+        .in-admin-wrap select.select::picker(select) {
+            margin-block: 4px;
+            padding: 4px;
+            background: #fff;
+            color: #172b4d;
+            border: 1px solid #dfe1e6;
+            border-radius: 6px;
+            box-shadow: 0 4px 8px rgba(9, 30, 66, .15);
+        }
+
+        .in-admin-wrap select.select option {
+            padding: 7px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .in-admin-wrap select.select option:checked {
+            color: #0747a6;
+            background: #e9f2ff;
+        }
+
+        .in-admin-wrap select.select option:is(:hover, :focus-visible) {
+            background: #deebff;
+            color: #172b4d;
+        }
+    }
+}
+
+@media (forced-colors: active) {
+    .in-admin-wrap select.select,
+    .in-admin-wrap input[type="checkbox"] {
+        appearance: auto;
+        background-image: none;
+    }
+
+    .in-admin-wrap input[type="checkbox"]:checked::before { content: none; }
+}
+
+.in-example-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.in-example-row > :first-child { margin-right: auto; }
+
+.in-template-dialog {
+    box-sizing: border-box;
+    width: min(680px, 94vw);
+    max-height: 85vh;
+    overflow: auto;
+    margin: auto;
+    padding: 24px;
+    background: white;
+    color: #172b4d;
+    border: 0;
+    border-radius: 8px;
+    box-shadow: 0 12px 32px #091e4240;
+}
+
+.in-template-dialog:not([open]) { display: none; }
+.in-template-dialog::backdrop { background: #091e4270; }
+.in-template-dialog > .in-example-row { margin-top: 20px; }
+
+.in-template-guide {
+    max-width: 760px;
+    line-height: 1.5;
+    color: #172b4d;
+}
+
+.in-template-guide section { margin-top: 18px; }
+
+.in-template-guide pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 12px;
+    margin: 6px 0;
+    background: #f4f5f7;
+    border: 1px solid #dfe1e6;
+    border-radius: 6px;
+    font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace;
+}
+
+.in-template-guide dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 16px;
+}
+
+.in-template-guide dd { margin: 0; }
