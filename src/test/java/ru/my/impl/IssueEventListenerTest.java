@@ -306,10 +306,51 @@ public class IssueEventListenerTest {
         assertFalse(values.getValue().containsKey("comment"));
     }
 
-    /** Исправленная опечатка не должна уходить как новый комментарий. */
+    private IssueEvent edit(String before, String after) {
+        Comment original = mock(Comment.class);
+        Comment current = mock(Comment.class);
+        org.mockito.Mockito.when(original.getBody()).thenReturn(before);
+        org.mockito.Mockito.when(current.getBody()).thenReturn(after);
+        return new IssueEvent(mock(MutableIssue.class), mock(ApplicationUser.class), current, null, null,
+                Map.of(com.atlassian.jira.issue.comments.CommentManager.EVENT_ORIGINAL_COMMENT_PARAMETER, original),
+                EventType.ISSUE_COMMENT_EDITED_ID);
+    }
+
     @Test
-    public void editedCommentIsIgnored() {
+    public void editOnlyNotifiesNewMentions() {
+        ApplicationUser bob = mock(ApplicationUser.class);
+        org.mockito.Mockito.when(userManager.getUserByName("bob")).thenReturn(bob);
+        route(edit("[~alice] bob", "[~Alice] [~bob] [~bob]"));
+        verify(userManager, never()).getUserByName("Alice");
+        verify(notificationService).processAction(any(), any(), eq(NotificationAction.MENTION),
+                eq(List.of(bob)), anyMap(), eq(List.of()), any(), any(DeliveryProgress.class));
+        org.mockito.Mockito.verifyNoMoreInteractions(notificationService);
+    }
+
+    @Test
+    public void editWithoutNewMentionsSkipsQueue() {
+        route(edit("[~alice] [~bob]", "Привет [~bob]"));
+        verify(queue, never()).enqueue(any(String.class));
+    }
+
+    @Test
+    public void internalEditDoesNotNotifyMentionedUsersOrAssignee() {
+        IssueEvent event = edit("bob", "[~bob]");
+        org.mockito.Mockito.when(event.getComment().getId()).thenReturn(42L);
+        EntityProperty property = mock(EntityProperty.class);
+        org.mockito.Mockito.when(property.getValue()).thenReturn("{\"internal\": true}");
+        org.mockito.Mockito.when(entityProperties.get("CommentProperty", 42L, "sd.public.comment"))
+                .thenReturn(property);
+        route(event);
+        verify(userManager, never()).getUserByName("bob");
+        org.mockito.Mockito.verifyNoInteractions(notificationService);
+    }
+
+    /** Без исходного комментария нельзя отличить новые упоминания от старых. */
+    @Test
+    public void editedCommentWithoutOriginalIsIgnored() {
         Comment comment = mock(Comment.class);
+        org.mockito.Mockito.lenient().when(comment.getBody()).thenReturn("[~bob]");
 
         route(new IssueEvent(mock(MutableIssue.class), mock(ApplicationUser.class), comment, null, null,
                 Collections.<String, Object>emptyMap(), EventType.ISSUE_COMMENT_EDITED_ID));

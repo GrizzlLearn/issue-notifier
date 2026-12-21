@@ -11,6 +11,7 @@ import ru.my.model.QueuedIssueEvent;
 import ru.my.model.DeliveryProgress;
 import ru.my.model.NotificationDeliveryException;
 import com.atlassian.jira.issue.comments.Comment;
+import com.atlassian.jira.issue.comments.CommentManager;
 import com.atlassian.jira.user.ApplicationUser;
 import com.atlassian.jira.user.util.UserManager;
 import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
@@ -109,13 +110,21 @@ public class IssueEventListener {
         Long typeId = event.getEventTypeId();
 
         Comment comment = event.getComment();
-        boolean hasComment = comment != null && EventType.ISSUE_COMMENTED_ID.equals(typeId);
+        List<String> addedMentions = List.of();
+        if (comment != null && EventType.ISSUE_COMMENT_EDITED_ID.equals(typeId)) {
+            Object original = event.getParams() == null ? null
+                    : event.getParams().get(CommentManager.EVENT_ORIGINAL_COMMENT_PARAMETER);
+            if (original instanceof Comment before && before.getBody() != null && comment.getBody() != null) {
+                addedMentions = MentionParser.added(before.getBody(), comment.getBody());
+            }
+        }
+        boolean hasComment = comment != null && (EventType.ISSUE_COMMENTED_ID.equals(typeId) || !addedMentions.isEmpty());
         DiffResult diff = isIgnoredEvent(event) ? new DiffResult(List.of()) : DiffFormatter.parse(event.getChangeLog());
         if (!hasComment && diff.isEmpty()) return;
         queue.enqueue(new QueuedIssueEvent(issue.getId(), author == null ? null : author.getKey(),
                 typeId, hasComment, hasComment ? comment.getId() : null,
                 hasComment ? comment.getBody() : null,
-                hasComment && CommentVisibility.isRestrictedByLevel(comment), diff).encode());
+                hasComment && CommentVisibility.isRestrictedByLevel(comment), diff, addedMentions).encode());
     }
 
     void processQueuedEvent(String payload, DeliveryProgress progress) {
@@ -134,8 +143,7 @@ public class IssueEventListener {
         ApplicationUser author = event.authorKey() == null ? null : userManager.getUserByKey(event.authorKey());
         List<Exception> failures = new ArrayList<>();
         if (event.hasComment()) {
-            step(issue, "комментарий", () -> processComment(issue, author, event.commentBody(),
-                    event.commentId(), event.restrictedByLevel(), progress), failures);
+            step(issue, "комментарий", () -> processComment(issue, author, event, progress), failures);
         }
         DiffResult diff = event.diff();
         if (!diff.isEmpty()) {
@@ -172,34 +180,38 @@ public class IssueEventListener {
      * получателям с правом видеть комментарий, но без текста (текст не попадает в значения
      * плейсхолдеров, и сервис берёт шаблон «без текста комментария»).
      */
-    private void processComment(Issue issue, ApplicationUser author, String body,
-                                Long commentId, boolean restrictedByLevel, DeliveryProgress progress) {
+    private void processComment(Issue issue, ApplicationUser author, QueuedIssueEvent event, DeliveryProgress progress) {
+        Long commentId = event.commentId();
+        boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(event.typeId());
         // свойство комментария — запрос в БД, поэтому читается в рабочем потоке
         boolean internal = CommentVisibility.isServiceDeskInternal(commentId, entityProperties);
+        if (edited && internal) return;
         CommentScope scope = new CommentScope(commentId, internal);
 
         // текст комментария с ограничением по группе или роли не идёт в значения
         // ни в одной ветке: получателя проверяет сервис, но шаблон «без текста»
         // выбирается здесь — и раньше внутренний комментарий Service Desk это
         // ограничение обходил, уходя с текстом целиком
-        Map<String, String> values = restrictedByLevel
+        Map<String, String> values = event.restrictedByLevel()
                 ? placeholders(issue, author)
-                : placeholders(issue, author, "comment", truncate(body));
+                : placeholders(issue, author, "comment", truncate(event.commentBody()));
 
         if (internal) {
             notifyAssigneeOnly(issue, author, values, scope, progress);
             return;
         }
 
-        List<ApplicationUser> mentioned = resolveUsers(MentionParser.parse(body));
+        List<ApplicationUser> mentioned = resolveUsers(edited ? event.addedMentions() : MentionParser.parse(event.commentBody()));
         List<ApplicationUser> notified = new ArrayList<>();
         List<Exception> failures = new ArrayList<>();
         if (!mentioned.isEmpty()) {
             step(issue, "упоминания", () -> notified.addAll(notificationService.processAction(
                     issue, author, NotificationAction.MENTION, mentioned, values, List.of(), scope, progress)), failures, notified);
         }
-        step(issue, "новый комментарий", () -> notificationService.processAction(issue, author,
-                NotificationAction.COMMENT_ADDED, List.of(), values, notified, scope, progress), failures);
+        if (!edited) {
+            step(issue, "новый комментарий", () -> notificationService.processAction(issue, author,
+                    NotificationAction.COMMENT_ADDED, List.of(), values, notified, scope, progress), failures);
+        }
         rethrow(failures);
     }
 

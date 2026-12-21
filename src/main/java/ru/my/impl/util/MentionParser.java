@@ -2,6 +2,8 @@ package ru.my.impl.util;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,6 +25,22 @@ public final class MentionParser {
     static final int MAX_MENTIONS = 20;
 
     private MentionParser() {
+    }
+
+    /** Сравниваем со всем исходным текстом, даже если упоминаний было больше лимита. */
+    public static List<String> added(String before, String after) {
+        Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        Matcher previous = MENTION.matcher(before);
+        while (previous.find()) {
+            names.add(previous.group(1));
+        }
+        List<String> added = new ArrayList<>();
+        Matcher current = MENTION.matcher(after);
+        while (current.find() && added.size() < MAX_MENTIONS) {
+            String name = current.group(1);
+            if (names.add(name)) added.add(name);
+        }
+        return added;
     }
 
     /**
