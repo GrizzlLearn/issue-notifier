@@ -79,19 +79,15 @@ public class MattermostClient {
                 .build();
     }
 
+    public Map<String, String> configuration() {
+        return adminSettings.mattermostConfiguration();
+    }
+
     /**
      * Возвращает id прямого канала бот↔пользователь.
      * Создаёт канал, если не существует (запрос идемпотентен).
      * Возвращает empty если пользователь с таким email не найден в Mattermost.
      */
-    public Optional<String> findDirectChannelId(String email) {
-        return findDirectChannelId(email, configuration());
-    }
-
-    public Map<String, String> configuration() {
-        return adminSettings.mattermostConfiguration();
-    }
-
     public Optional<String> findDirectChannelId(String email, Map<String, String> settings) {
         return findChannel("email", email, settings);
     }
@@ -189,10 +185,6 @@ public class MattermostClient {
      * Сбрасывает кеш канала: пользователя могли удалить или пересоздать в Mattermost,
      * и тогда сохранённый id перестаёт работать до следующего резолва.
      */
-    public void forgetChannel(String email) {
-        channelIds.invalidate(cacheKey("email", email, configuration()));
-    }
-
     public void forgetChannel(String email, Map<String, String> settings) {
         channelIds.invalidate(cacheKey("email", email, settings));
     }

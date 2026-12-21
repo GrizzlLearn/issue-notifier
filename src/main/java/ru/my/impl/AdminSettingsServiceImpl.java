@@ -127,7 +127,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public void set(String key, String value) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             store(key, value);
@@ -139,7 +139,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public java.util.Map<String, String> snapshot() {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             return loadSnapshot();
@@ -181,7 +181,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public void setAll(java.util.Map<String, String> values) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             storeAll(values);
@@ -207,7 +207,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public boolean setAllIfUnchanged(java.util.Map<String, String> expected, java.util.Map<String, String> values) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             java.util.Map<String, String> current = loadSnapshot();
@@ -222,7 +222,7 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     @Override
     public boolean compareAndSet(String key, String expectedValue, String value) {
-        Lock lock = lockFor("configuration");
+        Lock lock = configurationLock();
         lock.lock();
         try {
             String current = load(key);
@@ -238,8 +238,8 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         return true;
     }
 
-    private Lock lockFor(String key) {
-        return clusterLockService.getLockForName(AdminSettingsServiceImpl.class.getName() + "." + key);
+    private Lock configurationLock() {
+        return clusterLockService.getLockForName(AdminSettingsServiceImpl.class.getName() + ".configuration");
     }
 
     private void store(String key, String value) {

@@ -31,6 +31,9 @@ public class AdminSettingsServiceTest {
     @Mock
     private com.atlassian.beehive.ClusterLock clusterLock;
 
+    @Mock
+    private com.atlassian.cache.Cache<String, String> failingCache;
+
     private AutoCloseable mocks;
     private AdminSettingsServiceImpl service;
 
@@ -187,8 +190,7 @@ public class AdminSettingsServiceTest {
             databaseUpdated.countDown();
             return null;
         }).when(row).setSettingValue(anyString());
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-        try {
+        try (var pool = new TestExecutor(2)) {
             var reader = pool.submit(() -> service.get("key", ""));
             assertTrue(loadedOldValue.await(5, java.util.concurrent.TimeUnit.SECONDS));
             var writer = pool.submit(() -> service.set("key", "new"));
@@ -199,7 +201,6 @@ public class AdminSettingsServiceTest {
             assertEquals("new", service.get("key", ""));
         } finally {
             releaseLoad.countDown();
-            pool.shutdownNow();
         }
     }
 
@@ -248,15 +249,12 @@ public class AdminSettingsServiceTest {
                 ((com.atlassian.sal.api.transaction.TransactionCallback<?>) call.getArgument(0)).doInTransaction());
         var second = new AdminSettingsServiceImpl(ao, new MemoryCacheManager(), pluginLogging, clusterLockService);
         var start = new java.util.concurrent.CountDownLatch(1);
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-        try {
+        try (var pool = new TestExecutor(2)) {
             var a = pool.submit(() -> { start.await(); return service.compareAndSet("key", "old", "a"); });
             var b = pool.submit(() -> { start.await(); return second.compareAndSet("key", "old", "b"); });
             start.countDown();
             assertNotEquals(a.get(5, java.util.concurrent.TimeUnit.SECONDS), b.get(5, java.util.concurrent.TimeUnit.SECONDS));
             verify(row, times(1)).save();
-        } finally {
-            pool.shutdownNow();
         }
     }
 
@@ -334,7 +332,6 @@ public class AdminSettingsServiceTest {
 
     @Test
     public void batchInvalidationFailureStillReleasesConfigurationLock() throws Exception {
-        com.atlassian.cache.Cache<String, String> failingCache = mock(com.atlassian.cache.Cache.class);
         java.lang.reflect.Field cacheField = AdminSettingsServiceImpl.class.getDeclaredField("cache");
         cacheField.setAccessible(true);
         cacheField.set(service, failingCache);

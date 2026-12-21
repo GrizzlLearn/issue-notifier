@@ -22,7 +22,6 @@ import java.util.Date;
 import java.util.List;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 
 public class FailedNotificationsResourceTest {
     private final ActiveObjects ao = mock(ActiveObjects.class);

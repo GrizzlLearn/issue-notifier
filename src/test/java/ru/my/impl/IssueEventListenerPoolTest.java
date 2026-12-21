@@ -14,7 +14,6 @@ import ru.my.model.DeliveryProgress;
 import ru.my.model.QueuedIssueEvent;
 import java.util.List;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.junit.Assert.*;
 
 /** Восстановление сохранённого события не зависит от объектов исходного Jira-события. */

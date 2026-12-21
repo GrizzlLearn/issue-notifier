@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import ru.my.ao.NotificationJobEntity;
 import ru.my.impl.util.NotificationErrors;
 
+import javax.annotation.Nonnull;
 import javax.inject.Inject;
 import javax.inject.Named;
 import java.util.Date;
@@ -104,7 +105,7 @@ public class PersistentNotificationQueue implements JobRunner {
     }
 
     @Override
-    public JobRunnerResponse runJob(JobRunnerRequest request) {
+    public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
         return pollAt(System.currentTimeMillis());
     }
 

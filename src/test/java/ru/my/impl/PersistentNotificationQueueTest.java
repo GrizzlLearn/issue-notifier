@@ -5,6 +5,7 @@ import com.atlassian.beehive.ClusterLock;
 import com.atlassian.beehive.ClusterLockService;
 import com.atlassian.sal.api.executor.ThreadLocalDelegateExecutorFactory;
 import com.atlassian.sal.api.transaction.TransactionCallback;
+import com.atlassian.scheduler.JobRunnerRequest;
 import com.atlassian.scheduler.SchedulerService;
 import net.java.ao.Query;
 import org.junit.Before;
@@ -28,7 +29,10 @@ public class PersistentNotificationQueueTest {
     private final ThreadLocalDelegateExecutorFactory delegates = mock(ThreadLocalDelegateExecutorFactory.class);
     private final ExecutorService executor = mock(ExecutorService.class);
     private final NotificationJobEntity row = mock(NotificationJobEntity.class);
-    private final BiConsumer<String, DeliveryProgress> handler = mock();
+    private interface EventHandler extends BiConsumer<String, DeliveryProgress> {}
+
+    private final EventHandler handler = mock(EventHandler.class);
+    private final JobRunnerRequest request = mock(JobRunnerRequest.class);
     private PersistentNotificationQueue queue;
 
     @Before
@@ -51,7 +55,7 @@ public class PersistentNotificationQueueTest {
 
     @Test
     public void successfulProcessingDeletesPersistentJob() {
-        queue.runJob(null);
+        queue.runJob(request);
         verify(handler).accept(eq("event"), any(DeliveryProgress.class));
         verify(ao).delete(row);
         verify(lock).unlock();
@@ -60,7 +64,7 @@ public class PersistentNotificationQueueTest {
     @Test
     public void rejectionLeavesJobForNextPoll() {
         doThrow(new RejectedExecutionException()).when(executor).execute(any());
-        queue.runJob(null);
+        queue.runJob(request);
         verifyNoInteractions(handler);
         verify(ao, never()).delete(any(NotificationJobEntity.class));
     }
@@ -69,7 +73,7 @@ public class PersistentNotificationQueueTest {
     public void failureRetainsJobAndSchedulesRetryWithoutPersistingExceptionText() {
         doThrow(new IllegalStateException("private body")).when(handler).accept(anyString(), any(DeliveryProgress.class));
         long before = System.currentTimeMillis();
-        queue.runJob(null);
+        queue.runJob(request);
         verify(row).setAttempts(1);
         verify(row).setLastError("Ошибка обработки (IllegalStateException)");
         var failedAt = org.mockito.ArgumentCaptor.forClass(Date.class);
@@ -87,7 +91,7 @@ public class PersistentNotificationQueueTest {
         queue.stop();
         var restarted = new PersistentNotificationQueue(ao, scheduler, locks, delegates);
         restarted.start(handler);
-        restarted.runJob(null);
+        restarted.runJob(request);
         verify(handler).accept(eq("event"), any(DeliveryProgress.class));
         verify(ao).delete(row);
         verify(scheduler, never()).unscheduleJob(any());
@@ -96,7 +100,7 @@ public class PersistentNotificationQueueTest {
     @Test
     public void anotherRunnerHoldingLockPreventsDuplicateProcessing() {
         when(lock.tryLock()).thenReturn(false);
-        queue.runJob(null);
+        queue.runJob(request);
         verifyNoInteractions(handler);
         verify(ao, never()).delete(any(NotificationJobEntity.class));
         verify(lock, never()).unlock();
@@ -106,11 +110,11 @@ public class PersistentNotificationQueueTest {
     public void interruptionAfterHandlerDoesNotAcknowledgeJob() {
         doAnswer(call -> { Thread.currentThread().interrupt(); return null; }).when(handler).accept(anyString(), any(DeliveryProgress.class));
         try {
-            queue.runJob(null);
+            queue.runJob(request);
             verify(ao, never()).delete(any(NotificationJobEntity.class));
             verify(row, never()).save();
         } finally {
-            Thread.interrupted();
+            assertTrue("Handler interruption must be preserved", Thread.interrupted());
         }
     }
 
@@ -136,7 +140,7 @@ public class PersistentNotificationQueueTest {
     public void emptyQueueMakesNoWrites() {
         when(ao.find(eq(NotificationJobEntity.class), any(Query.class)))
                 .thenReturn(new NotificationJobEntity[0]);
-        queue.runJob(null);
+        queue.runJob(request);
         verify(ao, never()).executeInTransaction(any());
         verify(executor, never()).execute(any());
     }
@@ -144,7 +148,7 @@ public class PersistentNotificationQueueTest {
     @Test
     public void legacyJobAboveLimitIsQuarantinedWithoutAnotherDelivery() {
         when(row.getAttempts()).thenReturn(11);
-        queue.runJob(null);
+        queue.runJob(request);
         verify(row).setQuarantinedAt(any(Date.class));
         verify(row).save();
         verify(handler, never()).accept(anyString(), any(DeliveryProgress.class));
@@ -155,7 +159,7 @@ public class PersistentNotificationQueueTest {
         when(row.getAttempts()).thenReturn(8);
         doThrow(new IllegalStateException()).when(handler).accept(anyString(), any(DeliveryProgress.class));
         long before = System.currentTimeMillis();
-        queue.runJob(null);
+        queue.runJob(request);
         verify(row).setAttempts(9);
         var available = org.mockito.ArgumentCaptor.forClass(Date.class);
         verify(row).setAvailableAt(available.capture());
@@ -174,9 +178,8 @@ public class PersistentNotificationQueueTest {
             return null;
         }).when(handler).accept(eq("event"), any(DeliveryProgress.class));
         doAnswer(call -> { stopping.countDown(); return null; }).when(executor).shutdown();
-        var threads = java.util.concurrent.Executors.newFixedThreadPool(2);
-        try {
-            var processing = threads.submit(() -> queue.runJob(null));
+        try (var threads = new TestExecutor(2)) {
+            var processing = threads.submit(() -> queue.runJob(request));
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
             var stop = threads.submit(queue::stop);
             assertTrue(stopping.await(5, java.util.concurrent.TimeUnit.SECONDS));
@@ -186,14 +189,13 @@ public class PersistentNotificationQueueTest {
             verify(ao).delete(row);
         } finally {
             release.countDown();
-            threads.shutdownNow();
         }
     }
 
     @Test
     public void jobLocksUseBoundedStripesInsteadOfGrowingWithEventIds() {
         when(row.getID()).thenReturn(65);
-        queue.runJob(null);
+        queue.runJob(request);
         verify(locks).getLockForName("ru.noname.atlassian.jira.in.notification-stripe.1");
     }
 
@@ -253,16 +255,16 @@ public class PersistentNotificationQueueTest {
             assertTrue(delivered.add(payload));
         });
         try {
-            actual.runJob(null);
+            actual.runJob(request);
             assertTrue(busy.await(5, java.util.concurrent.TimeUnit.SECONDS));
-            for (int poll = 0; poll < 5; poll++) actual.runJob(null);
+            for (int poll = 0; poll < 5; poll++) actual.runJob(request);
             assertEquals(16, pending.size());
             verify(database, never()).delete(any(net.java.ao.RawEntity[].class));
             release.countDown();
             long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
             int acknowledged = 0;
             while (acknowledged < 16 && System.nanoTime() < deadline) {
-                actual.runJob(null);
+                actual.runJob(request);
                 if (completed.tryAcquire(100, java.util.concurrent.TimeUnit.MILLISECONDS)) acknowledged++;
             }
             assertEquals("delivered=" + delivered + ", db=" + pending.keySet() + ", calls=" + mockingDetails(database).getInvocations(), 16, acknowledged);
@@ -284,14 +286,14 @@ public class PersistentNotificationQueueTest {
             progress.record(null, ru.my.model.NotificationChannel.EMAIL, "user-a");
             throw new IllegalStateException("second delivery failed");
         }).when(handler).accept(anyString(), any(DeliveryProgress.class));
-        queue.runJob(null);
+        queue.runJob(request);
         assertNotNull(raw.get());
         verify(ao, never()).delete(any(NotificationJobEntity.class));
         queue.stop();
         var restarted = new PersistentNotificationQueue(ao, scheduler, locks, delegates);
         restarted.start((payload, progress) -> assertTrue(progress.delivered(null,
                 ru.my.model.NotificationChannel.EMAIL, "user-a")));
-        restarted.runJob(null);
+        restarted.runJob(request);
         verify(ao).delete(row);
     }
 
@@ -309,7 +311,7 @@ public class PersistentNotificationQueueTest {
             progress.record(null, ru.my.model.NotificationChannel.EMAIL, "user-b");
             return null;
         }).when(handler).accept(anyString(), any(DeliveryProgress.class));
-        queue.runJob(null);
+        queue.runJob(request);
         assertEquals(previous, raw.get());
         verify(row).setAttempts(1);
         verify(ao, never()).delete(any(NotificationJobEntity.class));
@@ -374,10 +376,10 @@ public class PersistentNotificationQueueTest {
                 progress.record(null, ru.my.model.NotificationChannel.EMAIL, "user");
             }
         });
-        queue.runJob(null);
+        queue.runJob(request);
         assertEquals(1, sends.get());
         assertNull(raw.get());
-        queue.runJob(null);
+        queue.runJob(request);
         assertEquals(2, sends.get());
         verify(ao).delete(row);
     }
@@ -400,11 +402,11 @@ public class PersistentNotificationQueueTest {
             }
         };
         queue.start(delivery);
-        queue.runJob(null);
+        queue.runJob(request);
         queue.stop();
         var restarted = new PersistentNotificationQueue(ao, scheduler, locks, delegates);
         restarted.start(delivery);
-        restarted.runJob(null);
+        restarted.runJob(request);
         assertEquals(1, email.get());
         assertEquals(2, telegram.get());
         verify(ao).delete(row);
@@ -424,11 +426,10 @@ public class PersistentNotificationQueueTest {
         }).when(handler).accept(anyString(), any(DeliveryProgress.class));
         var other = new PersistentNotificationQueue(ao, scheduler, locks, delegates);
         other.start(handler);
-        var thread = java.util.concurrent.Executors.newSingleThreadExecutor();
-        try {
-            var first = thread.submit(() -> queue.runJob(null));
+        try (var thread = new TestExecutor(1)) {
+            var first = thread.submit(() -> queue.runJob(request));
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
-            other.runJob(null);
+            other.runJob(request);
             assertEquals(PersistentNotificationQueue.RetryResult.BUSY, other.retryNow(1, job -> true));
             verify(handler, times(1)).accept(anyString(), any(DeliveryProgress.class));
             release.countDown();
@@ -436,14 +437,13 @@ public class PersistentNotificationQueueTest {
             verify(ao, times(1)).delete(row);
         } finally {
             release.countDown();
-            thread.shutdownNow();
         }
     }
 
     @Test
     public void corruptLedgerIsQuarantinedWithoutCallingHandler() {
         when(row.getDeliveredRaw()).thenReturn("not json");
-        queue.runJob(null);
+        queue.runJob(request);
         verify(row).setQuarantinedAt(any(Date.class));
         verifyNoInteractions(handler);
         verify(ao, never()).delete(any(NotificationJobEntity.class));
@@ -453,7 +453,7 @@ public class PersistentNotificationQueueTest {
     public void quarantinedEventCannotRunOrRetryButCanBeExplicitlyDiscarded() {
         when(row.getQuarantinedAt()).thenReturn(new Date());
         when(row.getAttempts()).thenReturn(1);
-        queue.runJob(null);
+        queue.runJob(request);
         verifyNoInteractions(handler);
         assertEquals(PersistentNotificationQueue.RetryResult.NOT_FOUND, queue.retryNow(1, job -> true));
         assertEquals(PersistentNotificationQueue.RetryResult.NOT_FOUND, queue.discard(1, job -> false));
@@ -465,7 +465,7 @@ public class PersistentNotificationQueueTest {
     @Test
     public void ordinaryInvalidArgumentFromChannelStillRetries() {
         doThrow(new IllegalArgumentException("configuration")).when(handler).accept(anyString(), any(DeliveryProgress.class));
-        queue.runJob(null);
+        queue.runJob(request);
         verify(row).setAttempts(1);
         verify(row, never()).setQuarantinedAt(any());
     }
@@ -485,7 +485,7 @@ public class PersistentNotificationQueueTest {
     public void tenthFailureQuarantinesWithOriginalReason() {
         when(row.getAttempts()).thenReturn(9);
         doThrow(new IllegalStateException("private")).when(handler).accept(anyString(), any());
-        queue.runJob(null);
+        queue.runJob(request);
         verify(row).setAttempts(10);
         verify(row).setQuarantinedAt(any(Date.class));
         verify(row).setLastError("Ошибка обработки (IllegalStateException)");
@@ -496,7 +496,7 @@ public class PersistentNotificationQueueTest {
     public void ninthFailureStillRetries() {
         when(row.getAttempts()).thenReturn(8);
         doThrow(new IllegalStateException()).when(handler).accept(anyString(), any());
-        queue.runJob(null);
+        queue.runJob(request);
         verify(row).setAttempts(9);
         verify(row, never()).setQuarantinedAt(any());
     }
@@ -508,7 +508,7 @@ public class PersistentNotificationQueueTest {
         String payload = new ru.my.model.QueuedIssueEvent(1L, null, 2L, false, null, null, false,
                 new ru.my.model.DiffResult(java.util.List.of())).encode();
         when(row.getPayload()).thenReturn(payload);
-        queue.runJob(null);
+        queue.runJob(request);
         verifyNoInteractions(handler);
         assertEquals(PersistentNotificationQueue.RetryResult.SCHEDULED, queue.retryNow(1, job -> true));
         verify(handler).accept(eq(payload), any());
