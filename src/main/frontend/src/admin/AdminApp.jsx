@@ -1,14 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getAdminSettings, saveAdminSettings, getContexts, saveContexts } from '../api';
-import { DEFAULT_CONTEXT } from './adminData';
+import { DEFAULT_CONTEXT, visibleActions } from './adminData';
 import ChannelsTab, { SECTIONS } from './ChannelsTab';
-import ContextsTab from './ContextsTab';
-import ActionsTab, { visibleActions } from './ActionsTab';
-import AboutTab from './AboutTab';
-import UsersTab from './UsersTab';
 import TestingTab from './TestingTab';
 import DiagnosticsTab from './DiagnosticsTab';
-import FailedNotificationsTab from './FailedNotificationsTab';
+
+const ContextsTab = React.lazy(() => import(/* webpackChunkName: "admin-contexts" */ './ContextsTab'));
+const ActionsTab = React.lazy(() => import(/* webpackChunkName: "admin-actions" */ './ActionsTab'));
+const AboutTab = React.lazy(() => import(/* webpackChunkName: "admin-about" */ './AboutTab'));
+const UsersTab = React.lazy(() => import(/* webpackChunkName: "admin-users" */ './UsersTab'));
+const FailedNotificationsTab = React.lazy(() => import(/* webpackChunkName: "admin-queue" */ './FailedNotificationsTab'));
+
+// Ошибка загрузки отдельного файла не должна сбрасывать несохранённые настройки.
+class TabBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  render() {
+    if (this.state.failed) {
+      return <div role="alert">Не удалось открыть вкладку. Сохраните изменения и обновите страницу.</div>;
+    }
+    return <React.Suspense fallback={<div role="status">Загрузка…</div>}>{this.props.children}</React.Suspense>;
+  }
+}
 
 // Проверяем шаблоны до отправки: сервер отвечает 400 с именем ключа вроде
 // action.closed.template.mattermost, а поле при этом может быть на другой вкладке.
@@ -213,20 +227,22 @@ export default function AdminApp() {
           id={`in-admin-panel-${tab}`}
           aria-labelledby={`in-admin-tab-${tab}`}
         >
-          {tab === 'actions' && (
-            <ActionsTab values={values} setValue={setValue} contexts={contexts}
-                        setContexts={setContexts} errors={errors} />
-          )}
-          {tab === 'about' && <AboutTab />}
-          {tab === 'users' && <UsersTab values={values} setValue={setValue} />}
-          {tab === 'projects' && <ContextsTab contexts={contexts} setContexts={setContexts} />}
-          {tab === 'queue' && <FailedNotificationsTab />}
-          {tab === 'testing' && <TestingTab values={values} setValue={setValue} />}
-          {tab === 'diagnostics' && <DiagnosticsTab values={values} setValue={setValue} />}
-          {tab === 'channels' && (
-            <ChannelsTab values={values} setValue={setValue}
-                         checks={checks} setChecks={setChecks} />
-          )}
+          <TabBoundary key={tab}>
+            {tab === 'actions' && (
+              <ActionsTab values={values} setValue={setValue} contexts={contexts}
+                          setContexts={setContexts} errors={errors} />
+            )}
+            {tab === 'about' && <AboutTab />}
+            {tab === 'users' && <UsersTab values={values} setValue={setValue} />}
+            {tab === 'projects' && <ContextsTab contexts={contexts} setContexts={setContexts} />}
+            {tab === 'queue' && <FailedNotificationsTab />}
+            {tab === 'testing' && <TestingTab values={values} setValue={setValue} />}
+            {tab === 'diagnostics' && <DiagnosticsTab values={values} setValue={setValue} />}
+            {tab === 'channels' && (
+              <ChannelsTab values={values} setValue={setValue}
+                           checks={checks} setChecks={setChecks} />
+            )}
+          </TabBoundary>
         </fieldset>
       </div>
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import TemplateHelp, { placeholderText } from './TemplateHelp';
-import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle } from './adminData';
+import { visibleActions, PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle } from './adminData';
 
 // Положительный ключ: пустая настройка — не уведомляем (рассылка по всем полям шумная).
 const WATCHERS_ENABLED_KEY = 'features.watchers';
@@ -460,11 +460,6 @@ function IssueChangesSection({ values, setValue }) {
 
 // Что включено в контексте — строкой в свёрнутой шапке, чтобы не раскрывать
 // каждый контекст ради ответа «а тут что-нибудь настроено?».
-export function visibleActions(values) {
-  return (PAGE_DATA.actions || []).filter(action => action.key === 'mention'
-    || values[`features.${action.key}`] === 'true');
-}
-
 function enabledActionTitles(context, actions) {
   return actions
     .filter(action => contextAction(context, action.key).enabled)

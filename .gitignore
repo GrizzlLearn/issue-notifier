@@ -155,5 +155,7 @@ replay_pid*
 src/main/frontend/node/
 src/main/frontend/node_modules/
 src/main/resources/js/*.min.js
+src/main/resources/js/README.md
+src/main/resources/js/notification-flow.svg
 src/main/resources/js/*.LICENSE.txt
 /pics/

@@ -55,11 +55,16 @@
         <context>atl.general</context>
     </web-resource>
 
+    <web-resource key="notifier-react" name="Issue Notifier React">
+        <resource type="download" name="notifier-react.js" location="/js/notifier-react.min.js"/>
+    </web-resource>
+
     <!-- JS-бандл пользовательского диалога: без context, грузится только по требованию -->
     <web-resource key="user-settings-resources" name="Issue Notifier User Settings">
         <dependency>com.atlassian.auiplugin:ajs</dependency>
         <!-- jira/ajs/select/multi-select — тот же виджет, что рендерит User Picker/Fix Versions
              в самой Jira; используем его для пикеров проектов и делегатов в модалке -->
+        <dependency>${atlassian.plugin.key}:notifier-react</dependency>
         <dependency>jira.webresources:frother-multiselect</dependency>
         <resource type="download" name="user-settings.js" location="/js/user-settings.min.js"/>
     </web-resource>
@@ -67,7 +72,17 @@
     <!-- JS-бандл для admin-страницы (подключается сервлетом напрямую) -->
     <web-resource key="admin-settings-resources" name="Issue Notifier Admin Settings">
         <resource type="download" name="admin-settings.js" location="/js/admin-settings.min.js"/>
+        <resource type="download" name="admin-contexts.min.js" location="/js/admin-contexts.min.js"/>
+        <resource type="download" name="admin-actions.min.js" location="/js/admin-actions.min.js"/>
+        <resource type="download" name="admin-about.min.js" location="/js/admin-about.min.js"/>
+        <resource type="download" name="admin-users.min.js" location="/js/admin-users.min.js"/>
+        <resource type="download" name="admin-queue.min.js" location="/js/admin-queue.min.js"/>
         <resource type="download" name="admin-settings.css" location="/css/admin-settings.css"/>
+    </web-resource>
+
+    <web-resource key="documentation" name="Issue Notifier Documentation">
+        <resource type="download" name="README.md" location="/js/README.md"/>
+        <resource type="download" name="notification-flow.svg" location="/js/notification-flow.svg"/>
     </web-resource>
 
     <!-- Общие ресурсы (CSS) -->

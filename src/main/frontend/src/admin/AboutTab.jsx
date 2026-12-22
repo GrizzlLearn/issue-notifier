@@ -1,6 +1,10 @@
-import React, { useRef } from 'react';
-import readme from '../../../../../README.md';
-import diagram from '../../../../../notification-flow.svg';
+import React, { useEffect, useRef, useState } from 'react';
+import readmeFile from '../../../../../README.md';
+import diagramFile from '../../../../../notification-flow.svg';
+
+const base = (window.AJS ? AJS.contextPath() : '') + '/download/resources/' + __PLUGIN_KEY__ + ':documentation/';
+const diagram = base + diagramFile;
+let cachedReadme;
 
 const anchor = title => 'in-doc-' + title.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
 
@@ -29,7 +33,7 @@ function inline(text, openDiagram) {
   return parts;
 }
 
-function documentBlocks(openDiagram) {
+function documentBlocks(readme, openDiagram) {
   const lines = readme.split(/\r?\n/);
   const blocks = [];
   const sections = [];
@@ -75,9 +79,9 @@ function documentBlocks(openDiagram) {
   return { sections, blocks };
 }
 
-export default function AboutTab() {
+export function Documentation({ readme }) {
   const dialog = useRef(null);
-  const { sections, blocks } = documentBlocks(() => dialog.current.showModal());
+  const { sections, blocks } = documentBlocks(readme, () => dialog.current.showModal());
   return (
     <div className="in-doc">
       <nav aria-label="Содержание">
@@ -91,4 +95,36 @@ export default function AboutTab() {
       </dialog>
     </div>
   );
+}
+
+export default function AboutTab() {
+  const [readme, setReadme] = useState(cachedReadme);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (readme || failed) return undefined;
+    const controller = new AbortController();
+    async function load() {
+      const response = await fetch(base + readmeFile, { signal: controller.signal });
+      if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
+        throw new Error('README unavailable');
+      }
+      const text = await response.text();
+      if (!text.trim()) throw new Error('Empty README');
+      if (controller.signal.aborted) return;
+      cachedReadme = text;
+      setReadme(text);
+    }
+    load().catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [readme, failed]);
+
+  if (failed) return (
+    <div className="aui-message aui-message-error" role="alert">
+      Не удалось загрузить документацию.{' '}
+      <button type="button" className="aui-button" onClick={() => setFailed(false)}>Повторить</button>
+    </div>
+  );
+  if (!readme) return <div role="status">Загрузка документации…</div>;
+  return <Documentation readme={readme} />;
 }

@@ -24,6 +24,8 @@ import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -41,6 +43,7 @@ public class UserPickerResource {
     private static final Logger log = LoggerFactory.getLogger(UserPickerResource.class);
 
     private static final int MAX_RESULTS = 20;
+    private static final int DIRECTORY_LIMIT = 100;
 
     private final JiraAuthenticationContext authContext;
     private final GlobalPermissionManager globalPermissionManager;
@@ -88,6 +91,42 @@ public class UserPickerResource {
                 .collect(Collectors.toList());
 
         return Response.ok(results).build();
+    }
+
+    /** Админка загружает выбранных пользователей пакетами, отдельно от результатов поиска. */
+    @GET
+    @Path("/admin/directory")
+    public Response directory(@QueryParam("query") String query, @QueryParam("key") List<String> keys,
+                              @QueryParam("offset") int offset) {
+        ApplicationUser current = authContext.getLoggedInUser();
+        if (current == null) return UserSettingsResource.unauthorized();
+        if (!globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, current)
+                || !globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, current)) {
+            return UserSettingsResource.forbidden();
+        }
+        if (!keys.isEmpty()) {
+            if (keys.size() > 30) return UserSettingsResource.badRequest("Не более 30 пользователей за запрос");
+            return Response.ok(keys.stream().distinct().map(userManager::getUserByKey)
+                    .filter(Objects::nonNull).filter(ApplicationUser::isActive)
+                    .map(UserPickerResource::profile).toList()).build();
+        }
+        if (offset < 0 || offset >= DIRECTORY_LIMIT || offset % MAX_RESULTS != 0) {
+            return UserSettingsResource.badRequest("Некорректное смещение");
+        }
+        // Поиск идёт по всему каталогу. Запасная запись показывает, нужна ли следующая страница.
+        int end = offset + MAX_RESULTS;
+        UserSearchParams params = UserSearchParams.builder(Math.min(end + 1, DIRECTORY_LIMIT))
+                .allowEmptyQuery(true).includeActive(true).includeInactive(false).sorted(true).build();
+        List<ApplicationUser> matches = userSearchService.findUsers(Objects.toString(query, "").trim(), params);
+        return Response.ok(Map.of("items", matches.stream().filter(ApplicationUser::isActive).skip(offset).limit(MAX_RESULTS)
+                .map(UserPickerResource::profile).toList(),
+                "more", end < DIRECTORY_LIMIT && matches.size() > end,
+                "atLimit", matches.size() >= DIRECTORY_LIMIT)).build();
+    }
+
+    private static Map<String, String> profile(ApplicationUser user) {
+        return Map.of("value", user.getKey(), "label", Objects.toString(user.getDisplayName(), user.getName()),
+                "username", user.getName());
     }
 
     /**

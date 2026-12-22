@@ -1,11 +1,16 @@
 package ru.my.rest;
 
 import com.atlassian.jira.bc.user.search.UserSearchService;
+import com.atlassian.jira.bc.user.search.UserSearchParams;
+import com.atlassian.jira.user.ApplicationUser;
+import java.util.stream.IntStream;
 import com.atlassian.jira.permission.GlobalPermissionKey;
 import com.atlassian.jira.security.GlobalPermissionManager;
 import com.atlassian.jira.security.JiraAuthenticationContext;
 import com.atlassian.jira.user.MockApplicationUser;
 import com.atlassian.jira.user.util.UserManager;
+import java.util.List;
+import java.util.Map;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -13,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -37,6 +43,69 @@ public class UserPickerResourceTest {
         org.mockito.Mockito.lenient().when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
         resource = new UserPickerResource(authContext, globalPermissionManager,
                 userSearchService, userManager, settings);
+    }
+
+    @Test
+    public void directoryOmitsInactiveUsersFromBothColumns() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, user)).thenReturn(true);
+        ApplicationUser inactive = org.mockito.Mockito.mock(ApplicationUser.class);
+        when(inactive.isActive()).thenReturn(false);
+        when(userManager.getUserByKey("inactive")).thenReturn(inactive);
+        when(userSearchService.findUsers(anyString(), any(UserSearchParams.class))).thenAnswer(call -> {
+            UserSearchParams params = call.getArgument(1);
+            assertFalse(params.includeInactive());
+            return List.of(inactive);
+        });
+        assertEquals(List.of(), resource.directory("", List.of("inactive"), 0).getEntity());
+        Map<?, ?> result = (Map<?, ?>) resource.directory("inactive", List.of(), 0).getEntity();
+        assertEquals(List.of(), result.get("items"));
+    }
+
+    @Test
+    public void directoryPagesThroughFirstHundredAndSearchesEntireDirectory() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, user)).thenReturn(true);
+        when(userSearchService.findUsers(anyString(), any(UserSearchParams.class))).thenAnswer(call -> {
+            if ("team999".equals(call.getArgument(0))) return List.of(new MockApplicationUser("team999"));
+            UserSearchParams params = call.getArgument(1);
+            return IntStream.range(0, Math.min(1000, params.getMaxResults()))
+                    .<ApplicationUser>mapToObj(i -> new MockApplicationUser("team" + i)).toList();
+        });
+        for (int offset : List.of(0, 20, 40, 60, 80)) {
+            Map<?, ?> page = (Map<?, ?>) resource.directory("team", List.of(), offset).getEntity();
+            List<?> items = (List<?>) page.get("items");
+            assertEquals(20, items.size());
+            assertEquals("team" + offset, ((Map<?, ?>) items.get(0)).get("username"));
+            assertEquals(offset < 80, page.get("more"));
+            assertEquals(offset == 80, page.get("atLimit"));
+        }
+        assertEquals(400, resource.directory("", List.of(), 100).getStatus());
+        Map<?, ?> found = (Map<?, ?>) resource.directory("team999", List.of(), 0).getEntity();
+        assertEquals("team999", ((Map<?, ?>) ((List<?>) found.get("items")).get(0)).get("username"));
+        assertEquals(false, found.get("more"));
+    }
+
+    @Test
+    public void directoryRequiresBothPermissions() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        assertEquals(403, resource.directory("", List.of("key"), 20).getStatus());
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
+        assertEquals(403, resource.directory("", List.of("key"), 20).getStatus());
+        verify(userManager, never()).getUserByKey(anyString());
+    }
+
+    @Test
+    public void directorySeparatesLoginFromDisplayName() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, user)).thenReturn(true);
+        var target = new MockApplicationUser("alice", "Алиса", "alice@example.org");
+        when(userManager.getUserByKey("alice")).thenReturn(target);
+        assertEquals(List.of(Map.of("value", "alice", "label", "Алиса", "username", "alice")),
+                resource.directory("", List.of("alice", "deleted"), 20).getEntity());
     }
 
     @Test

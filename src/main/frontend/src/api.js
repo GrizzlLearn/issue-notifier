@@ -121,8 +121,14 @@ export function getIntakeDiagnostics(signal) {
   return getJson('/admin/intake-diagnostics', signal);
 }
 
-export function findUsers(query, signal) {
-  return getJson('/users?query=' + encodeURIComponent(query), signal);
+export function findUsers(query, offset, signal) {
+  return getJson('/users/admin/directory?' + new URLSearchParams({ query, offset }), signal);
+}
+
+export function userProfiles(keys, signal) {
+  const params = new URLSearchParams();
+  keys.forEach(key => params.append('key', key));
+  return getJson('/users/admin/directory?' + params, signal);
 }
 
 export async function canOpenSettings() {

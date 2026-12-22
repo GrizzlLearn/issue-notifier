@@ -7,8 +7,10 @@ const babel = require('@babel/core');
 
 const actions = ['mention', 'commentAdded', 'assigned', 'closed'].map(key =>
   ({ key, title: key, channels: [], placeholders: [] }));
-const data = { PAGE_DATA: { actions, statuses: [] }, DEFAULT_CONTEXT: 'default',
-  PROJECT_LABELS: {}, contextProjects: () => [] };
+const data = {};
+vm.runInNewContext(babel.transformFileSync(path.join(__dirname, '../src/admin/adminData.js'), {
+  configFile: false, babelrc: false, presets: [require.resolve('@babel/preset-env')],
+}).code, { exports: data, window: { ISSUE_NOTIFIER_DATA: { actions, statuses: [], projects: [] } } });
 const compiled = babel.transformFileSync(path.join(__dirname, '../src/admin/ActionsTab.jsx'), {
   configFile: false, babelrc: false,
   presets: [require.resolve('@babel/preset-env'), require.resolve('@babel/preset-react')],
@@ -28,7 +30,7 @@ assert.equal(initial.match(/class="in-action"/g).length, 1);
 assert.doesNotMatch(initial, /Изменения задач|Сохранённые правила/);
 for (const action of actions.slice(1)) {
   const values = { ['features.' + action.key]: 'true' };
-  assert.deepEqual(tab.visibleActions(values).map(a => a.key), ['mention', action.key]);
+  assert.deepEqual(data.visibleActions(values).map(a => a.key), ['mention', action.key]);
   assert.equal(render(values).match(/class="in-action"/g).length, 2);
 }
 assert.match(render({ 'features.delegation': 'true' }), /Сохранённые правила/);

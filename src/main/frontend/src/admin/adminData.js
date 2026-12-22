@@ -23,3 +23,8 @@ export function contextProjects(context, contexts) {
 export const PROJECT_LABELS = Object.fromEntries(PAGE_DATA.projects.map(p => [p.value, p.label]));
 export const CATEGORY_LABELS = Object.fromEntries((PAGE_DATA.categories || []).map(c => [c.value, c.label]));
 
+
+export function visibleActions(values) {
+  return (PAGE_DATA.actions || []).filter(action => action.key === 'mention'
+    || values[`features.${action.key}`] === 'true');
+}

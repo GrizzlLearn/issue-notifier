@@ -11,17 +11,24 @@ const { code } = transformFileSync(filename, { cwd: path.resolve(__dirname, '..'
 const api = {};
 vm.runInNewContext(code, {
   exports: api,
+  window: {},
+  __PLUGIN_KEY__: 'test',
+  fetch() { throw new Error('Запрос до монтирования вкладки'); },
   require(name) {
     if (name === 'react') return React;
-    return fs.readFileSync(path.resolve(path.dirname(filename), name), 'utf8');
+    return path.basename(name) + '?v=1234';
   },
 });
-const html = renderToStaticMarkup(React.createElement(api.default));
+const initial = renderToStaticMarkup(React.createElement(api.default));
+assert.match(initial, /Загрузка документации/);
+assert.doesNotMatch(initial, /<img/);
+const readme = fs.readFileSync(path.resolve(__dirname, '../../../../README.md'), 'utf8');
+const html = renderToStaticMarkup(React.createElement(api.Documentation, { readme }));
 assert.match(html, /<h1[^>]*>Issue Notifier<\/h1>/);
 assert.match(html, /<table/);
 assert.match(html, /&lt;b&gt;{author}&lt;\/b&gt;/);
 assert.match(html, /<dialog/);
-assert.match(html, /<img src="&lt;svg/);
+assert.ok(html.includes('<img src="/download/resources/test:documentation/notification-flow.svg?v=1234"'));
 assert.match(html, /Гарантия приёма и карантин/);
 const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
 assert.equal(new Set(ids).size, ids.length);

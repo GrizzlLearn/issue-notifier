@@ -30,11 +30,17 @@ module.exports = {
     // (он не понимает ES2020+ синтаксис вроде `??`, который оставляет Terser)
     path: path.resolve(__dirname, '../resources/js'),
     filename: '[name].min.js',
+    uniqueName: 'issueNotifier',
+    chunkFilename: '[name].min.js?v=[contenthash:8]',
   },
   module: {
     rules: [
-      { test: /README\.md$/, type: 'asset/source' },
-      { test: /notification-flow\.svg$/, type: 'asset/inline' },
+      {
+        test: /(?:README\.md|notification-flow\.svg)$/,
+        type: 'asset/resource',
+        // Jira публикует файлы по стабильным именам. Хеш обновляет кеш браузера.
+        generator: { filename: '[name][ext]?v=[contenthash:8]', publicPath: '' },
+      },
       {
         test: /\.jsx?$/,
         exclude: /node_modules/,
@@ -49,6 +55,16 @@ module.exports = {
     new webpack.DefinePlugin({ __PLUGIN_KEY__: JSON.stringify(PLUGIN_KEY) }),
   ],
   optimization: {
+    splitChunks: {
+      cacheGroups: {
+        react: {
+          test: /[\\/]node_modules[\\/](react|react-dom|scheduler|object-assign)[\\/]/,
+          name: 'notifier-react',
+          chunks: 'initial',
+          enforce: true,
+        },
+      },
+    },
     minimizer: [
       // extractComments: false — не генерировать *.js.LICENSE.txt рядом с бандлом (они попадали бы в JAR)
       new TerserPlugin({ extractComments: false }),

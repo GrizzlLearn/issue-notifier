@@ -1,0 +1,54 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const vm = require('node:vm');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const { transformFileSync } = require('@babel/core');
+
+const { code } = transformFileSync(require.resolve('../src/admin/UsersTab.jsx'), {
+  cwd: path.resolve(__dirname, '..'),
+});
+const api = {};
+const alice = { value: 'JIRAUSER1', label: 'Алиса Иванова', username: 'alice' };
+const bob = { value: 'JIRAUSER2', label: 'Борис Петров', username: 'bob' };
+const hooks = {
+  ...React,
+  useEffect() {},
+  useMemo(compute) { return compute(); },
+  useState(initial) {
+    if (initial instanceof Map) return [new Map([[alice.value, alice], [bob.value, bob]]), () => {}];
+    if (Array.isArray(initial)) return [[alice, bob]];
+    return [initial];
+  },
+};
+vm.runInNewContext(code, { exports: api, Map, require: name => name === 'react' ? hooks : {} });
+const values = { 'access.all': 'false', 'access.userKeys': alice.value };
+const render = () => api.default({ values, setValue(key, value) { values[key] = value; } });
+const markup = () => renderToStaticMarkup(render());
+const html = markup();
+assert.match(html, /Выбранные пользователи \(1\)/);
+assert.match(html, /Доступные пользователи \(1\)/);
+assert.match(html, /Алиса Иванова<small>alice/);
+assert.doesNotMatch(html, /JIRAUSER/);
+assert.equal((html.match(/class="in-user-row"/g) || []).length, 2);
+const columns = () => render().props.children.at(-1).props.children;
+columns()[1].props.onMove(bob);
+assert.equal(values['access.userKeys'], 'JIRAUSER1\nJIRAUSER2');
+assert.match(markup(), /Выбранные пользователи \(2\)/);
+columns()[0].props.onMove(alice);
+assert.equal(values['access.userKeys'], bob.value);
+values['access.all'] = 'true';
+assert.doesNotMatch(markup(), /in-user-columns/);
+values['access.all'] = 'false';
+assert.equal(columns()[0].props.users[0].username, 'bob');
+
+const column = columns()[1];
+const largeList = Array.from({ length: 1000 }, (_, i) => ({
+  value: 'key' + i, label: 'User ' + i, username: 'login' + i,
+}));
+const page = renderToStaticMarkup(React.cloneElement(column, { users: largeList, more: true }));
+assert.match(page, /Показать ещё/);
+assert.equal((page.match(/class="in-user-row"/g) || []).length, 20);
+const last = renderToStaticMarkup(React.cloneElement(column, { atLimit: true }));
+assert.doesNotMatch(last, /Показать ещё/);
+assert.match(last, /100 совпадениями/);

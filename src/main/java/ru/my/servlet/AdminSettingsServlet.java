@@ -92,6 +92,8 @@ public class AdminSettingsServlet extends HttpServlet {
         out.println("<body>");
         out.println("  <div id=\"issue-notifier-admin-root\"></div>");
         out.println("  " + AdminPageData.embed(pageData));
+        out.println("  <script src=\"" + req.getContextPath() + "/download/resources/"
+                + pluginKey + ":notifier-react/notifier-react.js\"></script>");
         out.println("  <script src=\"" + pluginResourceBase + "/admin-settings.js\"></script>");
         out.println("</body>");
         out.println("</html>");
