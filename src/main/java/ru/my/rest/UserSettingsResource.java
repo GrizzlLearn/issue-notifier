@@ -1,5 +1,6 @@
 package ru.my.rest;
 
+import ru.my.impl.UserAccess;
 import com.atlassian.jira.security.JiraAuthenticationContext;
 import com.atlassian.jira.user.ApplicationUser;
 import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
@@ -69,9 +70,18 @@ public class UserSettingsResource {
     }
 
     @GET
+    @Path("/access")
+    public Response access() {
+        ApplicationUser user = authContext.getLoggedInUser();
+        if (user == null) return unauthorized();
+        return UserAccess.allows(adminSettingsService, user) ? Response.noContent().build() : forbidden();
+    }
+
+    @GET
     public Response get() {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return unauthorized();
+        if (!UserAccess.allows(adminSettingsService, user)) return UserSettingsResource.forbidden();
         log.debug("{} открыл свои настройки уведомлений", user.getKey());
         String botUsername = adminSettingsService.get(ChannelKeys.TELEGRAM_BOT_USERNAME, "");
         List<String> enabledChannels = Arrays.stream(NotificationChannel.values())
@@ -92,6 +102,7 @@ public class UserSettingsResource {
     public Response save(UserSettingsDto dto) {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return unauthorized();
+        if (!UserAccess.allows(adminSettingsService, user)) return UserSettingsResource.forbidden();
         if (dto == null) return badRequest("Тело запроса не задано");
         log.debug("{} сохраняет свои настройки уведомлений", user.getKey());
 

@@ -35,6 +35,26 @@ public class UserSettingsResourceTest {
     public void setUp() {
         resource = new UserSettingsResource(authContext, userSettingsService, adminSettingsService);
         when(adminSettingsService.get(anyString(), anyString())).thenReturn("");
+        org.mockito.Mockito.lenient().when(adminSettingsService.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
+    }
+
+    @Test
+    public void allUsersOverridesListUntilDisabled() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(adminSettingsService.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("other");
+        when(adminSettingsService.get(ru.my.impl.UserAccess.ALL, "false")).thenReturn("true", "false");
+        assertEquals(204, resource.access().getStatus());
+        assertEquals(403, resource.access().getStatus());
+    }
+
+    @Test
+    public void missingOrPartialKeyDeniesAccess() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        for (String keys : java.util.List.of("", "jdoe2", "other")) {
+            when(adminSettingsService.get(ru.my.impl.UserAccess.KEY, "")).thenReturn(keys);
+            assertEquals(403, resource.access().getStatus());
+            assertEquals(403, resource.get().getStatus());
+        }
     }
 
     @Test

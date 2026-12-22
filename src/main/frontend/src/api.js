@@ -120,3 +120,16 @@ export async function discardFailedNotification(id) {
 export function getIntakeDiagnostics(signal) {
   return getJson('/admin/intake-diagnostics', signal);
 }
+
+export function findUsers(query, signal) {
+  return getJson('/users?query=' + encodeURIComponent(query), signal);
+}
+
+export async function canOpenSettings() {
+  try {
+    const response = await fetch(apiBase() + '/user/settings/access', { cache: 'no-store' });
+    return response.status === 204;
+  } catch {
+    return false;
+  }
+}

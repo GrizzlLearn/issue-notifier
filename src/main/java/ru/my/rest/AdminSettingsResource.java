@@ -1,5 +1,6 @@
 package ru.my.rest;
 
+import ru.my.impl.UserAccess;
 import com.atlassian.jira.permission.GlobalPermissionKey;
 import com.atlassian.jira.security.GlobalPermissionManager;
 import com.atlassian.jira.security.JiraAuthenticationContext;
@@ -65,6 +66,7 @@ public class AdminSettingsResource {
      */
     private static List<String> buildKnownKeys() {
         List<String> keys = new ArrayList<>(List.of(
+                UserAccess.KEY, UserAccess.ALL,
                 ChannelKeys.MATTERMOST_DOMAIN,
                 ChannelKeys.MATTERMOST_BOT_ID,
                 ChannelKeys.MATTERMOST_TOKEN,
@@ -112,7 +114,7 @@ public class AdminSettingsResource {
     private static Set<String> buildBooleanKeys() {
         Set<String> keys = new LinkedHashSet<>(Set.of(
                 ActionTemplates.HIDE_COMMENT_TEXT_KEY, ActionTemplates.WATCHERS_ENABLED_KEY,
-                AdminSettingsService.DELEGATION_ENABLED_KEY, TestingSettings.SELF, TestingSettings.STRIP));
+                UserAccess.ALL, AdminSettingsService.DELEGATION_ENABLED_KEY, TestingSettings.SELF, TestingSettings.STRIP));
         for (Area area : Area.values()) {
             keys.add(area.key());
         }
@@ -265,6 +267,7 @@ public class AdminSettingsResource {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
         if (!globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
+        if (!UserAccess.allows(adminSettingsService, user)) return UserSettingsResource.forbidden();
         if (request == null || request.getChannel() == null) return UserSettingsResource.badRequest("Канал не указан");
 
         NotificationChannel channel;
@@ -312,6 +315,7 @@ public class AdminSettingsResource {
                     if (recipient == null) {
                         return UserSettingsResource.badRequest("Пользователь Jira не найден: " + target);
                     }
+                    if (!UserAccess.allows(adminSettingsService, recipient)) return UserSettingsResource.forbidden();
                     sender.sendTest(recipient, message, settings);
                 }
                 case "email" -> {

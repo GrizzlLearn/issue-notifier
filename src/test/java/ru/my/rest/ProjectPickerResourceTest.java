@@ -39,9 +39,12 @@ public class ProjectPickerResourceTest {
     private ProjectPickerResource resource;
     private final MockApplicationUser user = new MockApplicationUser("jdoe");
 
+    @Mock private ru.my.api.AdminSettingsService settings;
+
     @Before
     public void setUp() {
-        resource = new ProjectPickerResource(authContext, projectManager, permissionManager);
+        org.mockito.Mockito.lenient().when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
+        resource = new ProjectPickerResource(authContext, projectManager, permissionManager, settings, org.mockito.Mockito.mock(com.atlassian.jira.security.GlobalPermissionManager.class));
     }
 
     @Test

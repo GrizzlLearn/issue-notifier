@@ -30,10 +30,13 @@ public class UserPickerResourceTest {
     private UserPickerResource resource;
     private final MockApplicationUser user = new MockApplicationUser("jdoe");
 
+    @Mock private ru.my.api.AdminSettingsService settings;
+
     @Before
     public void setUp() {
+        org.mockito.Mockito.lenient().when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
         resource = new UserPickerResource(authContext, globalPermissionManager,
-                userSearchService, userManager);
+                userSearchService, userManager, settings);
     }
 
     @Test

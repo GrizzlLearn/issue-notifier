@@ -1,5 +1,7 @@
 package ru.my.rest;
 
+import ru.my.api.AdminSettingsService;
+import ru.my.impl.UserAccess;
 import com.atlassian.jira.bc.user.search.UserSearchParams;
 import com.atlassian.jira.bc.user.search.UserSearchService;
 import com.atlassian.jira.permission.GlobalPermissionKey;
@@ -45,12 +47,16 @@ public class UserPickerResource {
     private final UserSearchService userSearchService;
     private final UserManager userManager;
 
+    private final AdminSettingsService settings;
+
     @Inject
     public UserPickerResource(
             @ComponentImport JiraAuthenticationContext authContext,
             @ComponentImport GlobalPermissionManager globalPermissionManager,
             @ComponentImport UserSearchService userSearchService,
-            @ComponentImport UserManager userManager) {
+            @ComponentImport UserManager userManager,
+            AdminSettingsService settings) {
+        this.settings = settings;
         this.authContext = authContext;
         this.globalPermissionManager = globalPermissionManager;
         this.userSearchService = userSearchService;
@@ -61,6 +67,8 @@ public class UserPickerResource {
     public Response search(@QueryParam("query") String query) {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!UserAccess.allows(settings, user)
+                && !globalPermissionManager.hasPermission(com.atlassian.jira.permission.GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
         // без этой проверки поиск отдавал бы ключи и имена всех активных
         // пользователей любому авторизованному, включая клиентов Service Desk
         log.debug("{} ищет пользователей по запросу '{}'", user.getKey(), query);
@@ -92,6 +100,8 @@ public class UserPickerResource {
     public Response resolve(@PathParam("key") String key) {
         ApplicationUser current = authContext.getLoggedInUser();
         if (current == null) return UserSettingsResource.unauthorized();
+        if (!UserAccess.allows(settings, current)
+                && !globalPermissionManager.hasPermission(com.atlassian.jira.permission.GlobalPermissionKey.ADMINISTER, current)) return UserSettingsResource.forbidden();
         log.debug("{} запросил пользователя {}", current.getKey(), key);
         if (!globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, current)) {
             return UserSettingsResource.forbidden();

@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
+import { canOpenSettings } from '../api';
 import UserSettingsModal from './UserSettingsModal';
 
 // Бандл подтягивается по клику из загрузчика (см. nav.js), поэтому патч ссылки
@@ -19,6 +20,11 @@ function close() {
 
 // Обёртки-состояния нет намеренно: загрузчик вызывает эту функцию сразу после
 // загрузки бандла, а useEffect к тому моменту ещё не отработал бы.
-window.ISSUE_NOTIFIER_OPEN = () => {
+window.ISSUE_NOTIFIER_OPEN = async () => {
+  if (!await canOpenSettings()) {
+    close();
+    window.alert('Не удалось открыть настройки уведомлений. Проверьте доступ и обновите страницу.');
+    return;
+  }
   ReactDOM.render(<UserSettingsModal onClose={close} />, root);
 };

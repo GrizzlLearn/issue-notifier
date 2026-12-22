@@ -489,10 +489,7 @@ public class NotificationServiceImpl implements NotificationService {
     private void collectCandidate(Issue issue, ApplicationUser author, ApplicationUser candidate,
                                   RecipientSource source, boolean allowDelegation, boolean allowSelfMention,
                                   Comment comment, Map<String, Recipient> uniqueRecipients) {
-        if (!candidate.isActive()) {
-            log.debug("{} отсеян: пользователь неактивен", login(candidate));
-            return;
-        }
+        if (!UserAccess.allows(adminSettingsService, candidate)) return;
         boolean isAuthor = author != null && Objects.equals(candidate.getKey(), author.getKey());
         if (isAuthor && allowSelfMention) {
             log.debug("Задача {}: разрешено упоминание себя для {}", issue.getKey(), login(candidate));
@@ -525,12 +522,8 @@ public class NotificationServiceImpl implements NotificationService {
                 : List.of(candidate);
 
         for (ApplicationUser recipient : effective) {
+            if (!UserAccess.allows(adminSettingsService, recipient)) continue;
             if (uniqueRecipients.containsKey(recipient.getKey())) {
-                continue;
-            }
-            // делегат мог быть уволен уже после настройки делегирования
-            if (!recipient.isActive()) {
-                log.debug("Делегат {} отсеян: пользователь неактивен", login(recipient));
                 continue;
             }
             // автор отсеивается и среди делегатов: иначе B, которому A делегировал

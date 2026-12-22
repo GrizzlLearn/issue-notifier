@@ -1,5 +1,6 @@
 package ru.my.rest;
 
+import ru.my.impl.UserAccess;
 import com.atlassian.jira.security.JiraAuthenticationContext;
 import com.atlassian.jira.user.ApplicationUser;
 import com.atlassian.jira.user.util.UserManager;
@@ -51,6 +52,7 @@ public class UserDelegationResource {
     public Response get() {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!UserAccess.allows(settings, user)) return UserSettingsResource.forbidden();
 
         if (!AdminSettingsService.delegationEnabled(settings)) return Response.ok(DelegationDto.disabled()).build();
         log.debug("{} запросил своё делегирование", user.getKey());
@@ -74,6 +76,7 @@ public class UserDelegationResource {
     public Response set(DelegationDto dto) {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!UserAccess.allows(settings, user)) return UserSettingsResource.forbidden();
         if (!AdminSettingsService.delegationEnabled(settings)) return UserSettingsResource.forbidden();
         log.debug("{} настраивает делегирование: получателей {}", user.getKey(),
                 dto == null || dto.getToUserKeys() == null ? 0 : dto.getToUserKeys().size());
@@ -129,6 +132,7 @@ public class UserDelegationResource {
     public Response remove() {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!UserAccess.allows(settings, user)) return UserSettingsResource.forbidden();
         if (!AdminSettingsService.delegationEnabled(settings)) return UserSettingsResource.forbidden();
         log.debug("{} снимает своё делегирование", user.getKey());
         delegationService.removeDelegation(user);

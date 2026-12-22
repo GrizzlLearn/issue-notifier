@@ -37,6 +37,7 @@ public class UserDelegationResourceTest {
 
     @Before
     public void setUp() {
+        org.mockito.Mockito.lenient().when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
         lenient().when(settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "false")).thenReturn("true");
         resource = new UserDelegationResource(authContext, userManager, delegationService, settings);
     }

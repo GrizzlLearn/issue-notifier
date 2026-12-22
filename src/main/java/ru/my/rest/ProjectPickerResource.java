@@ -1,5 +1,9 @@
 package ru.my.rest;
 
+import ru.my.api.AdminSettingsService;
+import com.atlassian.jira.permission.GlobalPermissionKey;
+import com.atlassian.jira.security.GlobalPermissionManager;
+import ru.my.impl.UserAccess;
 import com.atlassian.jira.permission.ProjectPermissions;
 import com.atlassian.jira.project.Project;
 import com.atlassian.jira.project.ProjectManager;
@@ -52,11 +56,19 @@ public class ProjectPickerResource {
     private final ProjectManager projectManager;
     private final PermissionManager permissionManager;
 
+    private final AdminSettingsService settings;
+
+    private final GlobalPermissionManager permissions;
+
     @Inject
     public ProjectPickerResource(
             @ComponentImport JiraAuthenticationContext authContext,
             @ComponentImport ProjectManager projectManager,
-            @ComponentImport PermissionManager permissionManager) {
+            @ComponentImport PermissionManager permissionManager,
+            AdminSettingsService settings,
+            @ComponentImport GlobalPermissionManager permissions) {
+        this.permissions = permissions;
+        this.settings = settings;
         this.authContext = authContext;
         this.projectManager = projectManager;
         this.permissionManager = permissionManager;
@@ -66,6 +78,8 @@ public class ProjectPickerResource {
     public Response search(@QueryParam("query") String query) {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!UserAccess.allows(settings, user)
+                && !permissions.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
 
         log.debug("{} ищет проекты по запросу '{}'", user.getKey(), query);
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
@@ -89,6 +103,8 @@ public class ProjectPickerResource {
     public Response resolve(@PathParam("key") String key) {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
+        if (!UserAccess.allows(settings, user)
+                && !permissions.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
 
         log.debug("{} запросил проект {}", user.getKey(), key);
         Project project = projectManager.getProjectObjByKey(key);

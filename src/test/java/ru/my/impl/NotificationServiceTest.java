@@ -83,6 +83,7 @@ public class NotificationServiceTest {
 
     @Before
     public void setUp() {
+        org.mockito.Mockito.lenient().when(adminSettingsService.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("alice\nbob\ncarol");
         Map<NotificationChannel, MessageFormatter> formatters = new EnumMap<>(NotificationChannel.class);
         formatters.put(NotificationChannel.MATTERMOST, formatter);
         Map<NotificationChannel, NotificationSender> senders = new EnumMap<>(NotificationChannel.class);
@@ -182,6 +183,17 @@ public class NotificationServiceTest {
         service.processEvent(issue, null, NON_EMPTY_DIFF);
 
         verify(sender).send(watcher, "msg");
+    }
+
+    @Test
+    public void revokedWatcherCannotReceiveOrForwardNotifications() {
+        when(adminSettingsService.get(UserAccess.KEY, "")).thenReturn("bob");
+        when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
+
+        service.processEvent(issue, null, NON_EMPTY_DIFF);
+
+        verify(delegationService, never()).getEffectiveRecipients(any());
+        verify(sender, never()).send(any(), any());
     }
 
     @Test

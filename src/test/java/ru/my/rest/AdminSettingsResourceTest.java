@@ -51,6 +51,7 @@ public class AdminSettingsResourceTest {
         when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, admin)).thenReturn(true);
         when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, regular)).thenReturn(false);
         when(adminSettingsService.get(anyString(), anyString())).thenReturn("");
+        org.mockito.Mockito.lenient().when(adminSettingsService.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("admin\njdoe");
         when(adminSettingsService.snapshot()).thenAnswer(call -> {
             java.util.Map<String, String> values = new java.util.HashMap<>();
             for (String key : AdminSettingsResource.KNOWN_KEYS) {
