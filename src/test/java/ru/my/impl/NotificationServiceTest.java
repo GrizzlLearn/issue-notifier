@@ -525,6 +525,27 @@ public class NotificationServiceTest {
     }
 
     @Test
+    public void delegateAndOriginalAssigneeHaveSeparateFields() {
+        enableAction(NotificationAction.ASSIGNED, "{assignee}.{username} / {recipient}{displayName} / {recipient}.{email}");
+        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
+        ApplicationUser delegate = new MockApplicationUser("bob", "Борис", "bob@example.org");
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(delegate));
+        UserSettings settings = userSettingsService.getSettings(watcher);
+        when(userSettingsService.getSettings(delegate)).thenReturn(settings);
+        service.processAction(issue, null, NotificationAction.ASSIGNED, List.of(watcher), Map.of());
+        verify(sender).send(delegate, "alice / Борис / bob@example.org");
+    }
+
+    @Test
+    public void authorFieldsComeFromJira() {
+        enableAction(NotificationAction.MENTION, "{author} / {author}.{displayName} / {author}.{email} / {author}.{username}");
+        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
+        ApplicationUser author = new MockApplicationUser("bob", "Борис Иванов", "bob@example.org");
+        service.processAction(issue, author, NotificationAction.MENTION, List.of(watcher), Map.of("author", "bob"));
+        verify(sender).send(watcher, "Борис Иванов / Борис Иванов / bob@example.org / bob");
+    }
+
+    @Test
     public void actionRendersTemplateForExplicitRecipients() {
         enableAction(NotificationAction.MENTION, "Упомянули в {issueKey}");
         when(userSettingsService.getSettings(watcher))

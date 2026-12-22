@@ -18,7 +18,12 @@ import java.util.regex.Pattern;
  */
 public final class ActionTemplates {
 
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z0-9_]+)}");
+    private static final Pattern PLACEHOLDER = Pattern.compile(
+            "\\{(author|assignee|recipient)}\\.?\\{(displayName|email|username)}|\\{([a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)?)}");
+
+    private static String placeholderName(Matcher matcher) {
+        return matcher.group(1) == null ? matcher.group(3) : matcher.group(1) + "." + matcher.group(2);
+    }
 
     private static final String NO_TEXT_SUFFIX = ".notext";
 
@@ -127,7 +132,7 @@ public final class ActionTemplates {
         Matcher matcher = PLACEHOLDER.matcher(template);
         StringBuilder result = new StringBuilder(template.length());
         while (matcher.find()) {
-            String name = matcher.group(1);
+            String name = placeholderName(matcher);
             String replacement = values.containsKey(name)
                     ? prepare.apply(values.get(name))
                     : matcher.group();   // неизвестный плейсхолдер остаётся в тексте как есть
@@ -147,7 +152,7 @@ public final class ActionTemplates {
         List<String> unknown = new ArrayList<>();
         Matcher matcher = PLACEHOLDER.matcher(template);
         while (matcher.find()) {
-            String name = matcher.group(1);
+            String name = placeholderName(matcher);
             if (!action.placeholders().contains(name) && !unknown.contains(name)) {
                 unknown.add(name);
             }

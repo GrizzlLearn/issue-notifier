@@ -3,9 +3,20 @@ import React, { useRef, useState } from 'react';
 const names = { EMAIL: 'Email', TELEGRAM: 'Telegram', MATTERMOST: 'Mattermost' };
 const descriptions = {
   issueKey: 'ключ задачи', issueUrl: 'ссылка на задачу', summary: 'тема задачи',
-  project: 'проект', author: 'автор события', comment: 'текст комментария',
+  project: 'проект', author: 'отображаемое имя автора события',
+  'author.displayName': 'отображаемое имя автора', 'author.email': 'почта автора',
+  'author.username': 'логин автора', comment: 'текст комментария',
+  recipient: 'получатель уведомления с учётом делегирования',
+  'recipient.displayName': 'отображаемое имя получателя', 'recipient.email': 'почта получателя',
+  'recipient.username': 'логин получателя',
+  'assignee.displayName': 'отображаемое имя исполнителя', 'assignee.email': 'почта исполнителя',
+  'assignee.username': 'логин исполнителя',
   assignee: 'новый исполнитель', status: 'новый статус',
 };
+
+export function placeholderText(name) {
+  return '{' + name.replace('.', '}.{') + '}';
+}
 
 export function examples(action, ch) {
   const markdown = ch.channel === 'MATTERMOST';
@@ -78,7 +89,7 @@ export function TemplateGuide({ action, ch, values, setValue }) {
       <h3>Доступные переменные</h3>
       <dl>{action.placeholders.map(name => (
         <React.Fragment key={name}>
-          <dt><code>{'{' + name + '}'}</code></dt><dd>{descriptions[name] || name}</dd>
+          <dt><code>{placeholderText(name)}</code></dt><dd>{descriptions[name] || name}</dd>
         </React.Fragment>
       ))}</dl>
       <p>Шаблоны общие для всех контекстов. Если тело сообщения пустое, отправки не будет.</p>

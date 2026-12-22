@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import TemplateHelp from './TemplateHelp';
+import TemplateHelp, { placeholderText } from './TemplateHelp';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle } from './adminData';
 
 // Положительный ключ: пустая настройка — не уведомляем (рассылка по всем полям шумная).
@@ -396,7 +396,7 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
               <div style={hintStyle}>
                 Текст шаблона общий на весь инстанс: контекст решает, кому и о чём
                 уведомлять, а не какими словами. Доступные плейсхолдеры:{' '}
-                {action.placeholders.map(p => '{' + p + '}').join(', ')}
+                {action.placeholders.map(placeholderText).join(', ')}
               </div>
             </div>
           </details>

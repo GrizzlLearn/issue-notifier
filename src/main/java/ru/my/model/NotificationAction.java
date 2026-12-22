@@ -41,7 +41,14 @@ public enum NotificationAction {
                        boolean recipientsConfigurable) {
         this.key = key;
         this.title = title;
-        this.placeholders = List.copyOf(placeholders);
+        var fields = new java.util.ArrayList<>(placeholders);
+        fields.add("recipient");
+        for (String role : List.of("author", "assignee", "recipient")) {
+            if (fields.contains(role)) {
+                fields.addAll(List.of(role + ".displayName", role + ".email", role + ".username"));
+            }
+        }
+        this.placeholders = List.copyOf(fields);
         this.recipientsConfigurable = recipientsConfigurable;
     }
 

@@ -13,8 +13,14 @@ const compiled = babel.transformFileSync(path.join(__dirname, '../src/admin/Acti
   configFile: false, babelrc: false,
   presets: [require.resolve('@babel/preset-env'), require.resolve('@babel/preset-react')],
 }).code;
+const help = {};
+vm.runInNewContext(babel.transformFileSync(path.join(__dirname, '../src/admin/TemplateHelp.jsx'), {
+  configFile: false, babelrc: false,
+  presets: [require.resolve('@babel/preset-env'), require.resolve('@babel/preset-react')],
+}).code, { exports: help, require });
+assert.equal(help.placeholderText('author.email'), '{author}.{email}');
 const tab = {};
-vm.runInNewContext(compiled, { exports: tab, require: name => name === 'react' ? React : data });
+vm.runInNewContext(compiled, { exports: tab, require: name => name === 'react' ? React : name === './TemplateHelp' ? help : data });
 const contexts = [{ id: 'default', actions: { commentAdded: { enabled: true } } }];
 const render = values => renderToStaticMarkup(React.createElement(tab.default, { values, contexts, errors: {} }));
 const initial = render({});

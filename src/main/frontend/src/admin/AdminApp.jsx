@@ -4,6 +4,7 @@ import { DEFAULT_CONTEXT } from './adminData';
 import ChannelsTab, { SECTIONS } from './ChannelsTab';
 import ContextsTab from './ContextsTab';
 import ActionsTab, { visibleActions } from './ActionsTab';
+import AboutTab from './AboutTab';
 import UsersTab from './UsersTab';
 import TestingTab from './TestingTab';
 import DiagnosticsTab from './DiagnosticsTab';
@@ -16,7 +17,9 @@ function templateErrors(values) {
   visibleActions(values).forEach(action => {
     (action.channels || []).forEach(ch => {
       [ch.templateKey, ch.templateKeyNoText, ch.subjectKey].filter(Boolean).forEach(key => {
-        const unknown = [...new Set([...(values[key] || '').matchAll(/\{([a-zA-Z0-9_]+)}/g)].map(m => m[1]))]
+        const unknown = [...new Set([...(values[key] || '').matchAll(
+          /\{(author|assignee|recipient)}\.?\{(displayName|email|username)}|\{(\w+(?:\.\w+)?)}/g
+        )].map(m => m[1] ? m[1] + '.' + m[2] : m[3]))]
           .filter(name => !action.placeholders.includes(name));
         if (unknown.length) {
           errors[key] = 'Неизвестные плейсхолдеры: ' + unknown.map(n => '{' + n + '}').join(', ');
@@ -180,7 +183,7 @@ export default function AdminApp() {
   // порядок совпадает со сценарием настройки: подключить канал, отметить
   // проекты, включить действия
   const tabs = [['channels', 'Каналы'], ['users', 'Пользователи'], ['projects', 'Контексты проектов'], ['actions', 'Действия'],
-    ['queue', 'Очередь'], ['diagnostics', 'Диагностика'], ['testing', 'Тестирование']];
+    ['queue', 'Очередь'], ['diagnostics', 'Диагностика'], ['testing', 'Тестирование'], ['about', 'Информация']];
 
   return (
     <div className="in-admin-wrap">
@@ -214,6 +217,7 @@ export default function AdminApp() {
             <ActionsTab values={values} setValue={setValue} contexts={contexts}
                         setContexts={setContexts} errors={errors} />
           )}
+          {tab === 'about' && <AboutTab />}
           {tab === 'users' && <UsersTab values={values} setValue={setValue} />}
           {tab === 'projects' && <ContextsTab contexts={contexts} setContexts={setContexts} />}
           {tab === 'queue' && <FailedNotificationsTab />}
@@ -228,7 +232,7 @@ export default function AdminApp() {
 
       {/* строка действий липнет к низу: страница длинная, иначе баннер и кнопка
           оказываются в разных концах экрана */}
-      {tab !== 'queue' && <div className="in-admin-actions">
+      {tab !== 'queue' && tab !== 'about' && <div className="in-admin-actions">
         <button type="button" className="aui-button aui-button-primary" onClick={handleSave}
                 disabled={saving || !dirty}>
           {saving ? 'Сохранение…' : 'Сохранить'}

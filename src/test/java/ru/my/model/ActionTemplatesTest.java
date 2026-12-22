@@ -10,6 +10,17 @@ import static org.junit.Assert.*;
 public class ActionTemplatesTest {
 
     @Test
+    public void authorFieldsPreserveAdjacentPlaceholdersAndEscapeHtml() {
+        String template = "{author}{displayName} {author}.{email} {author}.{username} {author}{comment}";
+        Map<String, String> fields = Map.of("author", "A", "author.displayName", "A & B",
+                "author.email", "a@example.org", "author.username", "alice", "comment", "!");
+        assertTrue(ActionTemplates.unknownPlaceholders(template, NotificationAction.MENTION).isEmpty());
+        assertEquals("A & B a@example.org alice A!", ActionTemplates.renderPlain(template, fields));
+        assertEquals("A &amp; B a@example.org alice A!", ActionTemplates.render(template, fields, NotificationChannel.EMAIL));
+        assertFalse(ActionTemplates.unknownPlaceholders("{author}.{password}", NotificationAction.MENTION).isEmpty());
+    }
+
+    @Test
     public void buildsSettingKeys() {
         assertEquals("action.closed.template.telegram",
                 ActionTemplates.templateKey(NotificationAction.CLOSED, NotificationChannel.TELEGRAM));

@@ -1,0 +1,94 @@
+import React, { useRef } from 'react';
+import readme from '../../../../../README.md';
+import diagram from '../../../../../notification-flow.svg';
+
+const anchor = title => 'in-doc-' + title.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
+
+// Поддерживаем разметку README. HTML из примеров выводится только как текст.
+function inline(text, openDiagram) {
+  const tokens = /\x60([^\x60]+)\x60|\*\*(.+?)\*\*|(!?)\[([^\]]+)]\(([^)]+)\)/g;
+  const parts = [];
+  let pos = 0;
+  for (const match of text.matchAll(tokens)) {
+    const [raw, code, bold, image, label, href] = match;
+    const key = match.index;
+    parts.push(text.slice(pos, key));
+    if (code) parts.push(<code key={key}>{code}</code>);
+    else if (bold) parts.push(<strong key={key}>{inline(bold, openDiagram)}</strong>);
+    else if (href === 'notification-flow.svg') {
+      parts.push(image ? <img key={key} src={diagram} alt={label} /> :
+        <button key={key} type="button" className="aui-button aui-button-link" onClick={openDiagram}>{label}</button>);
+    } else if (href.startsWith('#')) {
+      parts.push(<a key={key} href={'#' + anchor(href.slice(1))}>{label}</a>);
+    } else if (/^https?:\/\//i.test(href)) {
+      parts.push(<a key={key} href={href}>{label}</a>);
+    } else parts.push(raw);
+    pos = key + raw.length;
+  }
+  parts.push(text.slice(pos));
+  return parts;
+}
+
+function documentBlocks(openDiagram) {
+  const lines = readme.split(/\r?\n/);
+  const blocks = [];
+  const sections = [];
+  const format = text => inline(text, openDiagram);
+  let i = 0;
+  while (i < lines.length) {
+    const key = i;
+    const line = lines[i++];
+    if (!line.trim()) continue;
+    const heading = /^(#{1,6}) (.+)/.exec(line);
+    if (line.startsWith('~~~') || line.startsWith('\x60\x60\x60')) {
+      const start = i;
+      while (i < lines.length && !lines[i].startsWith(line.slice(0, 3))) i++;
+      blocks.push(<pre key={key}><code>{lines.slice(start, i++).join('\n')}</code></pre>);
+    } else if (heading) {
+      const title = heading[2];
+      const Tag = 'h' + heading[1].length;
+      if (Tag === 'h2') sections.push(title);
+      blocks.push(<Tag key={key} id={anchor(title)}>{format(title)}</Tag>);
+    } else if (line.startsWith('|') && /^\|\s*:?-+/.test(lines[i] || '')) {
+      const cells = row => row.trim().slice(1, -1).split('|').map(cell => format(cell.trim()));
+      i++;
+      const rows = [];
+      while (lines[i]?.startsWith('|')) {
+        rows.push(<tr key={i}>{cells(lines[i++]).map((cell, n) => <td key={n}>{cell}</td>)}</tr>);
+      }
+      blocks.push(<div key={key} className="in-doc-table"><table className="aui">
+        <thead><tr>{cells(line).map((cell, n) => <th key={n}>{cell}</th>)}</tr></thead>
+        <tbody>{rows}</tbody>
+      </table></div>);
+    } else if (/^(-|\d+\.) /.test(line)) {
+      const ordered = !line.startsWith('-');
+      const marker = ordered ? /^\d+\. / : /^- /;
+      const List = ordered ? 'ol' : 'ul';
+      const items = [];
+      for (let n = key; n < lines.length && marker.test(lines[n]); n++) {
+        items.push(<li key={n}>{format(lines[n].replace(marker, ''))}</li>);
+        i = n + 1;
+      }
+      blocks.push(<List key={key} start={ordered ? parseInt(line, 10) : undefined}>{items}</List>);
+    } else blocks.push(<p key={key}>{format(line)}</p>);
+  }
+  return { sections, blocks };
+}
+
+export default function AboutTab() {
+  const dialog = useRef(null);
+  const { sections, blocks } = documentBlocks(() => dialog.current.showModal());
+  return (
+    <div className="in-doc">
+      <nav aria-label="Содержание">
+        <h3>Содержание</h3>
+        {sections.map(title => <a key={title} href={'#' + anchor(title)}>{title}</a>)}
+      </nav>
+      <article>{blocks}</article>
+      <dialog ref={dialog} aria-label="Схема работы плагина">
+        <button type="button" className="aui-button" onClick={() => dialog.current.close()}>Закрыть</button>
+        <img src={diagram} alt="Схема работы плагина" />
+      </dialog>
+    </div>
+  );
+}

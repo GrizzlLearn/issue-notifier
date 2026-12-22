@@ -263,6 +263,14 @@ public class NotificationServiceImpl implements NotificationService {
             return List.of();
         }
 
+        // Поля автора берём из Jira и для прямых вызовов сервиса через OSGi.
+        placeholders = new LinkedHashMap<>(placeholders);
+        putUserFields(placeholders, "author", author);
+        if (action == NotificationAction.ASSIGNED && recipients != null && !recipients.isEmpty()) {
+            // Исполнитель из события назначения, до подстановки делегатов.
+            putUserFields(placeholders, "assignee", recipients.get(0));
+        }
+
         // Ограничение могло появиться, пока событие ждало в очереди.
         boolean textAllowed = placeholders.containsKey("comment") && textMode != CommentTextMode.HIDDEN
                 && (comment == null || !CommentVisibility.isRestrictedByLevel(comment));
@@ -284,7 +292,10 @@ public class NotificationServiceImpl implements NotificationService {
                 // в режиме SHOWN личная настройка не спрашивается: текст получают все
                 boolean withText = textAllowed
                         && (textMode == CommentTextMode.SHOWN || !r.settings().isCommentTextHidden());
-                Map<String, String> values = withText ? placeholders : withoutCommentText(placeholders);
+                Map<String, String> values = new LinkedHashMap<>(placeholders);
+                // Не раскрываем комментарий даже при ошибке в шаблоне без текста.
+                if (!withText && values.containsKey("comment")) values.put("comment", "");
+                putUserFields(values, "recipient", r.user());
 
                 if (r.settings().getChannels().isEmpty()) {
                     logAction(action, "Задача {}: {} пропущено для {}, в личных настройках не выбраны каналы",
@@ -351,17 +362,12 @@ public class NotificationServiceImpl implements NotificationService {
                 category != null ? category.getId() : null);
     }
 
-    /**
-     * Текст комментария не должен уехать через шаблон «без текста», даже если
-     * администратор по ошибке оставил там {@code {comment}}.
-     */
-    private static Map<String, String> withoutCommentText(Map<String, String> placeholders) {
-        if (!placeholders.containsKey("comment")) {
-            return placeholders;
-        }
-        Map<String, String> copy = new LinkedHashMap<>(placeholders);
-        copy.put("comment", "");
-        return copy;
+    private static void putUserFields(Map<String, String> values, String role, ApplicationUser user) {
+        String name = user == null ? "" : Objects.toString(user.getDisplayName(), "");
+        values.put(role, name);
+        values.put(role + ".displayName", name);
+        values.put(role + ".email", user == null ? "" : Objects.toString(user.getEmailAddress(), ""));
+        values.put(role + ".username", user == null ? "" : Objects.toString(user.getName(), ""));
     }
 
     /** @return {@code true} — сообщение ушло; иначе шаблон пуст, канала нет или отправка упала. */

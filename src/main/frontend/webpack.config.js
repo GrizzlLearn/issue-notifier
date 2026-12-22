@@ -33,6 +33,8 @@ module.exports = {
   },
   module: {
     rules: [
+      { test: /README\.md$/, type: 'asset/source' },
+      { test: /notification-flow\.svg$/, type: 'asset/inline' },
       {
         test: /\.jsx?$/,
         exclude: /node_modules/,

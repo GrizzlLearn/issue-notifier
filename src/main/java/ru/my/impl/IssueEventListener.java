@@ -218,7 +218,7 @@ public class IssueEventListener {
                 step(issue, "переход в закрывающий статус", () -> {
                     if (isClosingTransition(issue, statusChange.toId())) {
                         notified.addAll(notificationService.processAction(issue, author, NotificationAction.CLOSED,
-                                List.of(), placeholders(issue, author, "status", nullToEmpty(statusChange.toValue())), notified, CommentScope.NONE, progress));
+                                List.of(), placeholders(issue, "status", nullToEmpty(statusChange.toValue())), notified, CommentScope.NONE, progress));
                     }
                 }, failures, notified);
             }
@@ -256,8 +256,8 @@ public class IssueEventListener {
         // выбирается здесь — и раньше внутренний комментарий Service Desk это
         // ограничение обходил, уходя с текстом целиком
         Map<String, String> values = event.restrictedByLevel()
-                ? placeholders(issue, author)
-                : placeholders(issue, author, "comment", truncate(event.commentBody()));
+                ? placeholders(issue)
+                : placeholders(issue, "comment", truncate(event.commentBody()));
 
         if (internal) {
             notifyAssigneeOnly(issue, author, values, scope, progress);
@@ -337,7 +337,7 @@ public class IssueEventListener {
             return List.of();
         }
         return notificationService.processAction(issue, author, NotificationAction.ASSIGNED,
-                List.of(assignee), placeholders(issue, author, "assignee", assignee.getDisplayName()),
+                List.of(assignee), placeholders(issue, "assignee", assignee.getDisplayName()),
                 List.of(), CommentScope.NONE, progress);
     }
 
@@ -358,20 +358,19 @@ public class IssueEventListener {
                 .isClosing(projectKey, newStatusId);
     }
 
-    private Map<String, String> placeholders(Issue issue, ApplicationUser author,
+    private Map<String, String> placeholders(Issue issue,
                                              String extraKey, String extraValue) {
-        Map<String, String> values = placeholders(issue, author);
+        Map<String, String> values = placeholders(issue);
         values.put(extraKey, extraValue);
         return values;
     }
 
-    private Map<String, String> placeholders(Issue issue, ApplicationUser author) {
+    private Map<String, String> placeholders(Issue issue) {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("issueKey", issue.getKey());
         values.put("issueUrl", applicationProperties.getBaseUrl(UrlMode.CANONICAL) + "/browse/" + issue.getKey());
         values.put("summary", issue.getSummary());
         values.put("project", issue.getProjectObject() != null ? issue.getProjectObject().getName() : "");
-        values.put("author", author != null ? author.getDisplayName() : "");
         return values;
     }
 

@@ -639,3 +639,27 @@
 }
 
 .in-template-guide dd { margin: 0; }
+
+/* Справка из README.md */
+.in-doc {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+}
+.in-doc nav { position: sticky; top: 72px; max-height: calc(100vh - 90px); overflow: auto; }
+.in-doc nav a { display: block; padding: 5px 0; }
+.in-doc article { max-width: 960px; line-height: 1.6; overflow-wrap: anywhere; }
+.in-doc article [id] { scroll-margin-top: 72px; }
+.in-doc article img { max-width: 100%; height: auto; }
+.in-doc pre, .in-doc-table { overflow-x: auto; margin: 16px 0; }
+.in-doc pre { padding: 16px; background: #f4f5f7; border-radius: 4px; white-space: pre; }
+.in-doc code { font-size: .94em; background: #f4f5f7; color: #172b4d; }
+.in-doc dialog { max-width: 90vw; max-height: 85vh; border: 0; border-radius: 6px; overflow: auto; }
+.in-doc dialog::backdrop { background: rgba(9, 30, 66, .55); }
+.in-doc dialog button { position: sticky; top: 0; display: block; margin-left: auto; }
+.in-doc dialog img { max-width: none; }
+@media (max-width: 960px) {
+    .in-doc { grid-template-columns: minmax(0, 1fr); }
+    .in-doc nav { position: static; max-height: none; }
+}

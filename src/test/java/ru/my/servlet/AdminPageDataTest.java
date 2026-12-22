@@ -69,7 +69,7 @@ public class AdminPageDataTest {
 
         assertTrue(json.contains("\"key\":\"mention\""));
         assertTrue(json.contains("\"templateKey\":\"action.closed.template.telegram\""));
-        assertTrue(json.contains("\"placeholders\":[\"issueKey\",\"issueUrl\",\"summary\",\"project\",\"author\",\"status\"]"));
+        assertTrue(json.contains("\"placeholders\":[\"issueKey\",\"issueUrl\",\"summary\",\"project\",\"author\",\"status\",\"recipient\",\"author.displayName\",\"author.email\",\"author.username\",\"recipient.displayName\",\"recipient.email\",\"recipient.username\"]"));
     }
 
     /** В списке получателей нужны только поля с пользователями. */
