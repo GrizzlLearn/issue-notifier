@@ -411,6 +411,18 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_DOMAIN), "https://mm.example.com")));
     }
 
+    @Test
+    public void stripsTrailingSlashesBeforeSavingServerUrl() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        assertEquals(204, resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "https://mm.example.com/")).getStatus());
+        assertEquals(204, resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, " http://host:8065/chat// ")).getStatus());
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values ->
+                "https://mm.example.com".equals(values.get(ChannelKeys.MATTERMOST_DOMAIN))));
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values ->
+                "http://host:8065/chat".equals(values.get(ChannelKeys.MATTERMOST_DOMAIN))));
+        assertEquals(400, resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "/")).getStatus());
+    }
+
     // --- POST /test ---
 
     @Test

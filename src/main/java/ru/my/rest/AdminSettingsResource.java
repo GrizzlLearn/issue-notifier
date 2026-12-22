@@ -194,6 +194,8 @@ public class AdminSettingsResource {
         if (!globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
         if (body == null || body.isEmpty()) return UserSettingsResource.badRequest("Тело запроса не задано");
 
+        body = new LinkedHashMap<>(body);
+        normalizeServerUrls(body);
         for (Map.Entry<String, String> e : body.entrySet()) {
             // null дошёл бы до БД, а потом cache.put(key, null) ронял бы каждый
             // get этого ключа — одна опечатка в клиенте отравила бы настройку
@@ -296,6 +298,7 @@ public class AdminSettingsResource {
                 if (saved.containsKey(key)) settings.putIfAbsent(key, saved.get(key));
             }
         }
+        normalizeServerUrls(settings);
         settings = Map.copyOf(settings);
         // домен приходит из формы и уходит в HTTP-запрос: без проверки проверочная
         // отправка ходила бы по любому адресу, включая внутренние (PUT его проверяет)
@@ -497,6 +500,16 @@ public class AdminSettingsResource {
         }
         ApplicationUser found = userManager.getUserByName(nameOrKey);
         return found != null ? found : userManager.getUserByKey(nameOrKey);
+    }
+
+    private static void normalizeServerUrls(Map<String, String> settings) {
+        settings.computeIfPresent(ChannelKeys.MATTERMOST_DOMAIN, (key, value) -> {
+            String url = value.trim();
+            int end = url.length();
+            while (end > 0 && url.charAt(end - 1) == '/') end--;
+            // Одиночный "/" должен пройти проверку как ошибочный адрес, а не очистить поле.
+            return end == 0 ? url : url.substring(0, end);
+        });
     }
 
     /**
