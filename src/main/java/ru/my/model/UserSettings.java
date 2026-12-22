@@ -22,16 +22,9 @@ public class UserSettings {
         this.commentTextHidden = builder.commentTextHidden;
     }
 
-    /**
-     * Дефолтные настройки для нового пользователя: уведомления включены,
-     * все проекты, каналы не выбраны (пользователь должен настроить вручную).
-     */
+    /** Обязательный канал определяется при чтении, отдельно от личного выбора. */
     public static UserSettings defaultSettings() {
-        return builder()
-                .enabled(true)
-                .projects(List.of("*"))
-                .channels(List.of())
-                .build();
+        return builder().build();
     }
 
     /** Создаёт новый {@link Builder} с дефолтными значениями. */

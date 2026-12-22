@@ -23,6 +23,17 @@ public enum NotificationChannel {
     /** Письмо на email из профиля Jira через стандартный MailQueue. */
     EMAIL(true);
 
+    public static final String REQUIRED_KEY = "delivery.requiredChannel";
+
+    /** В старых конфигурациях сохраняем обязательный Mattermost, если он включён. */
+    public static NotificationChannel required(String configured, java.util.function.Predicate<NotificationChannel> enabled) {
+        String name = configured == null || configured.isBlank() ? MATTERMOST.name() : configured;
+        for (NotificationChannel channel : values()) {
+            if (channel.name().equals(name) && enabled.test(channel)) return channel;
+        }
+        return null;
+    }
+
     private final boolean supportsActionTemplates;
 
     NotificationChannel(boolean supportsActionTemplates) {

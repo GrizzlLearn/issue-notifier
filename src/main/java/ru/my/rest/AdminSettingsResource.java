@@ -66,7 +66,7 @@ public class AdminSettingsResource {
      */
     private static List<String> buildKnownKeys() {
         List<String> keys = new ArrayList<>(List.of(
-                UserAccess.KEY, UserAccess.ALL,
+                UserAccess.KEY, UserAccess.ALL, NotificationChannel.REQUIRED_KEY,
                 ChannelKeys.MATTERMOST_DOMAIN,
                 ChannelKeys.MATTERMOST_BOT_ID,
                 ChannelKeys.MATTERMOST_TOKEN,
@@ -187,14 +187,14 @@ public class AdminSettingsResource {
      * </ul>
      */
     @PUT
-    public Response set(Map<String, String> body) {
-        log.debug("Сохранение настроек плагина: ключей {}", body == null ? 0 : body.size());
+    public Response set(Map<String, String> request) {
+        log.debug("Сохранение настроек плагина: ключей {}", request == null ? 0 : request.size());
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
         if (!globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
-        if (body == null || body.isEmpty()) return UserSettingsResource.badRequest("Тело запроса не задано");
+        if (request == null || request.isEmpty()) return UserSettingsResource.badRequest("Тело запроса не задано");
 
-        body = new LinkedHashMap<>(body);
+        Map<String, String> body = new LinkedHashMap<>(request);
         normalizeServerUrls(body);
         for (Map.Entry<String, String> e : body.entrySet()) {
             // null дошёл бы до БД, а потом cache.put(key, null) ронял бы каждый
@@ -233,6 +233,15 @@ public class AdminSettingsResource {
         }
 
         Map<String, String> saved = adminSettingsService.snapshot();
+        String required = body.getOrDefault(NotificationChannel.REQUIRED_KEY,
+                saved.getOrDefault(NotificationChannel.REQUIRED_KEY, ""));
+        if (body.containsKey(NotificationChannel.REQUIRED_KEY) && required.isBlank()) {
+            return UserSettingsResource.badRequest("Выберите обязательный канал");
+        }
+        if (!required.isBlank() && NotificationChannel.required(required, channel ->
+                "true".equals(body.getOrDefault(channel.enabledKey(), saved.get(channel.enabledKey())))) == null) {
+            return UserSettingsResource.badRequest("Обязательный канал должен быть включён. Выберите другой канал.");
+        }
         Response untested = requireSuccessfulTest(body, saved);
         if (untested != null) {
             return untested;
@@ -477,6 +486,9 @@ public class AdminSettingsResource {
      * полученное значение обратно, и {@code ""} не прошло бы валидацию PUT.
      */
     private String defaultFor(String key, Map<String, String> saved) {
+        if (NotificationChannel.REQUIRED_KEY.equals(key)) {
+            return "true".equals(saved.get(NotificationChannel.MATTERMOST.enabledKey())) ? "MATTERMOST" : "";
+        }
         if (TestingSettings.ENV.equals(key)) return TestingSettings.PROD;
         if (TestingSettings.PREFIX.equals(key)) return "stg";
         if (BOOLEAN_KEYS.contains(key)) {

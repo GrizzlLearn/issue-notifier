@@ -37,6 +37,10 @@ public class UserSettingsDto {
      */
     @JsonProperty
     private boolean watchersEnabled;
+    @JsonProperty
+    private String requiredChannel;
+
+    public String getRequiredChannel() { return requiredChannel; }
 
     public UserSettingsDto() {}
 
@@ -51,7 +55,7 @@ public class UserSettingsDto {
 
     public static UserSettingsDto from(UserSettings settings, String telegramBotUsername,
                                        List<String> enabledChannels, CommentTextMode commentTextMode,
-                                       boolean watchersEnabled) {
+                                       boolean watchersEnabled, NotificationChannel required) {
         UserSettingsDto dto = new UserSettingsDto(
                 settings.isEnabled(),
                 settings.getProjects(),
@@ -62,6 +66,14 @@ public class UserSettingsDto {
         dto.commentTextHidden = settings.isCommentTextHidden();
         dto.commentTextMode = commentTextMode.key();
         dto.watchersEnabled = watchersEnabled;
+        if (required != null) {
+            dto.requiredChannel = required.name();
+            if (!settings.isEnabled()) dto.channels = List.of();
+            dto.enabled = true;
+            if (!dto.channels.contains(dto.requiredChannel)) {
+                dto.channels = Stream.concat(dto.channels.stream(), Stream.of(dto.requiredChannel)).toList();
+            }
+        }
         return dto;
     }
 

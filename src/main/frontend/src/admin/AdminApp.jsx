@@ -127,6 +127,13 @@ export default function AdminApp() {
       setError('У контекста не задано название — вкладка «Контексты проектов».');
       return;
     }
+    const required = values['delivery.requiredChannel'];
+    const enabled = SECTIONS.filter(s => values[s.channel.toLowerCase() + '.enabled'] === 'true');
+    if ((required || enabled.length) && !enabled.some(s => s.channel === required)) {
+      setTab('channels');
+      setError('Выберите обязательный канал из включённых каналов доставки.');
+      return;
+    }
     // проверяем только те каналы, которые включают прямо сейчас: уже включённый
     // и сохранённый канал не должен требовать проверки на каждую правку
     const untested = SECTIONS.filter(section => section.channel
@@ -180,7 +187,14 @@ export default function AdminApp() {
       || (section.channel === 'MATTERMOST'
         && ['testing.environment', 'testing.stripPrefix', 'testing.prefix'].includes(key)));
     if (affected) setChecks(prev => ({ ...prev, [affected.channel]: undefined }));
-    setValues(prev => ({ ...prev, [key]: val }));
+    setValues(prev => {
+      const next = { ...prev, [key]: val };
+      const channel = SECTIONS.find(s => s.channel.toLowerCase() + '.enabled' === key);
+      if (channel && val === 'true' && !next['delivery.requiredChannel']) {
+        next['delivery.requiredChannel'] = channel.channel;
+      }
+      return next;
+    });
   }
 
   function handleCancel() {

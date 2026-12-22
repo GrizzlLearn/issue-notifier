@@ -234,8 +234,26 @@ function ChannelCard({ section, values, setValue, check, setChecks }) {
 }
 
 export default function ChannelsTab({ values, setValue, checks, setChecks }) {
+  const enabled = SECTIONS.filter(s => values[s.channel.toLowerCase() + '.enabled'] === 'true');
+  const required = values['delivery.requiredChannel'] || '';
   return (
     <div className="in-channels">
+      <div className="in-channel">
+        <div className="in-channel-details">
+          <label className="label" htmlFor="in-required-channel">Обязательный канал доставки</label>
+          <select className="select" id="in-required-channel" disabled={!enabled.length}
+                  value={enabled.some(s => s.channel === required) ? required : ''}
+                  onChange={e => setValue('delivery.requiredChannel', e.target.value)}>
+            <option value="" disabled>{enabled.length ? 'Выберите канал' : 'Сначала включите канал'}</option>
+            {enabled.map(s => <option key={s.channel} value={s.channel}>{s.title}</option>)}
+          </select>
+          <p className="description">Пользователи с доступом к плагину не смогут отключить этот канал.
+            Остальные каналы они выбирают сами.</p>
+          {required === 'TELEGRAM' && <p className="aui-message aui-message-warning">
+            Для доставки в Telegram каждый пользователь должен указать Chat ID в личных настройках.
+          </p>}
+        </div>
+      </div>
       {SECTIONS.map(section => (
         <ChannelCard key={section.channel} section={section} values={values} setValue={setValue}
                      check={checks[section.channel]} setChecks={setChecks} />

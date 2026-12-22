@@ -159,6 +159,7 @@ function activeChannels(settings) {
 }
 
 function toggleDeliveryChannel(settings, id) {
+  if (id === settings.requiredChannel) return settings;
   const channels = activeChannels(settings);
   const next = channels.includes(id) ? channels.filter(c => c !== id) : [...channels, id];
   return { ...settings, enabled: true, channels: next };
@@ -178,7 +179,8 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
   const chatId = (settings.telegramChatId || '').trim();
   const chatIdInvalid = channels.includes('TELEGRAM') && chatId !== '' && !/^-?\d+$/.test(chatId);
   // конфигурации, при которых не придёт ничего — админ-страница предупреждает так же
-  const noChannels = channels.length === 0;
+  const required = ch => ch.id === settings.requiredChannel;
+  const noChannels = !visibleChannels.some(ch => required(ch) || channels.includes(ch.id));
   const telegramWithoutChatId = channels.includes('TELEGRAM') && chatId === '';
 
   function toggleChannel(id) {
@@ -187,7 +189,8 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
 
   const handleSave = () => save(chatIdInvalid
     ? 'Telegram Chat ID — это число, его присылает бот в ответ на /start.'
-    : null);
+    : telegramWithoutChatId && settings.requiredChannel === 'TELEGRAM'
+      ? 'Для обязательного канала Telegram укажите Chat ID.' : null);
 
   return (
     <div>
@@ -213,10 +216,11 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
           <label key={ch.id} className="in-check" style={{ marginBottom: 4 }}>
             <input
               type="checkbox"
-              checked={channels.includes(ch.id)}
+              checked={required(ch) || channels.includes(ch.id)}
+              disabled={Boolean(required(ch))}
               onChange={() => toggleChannel(ch.id)}
             />
-            <span>{ch.label}</span>
+            <span>{ch.label}{required(ch) && ' (обязательный канал)'}</span>
           </label>
         ))}
       </div>

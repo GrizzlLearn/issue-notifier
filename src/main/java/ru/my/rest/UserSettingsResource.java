@@ -93,9 +93,11 @@ public class UserSettingsResource {
                 adminSettingsService.get(ActionTemplates.HIDE_COMMENT_TEXT_KEY, "false"));
         boolean watchersEnabled = Boolean.parseBoolean(
                 adminSettingsService.get(ActionTemplates.WATCHERS_ENABLED_KEY, "false"));
-        return Response.ok(UserSettingsDto.from(
-                userSettingsService.getSettings(user), botUsername, enabledChannels,
-                commentTextMode, watchersEnabled)).build();
+        NotificationChannel required = NotificationChannel.required(
+                adminSettingsService.get(NotificationChannel.REQUIRED_KEY, ""),
+                channel -> enabledChannels.contains(channel.name()));
+        return Response.ok(UserSettingsDto.from(userSettingsService.getSettings(user), botUsername, enabledChannels,
+                commentTextMode, watchersEnabled, required)).build();
     }
 
     @PUT
@@ -134,6 +136,28 @@ public class UserSettingsResource {
             return badRequest("Выберите хотя бы один проект или отметьте «Все проекты»");
         }
 
+        NotificationChannel required = NotificationChannel.required(
+                adminSettingsService.get(NotificationChannel.REQUIRED_KEY, ""), adminSettingsService::isChannelEnabled);
+        if (dto.getRequiredChannel() != null && !dto.getRequiredChannel().equals(required == null ? null : required.name())) {
+            return Response.status(Response.Status.CONFLICT).entity(Map.of("error",
+                    "Администратор изменил обязательный канал. Откройте настройки заново.")).build();
+        }
+        if (required == NotificationChannel.TELEGRAM && (chatId == null || chatId.isBlank())) {
+            return badRequest("Для обязательного канала Telegram укажите Chat ID");
+        }
+        // Обязательная подписка вычисляется при доставке. Не превращаем её в личную
+        // при сохранении других настроек, иначе после смены канала останутся лишние рассылки.
+        if (required != null) {
+            var previous = userSettingsService.getSettings(user);
+            var personal = new java.util.LinkedHashSet<String>();
+            if (dto.isEnabled() && dto.getChannels() != null) personal.addAll(dto.getChannels());
+            personal.remove(required.name());
+            if (previous != null && previous.isEnabled() && previous.getChannels().contains(required)) {
+                personal.add(required.name());
+            }
+            dto.setChannels(List.copyOf(personal));
+            dto.setEnabled(true);
+        }
         userSettingsService.saveSettings(user, dto.toModel());
         return Response.noContent().build();
     }

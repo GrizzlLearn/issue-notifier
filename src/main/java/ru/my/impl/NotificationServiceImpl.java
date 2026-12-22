@@ -192,7 +192,7 @@ public class NotificationServiceImpl implements NotificationService {
 
         List<Exception> failures = new ArrayList<>();
         Collection<Recipient> selected = collectRecipients(issue, author, watchers, RecipientSource.WATCHERS, false,
-                CommentScope.NONE, null, failures);
+                CommentScope.NONE, null, failures, channelCache);
 
         // текст сообщения одинаков для всех получателей канала, а построчный diff
         // считается алгоритмом LCS — форматируем один раз на канал, а не на получателя
@@ -209,7 +209,7 @@ public class NotificationServiceImpl implements NotificationService {
                         login(r.user()), issue.getKey());
                 continue;
             }
-            sendToRecipient(issue, watched, r.user(), r.settings(), channelCache, messages, failures, progress);
+            sendToRecipient(issue, watched, r.user(), r.channels(), channelCache, messages, failures, progress);
         }
         requireDelivered(failures, List.of());
     }
@@ -282,7 +282,7 @@ public class NotificationServiceImpl implements NotificationService {
                 ? RecipientSource.MENTION : RecipientSource.ACTION;
         boolean allowSelfMention = source == RecipientSource.MENTION && author != null
                 && TestingSettings.allowSelfMention(adminSettingsService);
-        for (Recipient r : collectRecipients(issue, author, base, source, allowSelfMention, scope, comment, failures)) {
+        for (Recipient r : collectRecipients(issue, author, base, source, allowSelfMention, scope, comment, failures, channelCache)) {
             checkInterrupted();
             if (excludedKeys.contains(r.user().getKey())) {
                 continue;
@@ -297,14 +297,14 @@ public class NotificationServiceImpl implements NotificationService {
                 if (!withText && values.containsKey("comment")) values.put("comment", "");
                 putUserFields(values, "recipient", r.user());
 
-                if (r.settings().getChannels().isEmpty()) {
+                if (r.channels().isEmpty()) {
                     logAction(action, "Задача {}: {} пропущено для {}, в личных настройках не выбраны каналы",
                             issue.getKey(), action, login(r.user()));
                     continue;
                 }
                 boolean sent = false;
                 // Set защищает от двойной отправки при дублях в List<NotificationChannel>
-                for (NotificationChannel channel : new LinkedHashSet<>(r.settings().getChannels())) {
+                for (NotificationChannel channel : r.channels()) {
                     checkInterrupted();
                     if (Boolean.TRUE.equals(channelCache.get(channel))) {
                         sent |= sendAction(issue.getKey(), action, channel, r.user(), values, withText, failures, progress);
@@ -470,7 +470,10 @@ public class NotificationServiceImpl implements NotificationService {
     private Collection<Recipient> collectRecipients(Issue issue, ApplicationUser author,
                                                     List<ApplicationUser> candidates,
                                                     RecipientSource source, boolean allowSelfMention,
-                                                    CommentScope scope, Comment comment, List<Exception> failures) {
+                                                    CommentScope scope, Comment comment, List<Exception> failures,
+                                                    Map<NotificationChannel, Boolean> channelCache) {
+        NotificationChannel required = NotificationChannel.required(
+                adminSettingsService.get(NotificationChannel.REQUIRED_KEY, ""), channelCache::get);
         Map<String, Recipient> uniqueRecipients = new LinkedHashMap<>();
 
         boolean allowDelegation = (scope == null || !scope.blocksDelegation())
@@ -480,7 +483,7 @@ public class NotificationServiceImpl implements NotificationService {
             checkInterrupted();
             try {
                 collectCandidate(issue, author, candidate, source,
-                        allowDelegation, allowSelfMention, comment, uniqueRecipients);
+                        allowDelegation, allowSelfMention, required, comment, uniqueRecipients);
             } catch (Exception e) {
                 // сбой у одного кандидата (чтение настроек, делегирование, права)
                 // не должен стоить уведомлений всем остальным
@@ -493,7 +496,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void collectCandidate(Issue issue, ApplicationUser author, ApplicationUser candidate,
-                                  RecipientSource source, boolean allowDelegation, boolean allowSelfMention,
+                                  RecipientSource source, boolean allowDelegation, boolean allowSelfMention, NotificationChannel required,
                                   Comment comment, Map<String, Recipient> uniqueRecipients) {
         if (!UserAccess.allows(adminSettingsService, candidate)) return;
         boolean isAuthor = author != null && Objects.equals(candidate.getKey(), author.getKey());
@@ -510,7 +513,7 @@ public class NotificationServiceImpl implements NotificationService {
         }
 
         UserSettings candidateSettings = userSettingsService.getSettings(candidate);
-        if (!candidateSettings.isEnabled()) {
+        if (!candidateSettings.isEnabled() && required == null) {
             log.info("Задача {}: у {} уведомления выключены в личных настройках (enabled=false)",
                     issue.getKey(), login(candidate));
             return;
@@ -559,7 +562,7 @@ public class NotificationServiceImpl implements NotificationService {
                     ? candidateSettings
                     : userSettingsService.getSettings(recipient);
 
-            if (!recipientSettings.isEnabled()) {
+            if (!recipientSettings.isEnabled() && required == null) {
                 log.debug("Делегат {} отсеян: уведомления выключены в его личных настройках",
                         login(recipient));
                 continue;
@@ -569,16 +572,22 @@ public class NotificationServiceImpl implements NotificationService {
                 log.debug("{} получит уведомление вместо {} (делегирование)",
                         login(recipient), login(candidate));
             }
-            uniqueRecipients.put(recipient.getKey(), new Recipient(recipient, recipientSettings));
+            // Обязательная доставка не меняет личный выбор и не включает другие каналы.
+            Set<NotificationChannel> channels = new LinkedHashSet<>();
+            if (candidateSettings.isEnabled() && recipientSettings.isEnabled()) {
+                channels.addAll(recipientSettings.getChannels());
+            }
+            if (required != null) channels.add(required);
+            uniqueRecipients.put(recipient.getKey(), new Recipient(recipient, recipientSettings, channels));
         }
     }
 
     private void sendToRecipient(Issue issue, DiffResult diff, ApplicationUser recipient,
-                                 UserSettings settings, Map<NotificationChannel, Boolean> channelCache,
+                                 Set<NotificationChannel> channels, Map<NotificationChannel, Boolean> channelCache,
                                  Map<NotificationChannel, String> messages, List<Exception> failures,
                                  DeliveryProgress progress) {
         // Set защищает от двойной отправки при дублях в List<NotificationChannel>
-        for (NotificationChannel channel : new LinkedHashSet<>(settings.getChannels())) {
+        for (NotificationChannel channel : channels) {
             checkInterrupted();
             if (Boolean.TRUE.equals(channelCache.get(channel))) {
                 sendViaChannel(issue, diff, recipient, channel, messages, failures, progress);
@@ -647,5 +656,5 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /** Пара (получатель, его настройки) для однократной отправки. */
-    private record Recipient(ApplicationUser user, UserSettings settings) {}
+    private record Recipient(ApplicationUser user, UserSettings settings, Set<NotificationChannel> channels) {}
 }

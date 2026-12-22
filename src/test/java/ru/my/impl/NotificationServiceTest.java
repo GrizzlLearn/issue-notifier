@@ -516,12 +516,54 @@ public class NotificationServiceTest {
     }
 
     @Test
-    public void enabledMattermostDoesNotOverrideEmptyPersonalChannels() {
-        enableAction(NotificationAction.MENTION, "АААА");
+    public void mandatoryEmailReplacesImplicitMattermostForNewUsers() {
+        enableAction(NotificationAction.MENTION, "hello");
+        when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("EMAIL");
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.EMAIL)).thenReturn(true);
         when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.defaultSettings());
         when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(watcher));
+        serviceWithSenders(Map.of(NotificationChannel.EMAIL, emailSender, NotificationChannel.MATTERMOST, sender))
+                .processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of("issueKey", "P-1", "summary", "Задача"));
+        verify(emailSender).send(watcher, "Jira: P-1 — Задача", "hello");
+        verify(sender, never()).send(any(), any());
+    }
+
+    @Test
+    public void defaultMattermostFollowsAccessAndChannelSwitch() {
+        enableAction(NotificationAction.MENTION, "hello");
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.defaultSettings());
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(watcher));
+        when(adminSettingsService.get(UserAccess.KEY, "")).thenReturn("");
+        when(adminSettingsService.get(UserAccess.ALL, "false")).thenReturn("false");
         service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
         verify(sender, never()).send(any(), any());
+        when(adminSettingsService.get(UserAccess.ALL, "false")).thenReturn("true");
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender).send(watcher, "hello");
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(false);
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender, times(1)).send(any(), any());
+    }
+
+    @Test
+    public void requiredMattermostOverridesDisabledProfileOnlyWhenChannelEnabled() {
+        enableAction(NotificationAction.MENTION, "hello");
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.builder().enabled(false).build());
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(watcher));
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true, false);
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender).send(watcher, "hello");
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender, times(1)).send(any(), any());
+    }
+
+    @Test
+    public void enabledMattermostOverridesEmptyPersonalChannels() {
+        enableAction(NotificationAction.MENTION, "АААА");
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.builder().channels(List.of()).build());
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(watcher));
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender).send(watcher, "АААА");
     }
 
     @Test

@@ -64,6 +64,51 @@ public class UserSettingsResourceTest {
     }
 
     @Test
+    public void staleRequiredChannelCannotBecomeAnAccidentalPersonalSubscription() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("MATTERMOST", "EMAIL");
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.EMAIL)).thenReturn(true);
+        when(userSettingsService.getSettings(user)).thenReturn(UserSettings.defaultSettings());
+        UserSettingsDto dto = (UserSettingsDto) resource.get().getEntity();
+        assertEquals(409, resource.save(dto).getStatus());
+    }
+
+    @Test
+    public void mandatoryTelegramCannotBeDisabledByClearingChatId() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("TELEGRAM");
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.TELEGRAM)).thenReturn(true);
+        when(userSettingsService.getSettings(user)).thenReturn(UserSettings.defaultSettings());
+        UserSettingsDto dto = (UserSettingsDto) resource.get().getEntity();
+        assertEquals("TELEGRAM", dto.getRequiredChannel());
+        assertEquals(List.of("TELEGRAM"), dto.getChannels());
+        assertEquals(400, resource.save(dto).getStatus());
+        dto.setTelegramChatId("1234");
+        assertEquals(204, resource.save(dto).getStatus());
+        verify(userSettingsService).saveSettings(eq(user), argThat(s -> s.getChannels().isEmpty()));
+    }
+
+    @Test
+    public void requiredMattermostAppliesToOldProfilesWhenChannelEnabled() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(userSettingsService.getSettings(user)).thenReturn(UserSettings.builder().channels(List.of()).build());
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true, false);
+        UserSettingsDto dto = (UserSettingsDto) resource.get().getEntity();
+        assertEquals(List.of("MATTERMOST"), dto.getChannels());
+        assertTrue(((UserSettingsDto) resource.get().getEntity()).getChannels().isEmpty());
+    }
+
+    @Test
+    public void putCannotDisableRequiredMattermostOrReviveDisabledEmail() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
+        assertEquals(204, resource.save(new UserSettingsDto(false, List.of("*"), List.of("EMAIL"), null, null)).getStatus());
+        verify(userSettingsService).saveSettings(eq(user), argThat(s -> s.isEnabled()
+                && s.getChannels().isEmpty()));
+    }
+
+    @Test
     public void getReturnsSettingsForLoggedInUser() {
         when(authContext.getLoggedInUser()).thenReturn(user);
         UserSettings settings = UserSettings.defaultSettings();

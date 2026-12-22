@@ -70,6 +70,21 @@ public class AdminSettingsResourceTest {
     // --- GET ---
 
     @Test
+    public void mandatoryChannelMustBeKnownAndEnabled() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        String key = NotificationChannel.REQUIRED_KEY;
+        assertEquals(400, resource.set(Map.of(key, "INVALID")).getStatus());
+        assertEquals(400, resource.set(Map.of(key, "EMAIL")).getStatus());
+        when(adminSettingsService.get("email.enabled", "false")).thenReturn("true");
+        assertEquals(204, resource.set(Map.of(key, "EMAIL")).getStatus());
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(m -> "EMAIL".equals(m.get(key))));
+        when(adminSettingsService.get(key, "")).thenReturn("EMAIL");
+        assertEquals(400, resource.set(Map.of("email.enabled", "false")).getStatus());
+        when(adminSettingsService.get("mattermost.enabled", "false")).thenReturn("true");
+        assertEquals(204, resource.set(Map.of("email.enabled", "false", key, "MATTERMOST")).getStatus());
+    }
+
+    @Test
     public void getReturns401WhenNotLoggedIn() {
         when(authContext.getLoggedInUser()).thenReturn(null);
         assertEquals(401, resource.get().getStatus());
