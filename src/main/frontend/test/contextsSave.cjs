@@ -19,7 +19,9 @@ async function main() {
   vm.createContext(api);
   vm.runInContext(read('api.js').replace(/export /g, ''), api);
   assert.equal((await api.getContexts()).etag, '"v2"');
-  const saved = await api.saveContexts([{ id: 'new' }], '"v1"');
+  const saved = await api.saveContexts([{ id: 'new' }], '"v1"', { setting: 'changed' });
+  assert.match(requests[1].url, /admin\/settings\/configuration$/);
+  assert.equal(JSON.parse(requests[1].options.body).settings.setting, 'changed');
   assert.equal(saved.contexts[0].id, 'saved');
   assert.equal(requests[1].options.headers['If-Match'], '"v1"');
   assert.equal(requests.length, 2, 'PUT response must not require GET');
@@ -27,11 +29,20 @@ async function main() {
   await assert.rejects(api.saveContexts([], '"v1"'), /другим администратором/);
 
   const app = read('admin/AdminApp.jsx');
+  const validation = { visibleActions: () => [{ key: 'mention', title: 'Mention', placeholders: [],
+    channels: [{ channel: 'EMAIL', templateKey: 'main', templateKeyNoText: 'short' }] }] };
+  vm.runInNewContext(app.slice(app.indexOf('function templateErrors('), app.indexOf('function buildPayload(')), validation);
+  const values = { 'delivery.requiredChannel': 'EMAIL' };
+  const context = { actions: { mention: { enabled: true } } };
+  const complete = { ...context, templates: { main: 'x', short: 'y' } };
+  assert.deepEqual(Object.keys(validation.templateErrors(values, {})), []);
+  assert.deepEqual(Object.keys(validation.templateErrors(values, complete)), []);
+  assert.deepEqual(Object.keys(validation.templateErrors({ ...values, ...complete.templates }, context)), ['main', 'short']);
   const handler = app.slice(app.indexOf('  async function handleSave()'), app.indexOf('  function setValue('));
   async function scenario(conflict) {
     const events = [];
     const state = {
-      errorKeys: [], contexts: [{ id: 'default' }], DEFAULT_CONTEXT: 'default',
+      templateMessages: [], contexts: [{ id: 'default' }], DEFAULT_CONTEXT: 'default',
       SECTIONS: [], values: { setting: 'changed' }, saved: {}, testedChannels: [],
       contextsDirty: true, contextsEtag: '"old"', payload: { setting: 'changed' },
       setSaving() {}, setSuccess() {}, setTab() {},
@@ -41,27 +52,21 @@ async function main() {
       setContextsEtag: value => { state.etag = value; },
       setValues: () => assert.fail('failed settings must retain edits'),
       setSaved: () => assert.fail('failed settings must remain dirty'),
-      saveContexts: async (_, etag) => {
+      saveContexts: async (_, etag, settings) => {
         assert.equal(etag, '"old"');
-        if (conflict) throw new Error('conflict');
-        return { contexts: [{ id: 'canonical' }], etag: '"new"' };
+        assert.equal(settings.setting, 'changed');
+        throw new Error(conflict ? 'conflict' : 'failed');
       },
       saveAdminSettings: async () => { events.push('settings'); throw new Error('failed'); },
     };
     vm.createContext(state);
     vm.runInContext(handler, state);
     await state.handleSave();
-    if (conflict) {
-      assert.deepEqual(events, []);
-      assert.equal(state.error, 'conflict');
-    } else {
-      assert.deepEqual(events, ['contexts', 'baseline', 'settings']);
-      assert.equal(state.etag, '"new"');
-      assert.match(state.error, /^Контексты сохранены\. Остальные настройки не удалось сохранить: failed$/);
-    }
+    assert.deepEqual(events, []);
+    assert.equal(state.error, conflict ? 'conflict' : 'failed');
   }
   await scenario(false);
   await scenario(true);
-  console.log('contextsSave: ETag, canonical PUT response, conflict and partial-save state passed');
+  console.log('contextsSave: ETag, canonical PUT response, conflict and atomic save passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

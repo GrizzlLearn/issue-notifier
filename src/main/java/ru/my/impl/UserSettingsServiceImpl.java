@@ -64,7 +64,7 @@ public class UserSettingsServiceImpl implements UserSettingsService {
 
     @Override
     public void saveSettings(ApplicationUser user, UserSettings settings) {
-        log.debug("Настройки {}: уведомления {}, каналы {}, проектов {}, текст комментария {}",
+        log.debug("Настройки {}: дополнительные каналы {}, каналы {}, проектов {}, текст комментария {}",
                 user.getKey(), settings.isEnabled() ? "включены" : "выключены",
                 settings.getChannels(), settings.getProjects().size(),
                 settings.isCommentTextHidden() ? "скрыт" : "показывается");

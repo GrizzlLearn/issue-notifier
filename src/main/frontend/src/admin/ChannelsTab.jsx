@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { testChannel } from '../api';
+import React, { useEffect, useState } from 'react';
+import { telegramCoverage, testChannel } from '../api';
 import { hintStyle } from './adminData';
 
 export const SECTIONS = [
@@ -68,8 +68,7 @@ function SecretField({ field, values, setValue }) {
 // Проверочная отправка канала. Отправляем значения секции прямо из формы —
 // админ проверяет введённый токен до сохранения; результат приходит от бэкенда
 // текстом (например, «Пользователь не найден в Mattermost»).
-// Кому уходит проверка. Telegram адресует по chat_id из настроек пользователя,
-// поэтому произвольной почты у него нет — вариант скрыт.
+// Для Telegram вместо произвольной почты доступен ввод Chat ID.
 const TEST_RECIPIENTS = [
   ['me', 'Мне'],
   ['user', 'Пользователю Jira'],
@@ -108,7 +107,7 @@ function ChannelTestButton({ section, values, check, setChecks }) {
   }
 
   const variants = section.channel === 'TELEGRAM'
-    ? TEST_RECIPIENTS.filter(([value]) => value !== 'email')
+    ? [...TEST_RECIPIENTS.slice(0, 2), ['chatId', 'По Chat ID Telegram']]
     : TEST_RECIPIENTS;
   const needsTarget = recipientType !== 'me';
 
@@ -134,9 +133,9 @@ function ChannelTestButton({ section, values, check, setChecks }) {
           disabled={busy}
           value={recipient}
           onChange={e => setRecipient(e.target.value)}
-          placeholder={recipientType === 'email' ? 'qa@example.com' : 'логин или ключ пользователя Jira'}
+          placeholder={recipientType === 'chatId' ? 'Например, 123456789' : recipientType === 'email' ? 'qa@example.com' : 'логин или ключ пользователя Jira'}
           style={{ width: '100%', maxWidth: 320, marginTop: 6 }}
-          aria-label={recipientType === 'email' ? 'Адрес почты' : 'Пользователь Jira'}
+          aria-label={recipientType === 'chatId' ? 'Chat ID Telegram' : recipientType === 'email' ? 'Адрес почты' : 'Пользователь Jira'}
         />
       )}
 
@@ -233,6 +232,23 @@ function ChannelCard({ section, values, setValue, check, setChecks }) {
   );
 }
 
+function TelegramCoverage({ all, keys }) {
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    setMessage('Проверяем наличие Chat ID…');
+    telegramCoverage(all, keys, controller.signal).then(({ missing }) => {
+      if (!controller.signal.aborted) setMessage('Пользователей без Chat ID среди допущенных: ' + missing + '.');
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage('Не удалось проверить наличие Chat ID.');
+    });
+    return () => controller.abort();
+  }, [all, keys]);
+  return <p className="aui-message aui-message-warning" role="status">
+    {message} Без Chat ID бот не сможет доставить уведомление.
+  </p>;
+}
+
 export default function ChannelsTab({ values, setValue, checks, setChecks }) {
   const enabled = SECTIONS.filter(s => values[s.channel.toLowerCase() + '.enabled'] === 'true');
   const required = values['delivery.requiredChannel'] || '';
@@ -249,9 +265,7 @@ export default function ChannelsTab({ values, setValue, checks, setChecks }) {
           </select>
           <p className="description">Пользователи с доступом к плагину не смогут отключить этот канал.
             Остальные каналы они выбирают сами.</p>
-          {required === 'TELEGRAM' && <p className="aui-message aui-message-warning">
-            Для доставки в Telegram каждый пользователь должен указать Chat ID в личных настройках.
-          </p>}
+          {required === 'TELEGRAM' && <TelegramCoverage all={values['access.all']} keys={values['access.userKeys']} />}
         </div>
       </div>
       {SECTIONS.map(section => (

@@ -42,19 +42,8 @@ public enum CommentTextMode {
         return null;
     }
 
-    /**
-     * Режим из настроек. Пока записи нет, значение берётся из старой галки
-     * {@link ActionTemplates#HIDE_COMMENT_TEXT_KEY}: обновление плагина не должно
-     * менять поведение уже настроенной инсталляции.
-     *
-     * @param raw             значение {@link #KEY}; пустое — записи нет
-     * @param legacyHideText  значение старого ключа: {@code "true"} — текст был запрещён
-     */
-    public static CommentTextMode resolve(String raw, String legacyHideText) {
+    public static CommentTextMode resolve(String raw) {
         CommentTextMode mode = byKey(raw);
-        if (mode != null) {
-            return mode;
-        }
-        return Boolean.parseBoolean(legacyHideText) ? HIDDEN : USER;
+        return mode == null ? USER : mode;
     }
 }

@@ -33,6 +33,12 @@ public class ProjectContextDto {
     /** Ключ действия → {@code {"enabled": true, "recipients": "reporter,assignee"}}. */
     @JsonProperty
     private Map<String, ActionDto> actions;
+
+    @JsonProperty
+    private Map<String, String> templates;
+
+    public Map<String, String> getTemplates() { return templates; }
+    public void setTemplates(Map<String, String> templates) { this.templates = templates; }
     /** Ключ проекта → id закрывающих статусов. */
     @JsonProperty
     private Map<String, List<String>> closedStatuses;
@@ -72,6 +78,7 @@ public class ProjectContextDto {
         dto.projects = new ArrayList<>(context.projects());
         dto.categories = new ArrayList<>(context.categories());
 
+        dto.templates = context.templates();
         dto.actions = new LinkedHashMap<>();
         for (NotificationAction action : NotificationAction.values()) {
             ProjectContext.ActionSetting setting = context.action(action);
@@ -113,7 +120,7 @@ public class ProjectContextDto {
         return new ProjectContext(id == null ? "" : id.trim(), name,
                 projects == null ? Set.of() : new LinkedHashSet<>(projects),
                 categories == null ? Set.of() : new LinkedHashSet<>(categories),
-                settings, statuses);
+                settings, statuses, templates);
     }
 
     public String getId() { return id; }

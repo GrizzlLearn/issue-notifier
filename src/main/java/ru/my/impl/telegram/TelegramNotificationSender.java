@@ -42,6 +42,14 @@ public class TelegramNotificationSender implements NotificationSender {
         client.sendMessage(chatId, message, settings);
     }
 
+    @Override
+    public void sendTestTo(String chatId, String message, Map<String, String> settings) {
+        if (chatId == null || !chatId.matches("-?\\d{1,20}")) {
+            throw new UnsupportedOperationException("Для проверки Telegram требуется числовой Chat ID");
+        }
+        client.sendMessage(chatId, message, settings);
+    }
+
     /**
      * Chat ID пользователь указывает в своих настройках сам — бот не может начать
      * переписку первым. Без него отправлять некуда.

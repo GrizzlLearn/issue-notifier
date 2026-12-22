@@ -37,7 +37,7 @@ public class UserSettingsResource {
      * Telegram chat_id — целое число, у групп со знаком минус. Поле правит
      * пользователь руками, и мусор в нём иначе виден только в логах отправки.
      */
-    private static final Pattern CHAT_ID = Pattern.compile("-?\\d{1,20}");
+    static final Pattern CHAT_ID = Pattern.compile("-?\\d{1,20}");
 
     /** Разумный предел для списка проектов: поле хранится одной строкой в AO. */
     static final int MAX_PROJECTS = 500;
@@ -89,8 +89,7 @@ public class UserSettingsResource {
                 .map(NotificationChannel::name)
                 .collect(Collectors.toList());
         CommentTextMode commentTextMode = CommentTextMode.resolve(
-                adminSettingsService.get(CommentTextMode.KEY, ""),
-                adminSettingsService.get(ActionTemplates.HIDE_COMMENT_TEXT_KEY, "false"));
+                adminSettingsService.get(CommentTextMode.KEY, ""));
         boolean watchersEnabled = Boolean.parseBoolean(
                 adminSettingsService.get(ActionTemplates.WATCHERS_ENABLED_KEY, "false"));
         NotificationChannel required = NotificationChannel.required(
@@ -150,13 +149,12 @@ public class UserSettingsResource {
         if (required != null) {
             var previous = userSettingsService.getSettings(user);
             var personal = new java.util.LinkedHashSet<String>();
-            if (dto.isEnabled() && dto.getChannels() != null) personal.addAll(dto.getChannels());
+            if (dto.getChannels() != null) personal.addAll(dto.getChannels());
             personal.remove(required.name());
-            if (previous != null && previous.isEnabled() && previous.getChannels().contains(required)) {
+            if (previous != null && previous.getChannels().contains(required)) {
                 personal.add(required.name());
             }
             dto.setChannels(List.copyOf(personal));
-            dto.setEnabled(true);
         }
         userSettingsService.saveSettings(user, dto.toModel());
         return Response.noContent().build();

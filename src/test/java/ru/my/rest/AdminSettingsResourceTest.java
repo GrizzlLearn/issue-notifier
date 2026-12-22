@@ -67,6 +67,33 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.setAllIfUnchanged(anyMap(), anyMap())).thenReturn(true);
     }
 
+    @Test
+    public void mentionRequiresBothTemplatesInSameSave() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        when(adminSettingsService.get("mattermost.enabled", "false")).thenReturn("true");
+        var resourceContexts = new ProjectContextResource(authContext, globalPermissionManager, adminSettingsService);
+        String tag = resourceContexts.get().getMetadata().getFirst("ETag").toString();
+        var context = new ProjectContextDto();
+        context.setId(ru.my.model.ProjectContexts.DEFAULT_ID);
+        context.setActions(Map.of("mention", new ProjectContextDto.ActionDto(true, "")));
+        var request = new AdminSettingsResource.Configuration();
+        request.contexts = List.of(context);
+        String main = ActionTemplates.templateKey(NotificationAction.MENTION, NotificationChannel.MATTERMOST);
+        String shortKey = ActionTemplates.templateKeyNoText(NotificationAction.MENTION, NotificationChannel.MATTERMOST);
+        request.settings = Map.of();
+        assertEquals(400, resource.configure(request, tag).getStatus());
+        context.setTemplates(Map.of(main, "main"));
+        assertEquals(400, resource.configure(request, tag).getStatus());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
+        context.setTemplates(Map.of(main, "{bad}", shortKey, "short"));
+        assertEquals(400, resource.configure(request, tag).getStatus());
+        context.setTemplates(Map.of(main, "{issueKey}", shortKey, "short"));
+        Response result = resource.configure(request, tag);
+        assertEquals(String.valueOf(result.getEntity()), 200, result.getStatus());
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(v ->
+                ru.my.model.ProjectContexts.parse(v.get(ru.my.model.ProjectContexts.KEY)).get(0).templates().equals(context.getTemplates())));
+    }
+
     // --- GET ---
 
     @Test
@@ -359,25 +386,11 @@ public class AdminSettingsResourceTest {
     // --- шаблоны действий ---
 
     @Test
-    public void rejectsTemplateWithUnknownPlaceholder() {
+    public void rejectsGlobalTemplateWrites() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         String key = ActionTemplates.templateKey(NotificationAction.MENTION, NotificationChannel.TELEGRAM);
-
-        Response response = resource.set(Map.of(key, "{issuekey} в {summary}"));
-
-        assertEquals(400, response.getStatus());
-        verify(adminSettingsService, never()).set(anyString(), anyString());
-    }
-
-    @Test
-    public void acceptsTemplateWithKnownPlaceholders() {
-        when(authContext.getLoggedInUser()).thenReturn(admin);
-        String key = ActionTemplates.templateKey(NotificationAction.MENTION, NotificationChannel.TELEGRAM);
-
-        Response response = resource.set(Map.of(key, "{issueKey} — {summary}"));
-
-        assertEquals(204, response.getStatus());
-        verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(key), "{issueKey} — {summary}")));
+        assertEquals(400, resource.set(Map.of(key, "{issueKey}")).getStatus());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
     }
 
     // --- «не задано» у булевых ключей ---
@@ -540,6 +553,14 @@ public class AdminSettingsResourceTest {
         verify(telegramSender, never()).sendTest(any(), anyString(), anyMap());
     }
 
+    @Test
+    public void testTelegramByExplicitChatId() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        assertEquals(400, resource.test(request(Map.of(), "chatId", "@bad")).getStatus());
+        assertEquals(200, resource.test(request(Map.of(), "chatId", " -12345 ")).getStatus());
+        verify(telegramSender).sendTestTo(eq("-12345"), anyString(), anyMap());
+    }
+
     /** Проверка на произвольный адрес идёт мимо пользователей Jira. */
     @Test
     public void testSendsToPlainEmailAddress() {
@@ -700,18 +721,13 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(CommentTextMode.KEY), "shown")));
     }
 
-    /** Записи о режиме ещё нет — GET отдаёт режим, выведенный из старой галки. */
     @Test
-    public void getFallsBackToLegacyCommentTextFlag() {
+    public void defaultCommentModeIsUserChoice() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        when(adminSettingsService.get(ActionTemplates.HIDE_COMMENT_TEXT_KEY, "false")).thenReturn("true");
-        when(adminSettingsService.get(eq(CommentTextMode.KEY), anyString()))
-                .thenAnswer(call -> call.getArgument(1));
-
         @SuppressWarnings("unchecked")
         Map<String, String> settings = (Map<String, String>) resource.get().getEntity();
 
-        assertEquals(CommentTextMode.HIDDEN.key(), settings.get(CommentTextMode.KEY));
+        assertEquals(CommentTextMode.USER.key(), settings.get(CommentTextMode.KEY));
     }
 
     /**

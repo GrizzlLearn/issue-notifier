@@ -11,10 +11,7 @@ import java.util.Set;
  * действий и получателей. Администратор ведёт контексты на вкладке
  * «Контекст проектов», а на вкладке «Действия» настраивает выбранный контекст.
  * <p>
- * Тексты уведомлений в контекст не входят — шаблоны остаются едиными на инстанс
- * (см. {@link ActionTemplates#templateKey}). Контекст решает только, включено ли
- * действие и кто его получатели.
- * <p>
+ * Шаблоны и темы писем принадлежат конкретному контексту.
  * Объект неизменяемый; читается и пишется через {@link ProjectContexts}.
  */
 public final class ProjectContext {
@@ -44,6 +41,17 @@ public final class ProjectContext {
         }
     }
 
+    // null встречается только в формате до разделения шаблонов. Пустая карта — явный выбор.
+    private final Map<String, String> templates;
+
+    public Map<String, String> templates() {
+        return templates;
+    }
+
+    public String template(String key, java.util.function.Function<String, String> legacy) {
+        return templates == null ? legacy.apply(key) : templates.getOrDefault(key, "");
+    }
+
     private final String id;
     private final String name;
     private final Set<String> projects;
@@ -61,6 +69,13 @@ public final class ProjectContext {
      */
     public ProjectContext(String id, String name, Set<String> projects, Set<String> categories,
                           Map<String, ActionSetting> actions, Map<String, Set<String>> closedStatuses) {
+        this(id, name, projects, categories, actions, closedStatuses, null);
+    }
+
+    public ProjectContext(String id, String name, Set<String> projects, Set<String> categories,
+                          Map<String, ActionSetting> actions, Map<String, Set<String>> closedStatuses,
+                          Map<String, String> templates) {
+        this.templates = templates == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(templates));
         this.id = id;
         this.name = name == null ? "" : name;
         this.projects = projects == null ? Set.of() : new LinkedHashSet<>(projects);

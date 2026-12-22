@@ -7,7 +7,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>ru.noname.atlassian.jira</groupId>
     <artifactId>in</artifactId>
-    <version>1.1.4</version>
+    <version>1.1.5</version>
 
     <organization>
         <name>Example Company</name>
@@ -23,6 +23,12 @@
             <groupId>com.atlassian.jira</groupId>
             <artifactId>jira-api</artifactId>
             <version>${jira.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.atlassian.crowd</groupId>
+            <artifactId>crowd-api</artifactId>
+            <version>6.0.8</version>
             <scope>provided</scope>
         </dependency>
         <!-- log4j-core: только чтобы приложить свой файловый appender (PluginLogging).

@@ -211,8 +211,13 @@ function RecipientsField({ raw, disabled, onChange }) {
 
 // Действие в выбранном контексте: галка «уведомлять», получатели и шаблоны текста.
 // Пока действие выключено, остальные его настройки задизейблены — иначе непонятно,
-// работает ли уже настроенное. Шаблоны общие на инстанс, получатели и статусы — на контекст.
-function ActionsPanel({ actions, labels, context, contexts, statuses, values, setValue, setContext, errors }) {
+// работает ли уже настроенное.
+function ActionsPanel({ actions, labels, context, contexts, statuses, values: globalValues, setContext, errors }) {
+  const values = { ...globalValues, ...context.templates };
+  function setValue(key, value) {
+    setContext({ ...context, templates: { ...context.templates, [key]: value } });
+  }
+
   const selected = contextProjects(context, contexts);
 
   function setAction(actionKey, patch) {
@@ -235,7 +240,9 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
         const noStatuses = action.key === CLOSED_ACTION
           && Object.values(context.closedStatuses || {}).every(ids => !ids || ids.length === 0);
 
-        const broken = enabled && (noTemplates || noRecipients || noStatuses);
+        const missingRequired = liveChannels.some(ch => ch.channel === values['delivery.requiredChannel']
+          && (errors[ch.templateKey] || errors[ch.templateKeyNoText]));
+        const broken = enabled && (noTemplates || missingRequired || noRecipients || noStatuses);
 
         return (
           // <details> вместо своего состояния: раскрытие, фокус и клавиатура —
@@ -272,8 +279,7 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
 
               {action.key === 'mention' && (
                 <div className="aui-message aui-message-warning" style={{ marginBottom: 12 }}>
-                  При прямом упоминании уведомление получат и пользователи без доступа к задаче.
-                  Они увидят заголовок и текст комментария, если эти данные включены в отправляемый шаблон.
+                  При прямом упоминании пользователи без доступа к задаче получат только её ключ и ссылку.
                   Ограничения комментария по группе и роли сохраняются.
                 </div>
               )}
@@ -394,8 +400,7 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values, se
               })}
 
               <div style={hintStyle}>
-                Текст шаблона общий на весь инстанс: контекст решает, кому и о чём
-                уведомлять, а не какими словами. Доступные плейсхолдеры:{' '}
+                Шаблоны и тема письма действуют только в этом контексте. Доступные плейсхолдеры:{' '}
                 {action.placeholders.map(placeholderText).join(', ')}
               </div>
             </div>
@@ -554,9 +559,8 @@ export default function ActionsTab({ values, setValue, contexts, setContexts, er
                   contexts={contexts}
                   statuses={PAGE_DATA.statuses}
                   values={values}
-                  setValue={setValue}
                   setContext={next => setContexts(contexts.map(c => (c.id === context.id ? next : c)))}
-                  errors={errors}
+                  errors={errors[context.id]}
                 />
               </div>
             </details>

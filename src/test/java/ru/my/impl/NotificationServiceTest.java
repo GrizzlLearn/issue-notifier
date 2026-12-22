@@ -230,10 +230,10 @@ public class NotificationServiceTest {
     }
 
     @Test
-    public void skipsWatcherIfSettingsDisabled() {
+    public void skipsWatcherWithoutChannels() {
         when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
         when(userSettingsService.getSettings(watcher))
-                .thenReturn(UserSettings.builder().enabled(false).build());
+                .thenReturn(UserSettings.builder().build());
 
         service.processEvent(issue, null, NON_EMPTY_DIFF);
 
@@ -327,15 +327,15 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Делегат с enabled=false не должен получать делегированные уведомления.
+     * Делегат без каналов не должен получать делегированные уведомления.
      */
     @Test
-    public void skipsDeliveryIfDelegateHasNotificationsDisabled() {
+    public void skipsDelegateWithoutChannels() {
         ApplicationUser delegate = new MockApplicationUser("bob");
         setupStandardWatcher(List.of("*"), List.of());
         when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(delegate));
         when(userSettingsService.getSettings(delegate))
-                .thenReturn(UserSettings.builder().enabled(false).build());
+                .thenReturn(UserSettings.builder().build());
 
         service.processEvent(issue, null, NON_EMPTY_DIFF);
 
@@ -546,9 +546,48 @@ public class NotificationServiceTest {
     }
 
     @Test
-    public void requiredMattermostOverridesDisabledProfileOnlyWhenChannelEnabled() {
+    public void emailBodyAndSubjectFollowProjectContext() {
+        var action = NotificationAction.MENTION;
+        enableAction(action, "global");
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.EMAIL)).thenReturn(true);
+        when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("EMAIL");
+        setupWatcherWithChannels(List.of(NotificationChannel.EMAIL));
+        var project = org.mockito.Mockito.mock(com.atlassian.jira.project.Project.class);
+        when(issue.getProjectObject()).thenReturn(project);
+        var actions = Map.of(action.key(), new ProjectContext.ActionSetting(true, ""));
+        var contexts = new java.util.ArrayList<ProjectContext>();
+        for (String key : List.of("DEV", "HELP")) {
+            contexts.add(new ProjectContext(key, key, java.util.Set.of(key), java.util.Set.of(), actions, Map.of(),
+                    Map.of(ActionTemplates.templateKey(action, NotificationChannel.EMAIL), key + " body",
+                            ActionTemplates.templateKeyNoText(action, NotificationChannel.EMAIL), key + " body",
+                            ActionTemplates.subjectKey(action), key + " subject")));
+        }
+        when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(ProjectContexts.format(contexts));
+        for (String key : List.of("DEV", "HELP")) {
+            when(project.getKey()).thenReturn(key);
+            emailService().processAction(issue, null, action, List.of(watcher), Map.of());
+            verify(emailSender).send(watcher, key + " subject", key + " body");
+        }
+    }
+
+    @Test
+    public void disabledPersonalChannelsStillDeliverRequiredEmail() {
         enableAction(NotificationAction.MENTION, "hello");
-        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.builder().enabled(false).build());
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.EMAIL)).thenReturn(true);
+        when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("EMAIL");
+        setupWatcherWithChannels(List.of(NotificationChannel.MATTERMOST));
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.builder()
+                .enabled(false).channels(List.of(NotificationChannel.MATTERMOST)).build());
+        serviceWithSenders(Map.of(NotificationChannel.EMAIL, emailSender, NotificationChannel.MATTERMOST, sender))
+                .processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(emailSender).send(eq(watcher), any(), any());
+        verify(sender, never()).send(any(), any());
+    }
+
+    @Test
+    public void requiredMattermostOverridesEmptyProfileOnlyWhenChannelEnabled() {
+        enableAction(NotificationAction.MENTION, "hello");
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.builder().build());
         when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(watcher));
         when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true, false);
         service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
@@ -621,7 +660,7 @@ public class NotificationServiceTest {
         when(adminSettingsService.get(
                 ActionTemplates.templateKeyNoText(NotificationAction.COMMENT_ADDED, NotificationChannel.MATTERMOST), ""))
                 .thenReturn("Новый комментарий в {issueKey}");
-        when(adminSettingsService.get(ActionTemplates.HIDE_COMMENT_TEXT_KEY, "false")).thenReturn("true");
+        when(adminSettingsService.get(CommentTextMode.KEY, "")).thenReturn("hidden");
         setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
 
         service.processAction(issue, null, NotificationAction.COMMENT_ADDED, List.of(),
@@ -694,7 +733,7 @@ public class NotificationServiceTest {
         when(adminSettingsService.get(
                 ActionTemplates.templateKeyNoText(NotificationAction.COMMENT_ADDED, NotificationChannel.MATTERMOST), ""))
                 .thenReturn("Комментарий: {comment}");
-        when(adminSettingsService.get(ActionTemplates.HIDE_COMMENT_TEXT_KEY, "false")).thenReturn("true");
+        when(adminSettingsService.get(CommentTextMode.KEY, "")).thenReturn("hidden");
         setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
 
         service.processAction(issue, null, NotificationAction.COMMENT_ADDED, List.of(),
@@ -900,19 +939,44 @@ public class NotificationServiceTest {
 
     /** Делегирование пережило увольнение делегата. */
     @Test
-    public void skipsInactiveDelegate() {
-        MockApplicationUser delegate = new MockApplicationUser("bob", "Bob", "bob@example.com");
-        delegate.setActive(false);
-        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
-        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(delegate));
-
-        service.processEvent(issue, null, NON_EMPTY_DIFF);
-
-        verify(sender, never()).send(any(), any());
+    public void revokedDelegateFallsBackToOriginalRecipient() {
+        enableAction(NotificationAction.MENTION, "hello");
+        when(adminSettingsService.get(UserAccess.KEY, "")).thenReturn("alice");
+        when(userSettingsService.getSettings(watcher)).thenReturn(UserSettings.defaultSettings());
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(new MockApplicationUser("bob")));
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender).send(watcher, "hello");
     }
 
     @Test
-    public void directMentionUsesConfiguredTemplateWithoutIssuePermissionCheck() {
+    public void restrictedMentionDoesNotUseEmailSubjectTemplate() {
+        when(issue.getKey()).thenReturn("PROJ-1");
+        enableAction(NotificationAction.MENTION, "{summary} {comment}");
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.EMAIL)).thenReturn(true);
+        when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("EMAIL");
+        when(permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, watcher)).thenReturn(false);
+        setupWatcherWithChannels(List.of(NotificationChannel.EMAIL));
+        emailService().processAction(issue, null, NotificationAction.MENTION, List.of(watcher),
+                Map.of("issueUrl", "https://jira/browse/PROJ-1", "summary", "secret", "comment", "hidden"));
+        verify(emailSender).send(watcher, "Jira: PROJ-1", "PROJ-1 — https://jira/browse/PROJ-1");
+    }
+
+    @Test
+    public void inactiveDelegateFallsBackToOriginalRecipient() {
+        MockApplicationUser delegate = new MockApplicationUser("bob", "Bob", "bob@example.com");
+        delegate.setActive(false);
+        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
+        when(formatter.format(any(), any())).thenReturn("msg");
+        when(delegationService.getEffectiveRecipients(watcher)).thenReturn(List.of(delegate));
+        service.processEvent(issue, null, NON_EMPTY_DIFF);
+        verify(sender).send(watcher, "msg");
+    }
+
+    @Test
+    public void directMentionWithoutPermissionSendsOnlyKeyAndLink() {
+        when(issue.getKey()).thenReturn("PROJ-1");
+        when(permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, watcher)).thenReturn(false);
         enableAction(NotificationAction.MENTION, "{issueUrl} — {summary} — {comment}");
         setupWatcherWithChannels(List.of(NotificationChannel.MATTERMOST));
         when(adminSettingsService.get(CommentTextMode.KEY, "")).thenReturn(CommentTextMode.SHOWN.key());
@@ -924,8 +988,7 @@ public class NotificationServiceTest {
                 Map.of("issueUrl", "https://jira.example/browse/PROJ-1", "summary", "Задача", "comment", "Проверьте"),
                 List.of(), new CommentScope(7L, false));
 
-        org.mockito.Mockito.verifyNoInteractions(permissionManager, commentPermissionManager);
-        verify(sender).send(watcher, "https://jira.example/browse/PROJ-1 — Задача — Проверьте");
+        verify(sender).send(watcher, "PROJ-1 — https://jira.example/browse/PROJ-1");
     }
 
     @Test

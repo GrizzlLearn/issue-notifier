@@ -47,13 +47,9 @@ public interface NotificationSender {
     void sendTest(ApplicationUser recipient, String message, Map<String, String> settings);
 
     /**
-     * Проверочная отправка на адрес, не привязанный к пользователю Jira: админ
-     * проверяет доставку на конкретный ящик, не имея такого пользователя.
-     * <p>
-     * По умолчанию не поддерживается — в Telegram адресата определяет chat_id из
-     * настроек пользователя, произвольного адреса там нет.
+     * Проверочная отправка по адресу без сохранения в профиле Jira.
      *
-     * @param email    адрес получателя; для Mattermost по нему ищется пользователь
+     * @param email адрес почты для Email и Mattermost либо числовой Chat ID для Telegram
      * @param message  текст проверочного сообщения
      * @param settings значения полей канала с формы
      */

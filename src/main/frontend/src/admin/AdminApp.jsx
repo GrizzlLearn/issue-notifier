@@ -26,12 +26,21 @@ class TabBoundary extends React.Component {
 
 // Проверяем шаблоны до отправки: сервер отвечает 400 с именем ключа вроде
 // action.closed.template.mattermost, а поле при этом может быть на другой вкладке.
-function templateErrors(values) {
+function templateErrors(values, context) {
+  const templates = context.templates || {};
   const errors = {};
   visibleActions(values).forEach(action => {
     (action.channels || []).forEach(ch => {
+      if (ch.channel === values['delivery.requiredChannel']
+          && context.actions?.[action.key]?.enabled) {
+        const label = action.title + ' · ' + ch.channel;
+        if (!(templates[ch.templateKey] || '').trim()) errors[ch.templateKey] = label + ' — заполните основной шаблон';
+        if (ch.templateKeyNoText && !(templates[ch.templateKeyNoText] || '').trim()) {
+          errors[ch.templateKeyNoText] = label + ' — заполните шаблон без текста комментария';
+        }
+      }
       [ch.templateKey, ch.templateKeyNoText, ch.subjectKey].filter(Boolean).forEach(key => {
-        const unknown = [...new Set([...(values[key] || '').matchAll(
+        const unknown = [...new Set([...(templates[key] || '').matchAll(
           /\{(author|assignee|recipient)}\.?\{(displayName|email|username)}|\{(\w+(?:\.\w+)?)}/g
         )].map(m => m[1] ? m[1] + '.' + m[2] : m[3]))]
           .filter(name => !action.placeholders.includes(name));
@@ -100,8 +109,9 @@ export default function AdminApp() {
   const payload = buildPayload(values, saved);
   const contextsDirty = JSON.stringify(contexts) !== savedContexts;
   const dirty = Object.keys(payload).length > 0 || contextsDirty;
-  const errors = templateErrors(values);
-  const errorKeys = Object.keys(errors);
+  const errors = Object.fromEntries(contexts.map(c => [c.id, templateErrors(values, c)]));
+  const templateMessages = contexts.flatMap(c => Object.values(errors[c.id]).map(message =>
+    (c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name || 'Новый контекст') + ' — ' + message));
 
   // Форма длинная, уход по F5 или меню Jira унёс бы её молча
   useEffect(() => {
@@ -112,8 +122,9 @@ export default function AdminApp() {
   }, [dirty]);
 
   async function handleSave() {
-    if (errorKeys.length > 0) {
-      setError('Исправьте плейсхолдеры в шаблонах — они отмечены под полями.');
+    if (templateMessages.length > 0) {
+      setTab('actions');
+      setError(templateMessages[0]);
       return;
     }
     // Пустое нажатие «Добавить контекст» не блокирует сохранение других вкладок.
@@ -146,18 +157,13 @@ export default function AdminApp() {
       return;
     }
     setSaving(true); setError(null); setSuccess(false);
-    let contextsSaved = false;
     try {
-      // контексты первыми: они валидируются на сервере строже, и при отказе
-      // настройки каналов не должны уехать половиной
       if (contextsDirty) {
-        const fresh = await saveContexts(contextsToSave, contextsEtag);
+        const fresh = await saveContexts(contextsToSave, contextsEtag, payload);
         setContexts(fresh.contexts);
         setSavedContexts(JSON.stringify(fresh.contexts));
         setContextsEtag(fresh.etag);
-        contextsSaved = true;
-      }
-      if (Object.keys(payload).length > 0) {
+      } else if (Object.keys(payload).length > 0) {
         await saveAdminSettings(payload);
       }
       // секреты сервер обратно не отдаёт: помечаем их установленными и чистим поля,
@@ -173,9 +179,7 @@ export default function AdminApp() {
       clearTimeout(successTimerRef.current);
       successTimerRef.current = setTimeout(() => setSuccess(false), 2500);
     } catch (e) {
-      setError(contextsSaved
-        ? 'Контексты сохранены. Остальные настройки не удалось сохранить: ' + e.message
-        : e.message);
+      setError(e.message);
     } finally {
       setSaving(false);
     }
@@ -274,8 +278,8 @@ export default function AdminApp() {
         {error && <span className="in-admin-status is-error">{error}</span>}
         {!error && success && <span className="in-admin-status is-success">Сохранено</span>}
         {!error && !success && !dirty && <span className="in-admin-status">Изменений нет</span>}
-        {!error && !success && dirty && errorKeys.length > 0 && (
-          <span className="in-admin-status is-error">Шаблоны с ошибками: {errorKeys.length}</span>
+        {!error && !success && dirty && templateMessages.length > 0 && (
+          <span className="in-admin-status is-error">Шаблоны с ошибками: {templateMessages.length}</span>
         )}
       </div>}
     </div>

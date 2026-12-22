@@ -248,8 +248,7 @@ public class NotificationServiceImpl implements NotificationService {
         // текст комментария запрещён администратором — или его нет в значениях,
         // например у комментария с ограничением по группе или роли
         CommentTextMode textMode = CommentTextMode.resolve(
-                adminSettingsService.get(CommentTextMode.KEY, ""),
-                adminSettingsService.get(ActionTemplates.HIDE_COMMENT_TEXT_KEY, "false"));
+                adminSettingsService.get(CommentTextMode.KEY, ""));
 
         // комментарий с ограничением по группе или роли виден не всем: каждый
         // получатель проверяется на право видеть именно этот комментарий, а не
@@ -290,7 +289,7 @@ public class NotificationServiceImpl implements NotificationService {
             // сбой у одного получателя не должен обрывать рассылку остальным
             try {
                 // в режиме SHOWN личная настройка не спрашивается: текст получают все
-                boolean withText = textAllowed
+                boolean withText = !r.linkOnly() && textAllowed
                         && (textMode == CommentTextMode.SHOWN || !r.settings().isCommentTextHidden());
                 Map<String, String> values = new LinkedHashMap<>(placeholders);
                 // Не раскрываем комментарий даже при ошибке в шаблоне без текста.
@@ -307,7 +306,7 @@ public class NotificationServiceImpl implements NotificationService {
                 for (NotificationChannel channel : r.channels()) {
                     checkInterrupted();
                     if (Boolean.TRUE.equals(channelCache.get(channel))) {
-                        sent |= sendAction(issue.getKey(), action, channel, r.user(), values, withText, failures, progress);
+                        sent |= sendAction(context, issue.getKey(), action, channel, r.user(), values, withText, r.linkOnly(), failures, progress);
                     } else {
                         logAction(action, "Задача {}: {} пропущено для {}, канал {} отключён", issue.getKey(),
                                 action, login(r.user()), channel);
@@ -373,14 +372,14 @@ public class NotificationServiceImpl implements NotificationService {
     /** @return {@code true} — сообщение ушло; иначе шаблон пуст, канала нет или отправка упала. */
     // В логах — ключ пользователя, а не имя и не email: WARN в issue-notifier.log доступен
     // всем, кто читает логи, а связка «кто получает уведомления + его email» лишняя
-    private boolean sendAction(String issueKey, NotificationAction action, NotificationChannel channel,
+    private boolean sendAction(ProjectContext context, String issueKey, NotificationAction action, NotificationChannel channel,
                                ApplicationUser recipient, Map<String, String> placeholders,
-                               boolean withText, List<Exception> failures, DeliveryProgress progress) {
+                               boolean withText, boolean linkOnly, List<Exception> failures, DeliveryProgress progress) {
         if (progress.delivered(action, channel, recipient.getKey())) return true;
         String templateKey = action.carriesCommentText() && !withText
                 ? ActionTemplates.templateKeyNoText(action, channel)
                 : ActionTemplates.templateKey(action, channel);
-        String template = adminSettingsService.get(templateKey, "");
+        String template = context.template(templateKey, k -> adminSettingsService.get(k, ""));
         if (template.isBlank()) {
             logAction(action, "Задача {}: {} через {} пропущено, пустой шаблон {}", issueKey, action, channel, templateKey);
             return false;
@@ -391,8 +390,16 @@ public class NotificationServiceImpl implements NotificationService {
             return false;
         }
         try {
-            deliver(sender, recipient, subjectFor(action, channel, placeholders),
-                    ActionTemplates.render(template, placeholders, channel));
+            if (linkOnly) {
+                // Не используем ни тему, ни тело из настроек: оба могут содержать данные задачи.
+                String url = Objects.toString(placeholders.get("issueUrl"), "");
+                String body = ActionTemplates.render("{issueKey} — {issueUrl}",
+                        Map.of("issueKey", issueKey, "issueUrl", url), channel);
+                deliver(sender, recipient, channel == NotificationChannel.EMAIL ? "Jira: " + issueKey : null, body);
+            } else {
+                deliver(sender, recipient, subjectFor(context, action, channel, placeholders),
+                        ActionTemplates.render(template, placeholders, channel));
+            }
             progress.record(action, channel, recipient.getKey());
             log.info("Задача {}: {} отправлено через {} для {}", issueKey, action, channel, login(recipient));
             return true;
@@ -411,12 +418,12 @@ public class NotificationServiceImpl implements NotificationService {
      *
      * @return {@code null} для канала без темы
      */
-    private String subjectFor(NotificationAction action, NotificationChannel channel,
+    private String subjectFor(ProjectContext context, NotificationAction action, NotificationChannel channel,
                               Map<String, String> placeholders) {
         if (channel != NotificationChannel.EMAIL) {
             return null;
         }
-        String template = adminSettingsService.get(ActionTemplates.subjectKey(action), "");
+        String template = context.template(ActionTemplates.subjectKey(action), k -> adminSettingsService.get(k, ""));
         if (template == null || template.isBlank()) {
             template = ActionTemplates.DEFAULT_EMAIL_SUBJECT;
         }
@@ -456,7 +463,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     /**
      * Отбирает итоговых получателей: отсеивает неактивных, автора события
-     * и отключивших уведомления, применяет делегирование и дедуплицирует —
+     * применяет делегирование и дедуплицирует —
      * каждый получатель попадает в результат ровно один раз, даже если на него
      * делегировали несколько наблюдателей.
      * <p>
@@ -513,11 +520,6 @@ public class NotificationServiceImpl implements NotificationService {
         }
 
         UserSettings candidateSettings = userSettingsService.getSettings(candidate);
-        if (!candidateSettings.isEnabled() && required == null) {
-            log.info("Задача {}: у {} уведомления выключены в личных настройках (enabled=false)",
-                    issue.getKey(), login(candidate));
-            return;
-        }
         if (source == RecipientSource.WATCHERS && !isProjectIncluded(candidateSettings, issue)) {
             log.debug("{} отсеян: проект задачи {} не входит в его список проектов",
                     login(candidate), issue.getKey());
@@ -527,11 +529,13 @@ public class NotificationServiceImpl implements NotificationService {
         // внутренний комментарий Service Desk делегату не уходит: право видеть
         // его даёт роль агента, а делегат её не обязан иметь
         List<ApplicationUser> effective = allowDelegation
-                ? delegationService.getEffectiveRecipients(candidate)
+                ? delegationService.getEffectiveRecipients(candidate).stream()
+                        .filter(user -> UserAccess.allows(adminSettingsService, user)).toList()
                 : List.of(candidate);
+        // Все делегаты удалены, деактивированы или лишены доступа к плагину.
+        if (effective.isEmpty()) effective = List.of(candidate);
 
         for (ApplicationUser recipient : effective) {
-            if (!UserAccess.allows(adminSettingsService, recipient)) continue;
             if (uniqueRecipients.containsKey(recipient.getKey())) {
                 continue;
             }
@@ -543,12 +547,13 @@ public class NotificationServiceImpl implements NotificationService {
             }
             boolean directMention = source == RecipientSource.MENTION
                     && Objects.equals(recipient.getKey(), candidate.getKey());
-            if (!directMention && !permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, recipient)) {
+            boolean canBrowse = permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, recipient);
+            if (!directMention && !canBrowse) {
                 log.debug("У {} нет прав на задачу {}, уведомление не отправляем",
                         login(recipient), issue.getKey());
                 continue;
             }
-            // Для обычного упоминания не проверяем доступ к задаче косвенно через Jira.
+            // Прямое упоминание без доступа получает только ключ и ссылку.
             // Ограничения комментария по группе и роли остаются в силе.
             if (comment != null && (!directMention || CommentVisibility.isRestrictedByLevel(comment))
                     && !commentPermissionManager.hasBrowsePermission(recipient, comment)) {
@@ -562,23 +567,15 @@ public class NotificationServiceImpl implements NotificationService {
                     ? candidateSettings
                     : userSettingsService.getSettings(recipient);
 
-            if (!recipientSettings.isEnabled() && required == null) {
-                log.debug("Делегат {} отсеян: уведомления выключены в его личных настройках",
-                        login(recipient));
-                continue;
-            }
-
             if (!Objects.equals(recipient.getKey(), candidate.getKey())) {
                 log.debug("{} получит уведомление вместо {} (делегирование)",
                         login(recipient), login(candidate));
             }
             // Обязательная доставка не меняет личный выбор и не включает другие каналы.
             Set<NotificationChannel> channels = new LinkedHashSet<>();
-            if (candidateSettings.isEnabled() && recipientSettings.isEnabled()) {
-                channels.addAll(recipientSettings.getChannels());
-            }
+            if (recipientSettings.isEnabled()) channels.addAll(recipientSettings.getChannels());
             if (required != null) channels.add(required);
-            uniqueRecipients.put(recipient.getKey(), new Recipient(recipient, recipientSettings, channels));
+            uniqueRecipients.put(recipient.getKey(), new Recipient(recipient, recipientSettings, channels, !canBrowse));
         }
     }
 
@@ -656,5 +653,6 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /** Пара (получатель, его настройки) для однократной отправки. */
-    private record Recipient(ApplicationUser user, UserSettings settings, Set<NotificationChannel> channels) {}
+    private record Recipient(ApplicationUser user, UserSettings settings, Set<NotificationChannel> channels,
+                             boolean linkOnly) {}
 }

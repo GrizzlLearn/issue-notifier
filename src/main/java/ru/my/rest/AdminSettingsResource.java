@@ -13,6 +13,8 @@ import ru.my.api.AdminSettingsService;
 import ru.my.api.NotificationSender;
 import ru.my.impl.NotificationSenderRegistry;
 import ru.my.model.ActionTemplates;
+import ru.my.model.ProjectContexts;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.my.model.CommentTextMode;
 import ru.my.model.LoggingSettings.Area;
 import ru.my.model.WatchedFields;
@@ -74,7 +76,6 @@ public class AdminSettingsResource {
                 ChannelKeys.TELEGRAM_BOT_USERNAME,
                 ChannelKeys.TELEGRAM_BOT_TOKEN,
                 ChannelKeys.TELEGRAM_BOT_TOKEN + IS_SET_SUFFIX,
-                ActionTemplates.HIDE_COMMENT_TEXT_KEY,
                 ActionTemplates.WATCHERS_ENABLED_KEY,
                 AdminSettingsService.DELEGATION_ENABLED_KEY,
                 TestingSettings.ENV, TestingSettings.SELF, TestingSettings.STRIP, TestingSettings.PREFIX,
@@ -86,18 +87,8 @@ public class AdminSettingsResource {
         for (NotificationChannel channel : NotificationChannel.values()) {
             keys.add(channel.enabledKey());
         }
-        // enabled, получатели и область живут в контекстах проектов
-        // (см. ProjectContextResource) — здесь остаются только шаблоны
         for (NotificationAction action : NotificationAction.values()) {
-            // тема есть только у письма; пусто — берётся дефолт
             if (action != NotificationAction.MENTION) keys.add("features." + action.key());
-            keys.add(ActionTemplates.subjectKey(action));
-            for (NotificationChannel channel : NotificationChannel.actionChannels()) {
-                keys.add(ActionTemplates.templateKey(action, channel));
-                if (action.carriesCommentText()) {
-                    keys.add(ActionTemplates.templateKeyNoText(action, channel));
-                }
-            }
         }
         return List.copyOf(keys);
     }
@@ -113,7 +104,7 @@ public class AdminSettingsResource {
 
     private static Set<String> buildBooleanKeys() {
         Set<String> keys = new LinkedHashSet<>(Set.of(
-                ActionTemplates.HIDE_COMMENT_TEXT_KEY, ActionTemplates.WATCHERS_ENABLED_KEY,
+                ActionTemplates.WATCHERS_ENABLED_KEY,
                 UserAccess.ALL, AdminSettingsService.DELEGATION_ENABLED_KEY, TestingSettings.SELF, TestingSettings.STRIP));
         for (Area area : Area.values()) {
             keys.add(area.key());
@@ -188,11 +179,28 @@ public class AdminSettingsResource {
      */
     @PUT
     public Response set(Map<String, String> request) {
+        return save(request, null, null);
+    }
+
+    public static final class Configuration {
+        @JsonProperty public Map<String, String> settings;
+        @JsonProperty public List<ProjectContextDto> contexts;
+    }
+
+    /** Совместная проверка и запись настроек и контекстов из одной формы. */
+    @PUT
+    @Path("/configuration")
+    public Response configure(Configuration request, @HeaderParam("If-Match") String ifMatch) {
+        if (request == null || request.contexts == null) return UserSettingsResource.badRequest("Не заданы контексты");
+        return save(request.settings, request.contexts, ifMatch);
+    }
+
+    private Response save(Map<String, String> request, List<ProjectContextDto> contexts, String ifMatch) {
         log.debug("Сохранение настроек плагина: ключей {}", request == null ? 0 : request.size());
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
         if (!globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
-        if (request == null || request.isEmpty()) return UserSettingsResource.badRequest("Тело запроса не задано");
+        if (request == null || (request.isEmpty() && contexts == null)) return UserSettingsResource.badRequest("Тело запроса не задано");
 
         Map<String, String> body = new LinkedHashMap<>(request);
         normalizeServerUrls(body);
@@ -218,9 +226,8 @@ public class AdminSettingsResource {
             if (TestingSettings.PREFIX.equals(e.getKey()) && !TestingSettings.PREFIXES.contains(e.getValue())) {
                 return UserSettingsResource.badRequest("Недопустимый префикс учётной записи");
             }
-            Response invalidTemplate = validateTemplate(e.getKey(), e.getValue());
-            if (invalidTemplate != null) {
-                return invalidTemplate;
+            if (ActionTemplates.actionOfTemplateKey(e.getKey()) != null) {
+                return UserSettingsResource.badRequest("Шаблоны сохраняются в контексте проекта");
             }
             Response invalidMode = validateCommentTextMode(e.getKey(), e.getValue());
             if (invalidMode != null) {
@@ -253,7 +260,35 @@ public class AdminSettingsResource {
                 .filter(e -> !isIsSetKey(e.getKey()))                                      // read-only
                 .filter(e -> !SECRETS.contains(e.getKey()) || !e.getValue().isBlank())     // пустой секрет — не трогаем
                 .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        if (!adminSettingsService.setAllIfUnchanged(validationKeys(saved), updates)) {
+        if (contexts != null) {
+            return ProjectContextResource.saveWithSettings(adminSettingsService, contexts, ifMatch, saved, updates);
+        }
+        return storeValidated(adminSettingsService, saved, updates);
+    }
+
+    static Response storeValidated(AdminSettingsService service, Map<String, String> saved, Map<String, String> updates) {
+        Map<String, String> effective = new LinkedHashMap<>(saved);
+        effective.putAll(updates);
+        NotificationChannel required = NotificationChannel.required(effective.get(NotificationChannel.REQUIRED_KEY),
+                channel -> "true".equals(effective.get(channel.enabledKey())));
+        var contexts = ProjectContexts.parse(effective.get(ProjectContexts.KEY));
+        for (var context : contexts) {
+            for (NotificationAction action : NotificationAction.values()) {
+                if (!context.isEnabled(action)) continue;
+                if (action != NotificationAction.MENTION && !"true".equals(effective.get("features." + action.key()))) continue;
+                if (required == null) return UserSettingsResource.badRequest("Выберите обязательный канал для активных действий");
+                String prefix = "«" + (context.isDefault() ? "Остальные проекты" : context.name())
+                        + "», «" + action.title() + "», " + required + " — ";
+                if (context.template(ActionTemplates.templateKey(action, required), k -> effective.getOrDefault(k, "")).isBlank()) {
+                    return UserSettingsResource.badRequest(prefix + "заполните основной шаблон");
+                }
+                if (action.carriesCommentText() && context.template(ActionTemplates.templateKeyNoText(action, required),
+                        k -> effective.getOrDefault(k, "")).isBlank()) {
+                    return UserSettingsResource.badRequest(prefix + "заполните шаблон без текста комментария");
+                }
+            }
+        }
+        if (!service.setAllIfUnchanged(validationKeys(saved), updates)) {
             return Response.status(409).entity(Map.of("error", "Настройки изменились. Обновите страницу и повторите сохранение.")).build();
         }
 
@@ -329,6 +364,12 @@ public class AdminSettingsResource {
                     }
                     if (!UserAccess.allows(adminSettingsService, recipient)) return UserSettingsResource.forbidden();
                     sender.sendTest(recipient, message, settings);
+                }
+                case "chatId" -> {
+                    if (channel != NotificationChannel.TELEGRAM || !UserSettingsResource.CHAT_ID.matcher(target).matches()) {
+                        return UserSettingsResource.badRequest("Укажите числовой Chat ID для Telegram");
+                    }
+                    sender.sendTestTo(target, message, settings);
                 }
                 case "email" -> {
                     if (!EMAIL.matcher(target).matches()) {
@@ -418,8 +459,9 @@ public class AdminSettingsResource {
      *
      * @return ответ 400 или {@code null}, если включать можно
      */
-    private Map<String, String> validationKeys(Map<String, String> saved) {
+    private static Map<String, String> validationKeys(Map<String, String> saved) {
         Map<String, String> expected = new LinkedHashMap<>();
+        expected.put(ProjectContexts.KEY, saved.get(ProjectContexts.KEY));
         for (String key : KNOWN_KEYS) expected.put(key, saved.get(key));
         for (NotificationChannel channel : NotificationChannel.values()) expected.put(testedKey(channel), saved.get(testedKey(channel)));
         return expected;
@@ -465,7 +507,7 @@ public class AdminSettingsResource {
      *
      * @return ответ 400 при ошибке или {@code null}, если проверять нечего
      */
-    private static Response validateTemplate(String key, String value) {
+    static Response validateTemplate(String key, String value) {
         NotificationAction action = ActionTemplates.actionOfTemplateKey(key);
         if (action == null || value == null || value.isBlank()) {
             return null;
@@ -494,11 +536,7 @@ public class AdminSettingsResource {
         if (BOOLEAN_KEYS.contains(key)) {
             return "false";
         }
-        // режим текста комментария при отсутствии записи наследует старую галку
-        if (CommentTextMode.KEY.equals(key)) {
-            return CommentTextMode.resolve("",
-                    saved.getOrDefault(ActionTemplates.HIDE_COMMENT_TEXT_KEY, "false")).key();
-        }
+        if (CommentTextMode.KEY.equals(key)) return CommentTextMode.USER.key();
         return "";
     }
 

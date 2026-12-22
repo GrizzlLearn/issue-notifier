@@ -155,20 +155,20 @@ function useSaveSettings(settings, onSaved, saving, setSaving) {
 }
 
 function activeChannels(settings) {
-  return settings.enabled === false ? [] : (settings.channels ?? []);
+  if (settings.enabled === false) return settings.requiredChannel ? [settings.requiredChannel] : [];
+  return settings.channels ?? [];
 }
 
 function toggleDeliveryChannel(settings, id) {
-  if (id === settings.requiredChannel) return settings;
+  if (settings.enabled === false || id === settings.requiredChannel) return settings;
   const channels = activeChannels(settings);
   const next = channels.includes(id) ? channels.filter(c => c !== id) : [...channels, id];
-  return { ...settings, enabled: true, channels: next };
+  return { ...settings, channels: next };
 }
 
 function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving, setSaving }) {
   const { error, success, save } = useSaveSettings(settings, onSaved, saving, setSaving);
 
-  // В старых профилях общий флаг мог остаться выключенным при сохранённых каналах.
   const channels = activeChannels(settings);
 
   // Каналы, выключенные администратором, не показываем — выбрать их всё равно нельзя,
@@ -196,9 +196,7 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
     <div>
       {noChannels && (
         <div className="aui-message aui-message-warning" style={{ marginBottom: 12 }}>
-          {settings.enabled === false
-            ? 'Уведомления выключены. Выберите нужные каналы и сохраните настройки.'
-            : 'Не выбран ни один канал доставки — уведомления приходить не будут.'}
+          Не выбран ни один канал доставки — уведомления приходить не будут.
         </div>
       )}
       {telegramWithoutChatId && (
@@ -212,12 +210,22 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
         {visibleChannels.length === 0 && (
           <div className="description">Все каналы отключены администратором.</div>
         )}
+        {visibleChannels.length > 1 && (
+          <label className="in-check" style={{ marginBottom: 8 }}>
+            <input
+              type="checkbox"
+              checked={settings.enabled !== false}
+              onChange={event => onChange({ ...settings, enabled: event.target.checked })}
+            />
+            <span>Включить дополнительные каналы</span>
+          </label>
+        )}
         {visibleChannels.map(ch => (
           <label key={ch.id} className="in-check" style={{ marginBottom: 4 }}>
             <input
               type="checkbox"
               checked={required(ch) || channels.includes(ch.id)}
-              disabled={Boolean(required(ch))}
+              disabled={required(ch) || settings.enabled === false}
               onChange={() => toggleChannel(ch.id)}
             />
             <span>{ch.label}{required(ch) && ' (обязательный канал)'}</span>

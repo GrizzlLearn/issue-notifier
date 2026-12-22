@@ -8,6 +8,7 @@ import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
 import ru.my.api.AdminSettingsService;
 import ru.my.model.NotificationAction;
 import ru.my.model.ProjectContext;
+import ru.my.model.ActionTemplates;
 import ru.my.model.ProjectContexts;
 
 import org.slf4j.Logger;
@@ -81,21 +82,39 @@ public class ProjectContextResource {
 
         log.debug("Запрошены контексты проектов");
         List<ProjectContextDto> body = new ArrayList<>();
-        String raw = adminSettingsService.get(ProjectContexts.KEY, "");
+        Map<String, String> snapshot = adminSettingsService.snapshot();
+        String raw = snapshot.getOrDefault(ProjectContexts.KEY, "");
+        Map<String, String> previous = previousTemplates(snapshot);
         for (ProjectContext context : ProjectContexts.parse(raw)) {
-            body.add(ProjectContextDto.from(context));
+            ProjectContextDto dto = ProjectContextDto.from(context);
+            if (dto.getTemplates() == null) dto.setTemplates(new java.util.LinkedHashMap<>(previous));
+            body.add(dto);
         }
         return Response.ok(body).tag(etag(raw)).build();
+    }
+
+    private static Map<String, String> previousTemplates(Map<String, String> snapshot) {
+        Map<String, String> templates = new java.util.LinkedHashMap<>();
+        snapshot.forEach((key, value) -> {
+            if (ActionTemplates.actionOfTemplateKey(key) != null && !value.isBlank()) templates.put(key, value);
+        });
+        return templates;
     }
 
     @PUT
     public Response save(List<ProjectContextDto> body, @HeaderParam("If-Match") String ifMatch) {
         Response denied = requireAdmin();
         if (denied != null) return denied;
+        return saveWithSettings(adminSettingsService, body, ifMatch, adminSettingsService.snapshot(),
+                new java.util.LinkedHashMap<>());
+    }
+
+    static Response saveWithSettings(AdminSettingsService service, List<ProjectContextDto> body, String ifMatch,
+                                     Map<String, String> snapshot, Map<String, String> updates) {
         if (ifMatch == null || ifMatch.isBlank()) {
             return Response.status(428).entity(Map.of("error", "Для сохранения нужен заголовок If-Match")).build();
         }
-        String raw = adminSettingsService.get(ProjectContexts.KEY, "");
+        String raw = snapshot.getOrDefault(ProjectContexts.KEY, "");
         if (!etag(raw).toString().equals(ifMatch)) return conflict();
         log.debug("Сохранение контекстов проектов: {}", body == null ? "тело не задано" : body.size());
         if (body == null) return UserSettingsResource.badRequest("Тело запроса не задано");
@@ -103,6 +122,8 @@ public class ProjectContextResource {
             return UserSettingsResource.badRequest("Слишком много контекстов: не больше " + MAX_CONTEXTS);
         }
 
+        List<ProjectContext> existing = ProjectContexts.parse(raw);
+        Map<String, String> previous = previousTemplates(snapshot);
         List<ProjectContext> incoming = new ArrayList<>();
         ProjectContext defaultContext = null;
         Set<String> ids = new HashSet<>();
@@ -112,6 +133,17 @@ public class ProjectContextResource {
         for (ProjectContextDto dto : body) {
             if (dto == null) return UserSettingsResource.badRequest("Пустой контекст в списке");
 
+            if (dto.getTemplates() == null) {
+                var old = ProjectContexts.byId(existing, dto.getId());
+                dto.setTemplates(old == null ? Map.of() : old.templates() == null ? previous : old.templates());
+            }
+            for (var entry : dto.getTemplates().entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null || ActionTemplates.actionOfTemplateKey(entry.getKey()) == null) {
+                    return UserSettingsResource.badRequest("Недопустимый шаблон в контексте " + dto.getName());
+                }
+                Response error = AdminSettingsResource.validateTemplate(entry.getKey(), entry.getValue());
+                if (error != null) return error;
+            }
             ProjectContext context = dto.toModel();
             if (context.isDefault()) {
                 if (defaultContext != null) {
@@ -152,18 +184,25 @@ public class ProjectContextResource {
 
         // «Остальные проекты» не пришли — сохраняем прежние настройки этого контекста
         if (defaultContext == null) {
-            defaultContext = ProjectContexts.byId(ProjectContexts.parse(raw), ProjectContexts.DEFAULT_ID);
+            defaultContext = ProjectContexts.resolve(existing, null, null);
+            if (defaultContext.templates() == null) {
+                var dto = ProjectContextDto.from(defaultContext);
+                dto.setTemplates(previous);
+                defaultContext = dto.toModel();
+            }
         }
-        incoming.add(defaultContext != null ? defaultContext : ProjectContexts.emptyDefault());
+        incoming.add(defaultContext);
 
         String updated = ProjectContexts.format(incoming);
-        if (!adminSettingsService.compareAndSet(ProjectContexts.KEY, raw, updated)) return conflict();
+        updates.put(ProjectContexts.KEY, updated);
+        Response result = AdminSettingsResource.storeValidated(service, snapshot, updates);
+        if (result.getStatus() != 204) return result;
         List<ProjectContextDto> saved = new ArrayList<>();
         for (ProjectContext context : incoming) saved.add(ProjectContextDto.from(context));
         return Response.ok(saved).tag(etag(updated)).build();
     }
 
-    private Response validate(ProjectContext context) {
+    private static Response validate(ProjectContext context) {
         String name = context.name().trim();
         if (!context.isDefault() && name.isEmpty()) {
             return UserSettingsResource.badRequest("У контекста не задано название");
@@ -187,7 +226,7 @@ public class ProjectContextResource {
      * Идентификатор существующего контекста сохраняется, новому выдаётся
      * случайный: счётчик дал бы гонку при двух администраторах в Data Center.
      */
-    private String resolveId(String incoming) {
+    private static String resolveId(String incoming) {
         return ID.matcher(incoming).matches() ? incoming : UUID.randomUUID().toString().substring(0, 8);
     }
 
@@ -205,7 +244,7 @@ public class ProjectContextResource {
             }
         }
         return new ProjectContext(id, context.name(), context.projects(), context.categories(),
-                actions, context.closedStatuses());
+                actions, context.closedStatuses(), context.templates());
     }
 
     private static EntityTag etag(String raw) {

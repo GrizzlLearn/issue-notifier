@@ -15,7 +15,7 @@ public class UserSettingsDto {
     // @JsonProperty обязателен — Jira отключает автодетект get-геттеров в своём Jackson,
     // без аннотации поле молча пропадает из JSON (виден только is-геттер enabled)
     @JsonProperty
-    private boolean enabled;
+    private boolean enabled = true;
     @JsonProperty
     private List<String> projects;
     @JsonProperty
@@ -68,8 +68,6 @@ public class UserSettingsDto {
         dto.watchersEnabled = watchersEnabled;
         if (required != null) {
             dto.requiredChannel = required.name();
-            if (!settings.isEnabled()) dto.channels = List.of();
-            dto.enabled = true;
             if (!dto.channels.contains(dto.requiredChannel)) {
                 dto.channels = Stream.concat(dto.channels.stream(), Stream.of(dto.requiredChannel)).toList();
             }

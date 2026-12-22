@@ -104,6 +104,9 @@ public class UserDelegationResource {
                         "Пользователь неактивен и не может получать уведомления: "
                                 + delegate.getDisplayName());
             }
+            if (!UserAccess.allows(settings, delegate)) {
+                return UserSettingsResource.badRequest("Нет доступа к уведомлениям у " + delegate.getDisplayName());
+            }
             delegates.add(delegate);
         }
 

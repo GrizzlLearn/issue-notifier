@@ -265,7 +265,7 @@ export default function ContextsTab({ contexts, setContexts }) {
   function add() {
     // id выдаёт сервер при сохранении; пока контекст новый, ключ нужен только React
     setContexts([...contexts.filter(c => c.id !== DEFAULT_CONTEXT),
-      { id: `new-${Date.now()}`, name: '', projects: [], categories: [], actions: {}, closedStatuses: {} },
+      { id: `new-${Date.now()}`, name: '', projects: [], categories: [], actions: {}, templates: {}, closedStatuses: {} },
       ...contexts.filter(c => c.id === DEFAULT_CONTEXT)]);
   }
 

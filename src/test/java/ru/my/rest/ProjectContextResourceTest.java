@@ -23,8 +23,7 @@ import java.util.Map;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,7 +43,9 @@ public class ProjectContextResourceTest {
     public void setUp() {
         resource = new ProjectContextResource(authContext, globalPermissionManager, adminSettingsService);
         when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn("");
-        when(adminSettingsService.compareAndSet(eq(ProjectContexts.KEY), anyString(), anyString())).thenReturn(true);
+        when(adminSettingsService.snapshot()).thenAnswer(call ->
+                Map.of(ProjectContexts.KEY, adminSettingsService.get(ProjectContexts.KEY, "")));
+        when(adminSettingsService.setAllIfUnchanged(anyMap(), anyMap())).thenReturn(true);
         when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, admin)).thenReturn(true);
     }
 
@@ -65,9 +66,33 @@ public class ProjectContextResourceTest {
 
     /** Значение, записанное в настройки последним PUT-ом. */
     private List<ProjectContext> saved() {
-        ArgumentCaptor<String> value = ArgumentCaptor.forClass(String.class);
-        verify(adminSettingsService).compareAndSet(eq(ProjectContexts.KEY), anyString(), value.capture());
-        return ProjectContexts.parse(value.getValue());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> value = ArgumentCaptor.forClass(Map.class);
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), value.capture());
+        return ProjectContexts.parse(value.getValue().get(ProjectContexts.KEY));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void oldTemplatesBecomeIndependentAndClearingDoesNotRestoreGlobalText() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        String key = ru.my.model.ActionTemplates.subjectKey(NotificationAction.MENTION);
+        var first = dto("abcdef12", "Разработка", List.of("DEV"), List.of());
+        String raw = ProjectContexts.format(List.of(first.toModel(), ProjectContexts.emptyDefault()));
+        org.mockito.Mockito.doReturn(Map.of(ProjectContexts.KEY, raw, key, "shared"))
+                .when(adminSettingsService).snapshot();
+        List<ProjectContextDto> contexts = (List<ProjectContextDto>) resource.get().getEntity();
+        assertEquals("shared", contexts.get(0).getTemplates().get(key));
+        contexts.get(0).setTemplates(Map.of());
+        assertEquals("shared", contexts.get(1).getTemplates().get(key));
+        var added = dto(null, "Поддержка", List.of("HELP"), List.of());
+        added.setTemplates(Map.of(key, "  own subject  "));
+        contexts.add(added);
+        assertEquals(200, save(contexts).getStatus());
+        var persisted = saved();
+        assertEquals("", persisted.get(0).template(key, k -> "shared"));
+        assertEquals("  own subject  ", persisted.get(1).templates().get(key));
+        assertEquals("shared", persisted.get(2).templates().get(key));
     }
 
     @Test
@@ -101,7 +126,7 @@ public class ProjectContextResourceTest {
     public void putReturns403ForNonAdmin() {
         when(authContext.getLoggedInUser()).thenReturn(regular);
         assertEquals(403, save(List.of()).getStatus());
-        verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
     }
 
     @Test
@@ -139,7 +164,7 @@ public class ProjectContextResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
         assertEquals(400, save(List.of(dto(null, "  ", List.of("HELP"), List.of()))).getStatus());
-        verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
     }
 
     @Test
@@ -159,7 +184,7 @@ public class ProjectContextResourceTest {
                 dto(null, "Второй", List.of("HELP"), List.of())));
 
         assertEquals(400, response.getStatus());
-        verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
     }
 
     @Test
@@ -217,9 +242,12 @@ public class ProjectContextResourceTest {
                 ProjectContexts.DEFAULT_ID, "Остальные проекты", java.util.Set.of(), java.util.Set.of(),
                 Map.of(NotificationAction.MENTION.key(), new ProjectContext.ActionSetting(true, "")),
                 Map.of())));
-        when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(stored);
 
-        save(List.of(dto(null, "Портал", List.of("HELP"), List.of())));
+        org.mockito.Mockito.doReturn(Map.of(ProjectContexts.KEY, stored,
+                "mattermost.enabled", "true",
+                ru.my.model.ActionTemplates.templateKey(NotificationAction.MENTION, ru.my.model.NotificationChannel.MATTERMOST), "main",
+                ru.my.model.ActionTemplates.templateKeyNoText(NotificationAction.MENTION, ru.my.model.NotificationChannel.MATTERMOST), "short")).when(adminSettingsService).snapshot();
+        assertEquals(200, save(List.of(dto(null, "Портал", List.of("HELP"), List.of()))).getStatus());
 
         ProjectContext defaultContext = ProjectContexts.byId(saved(), ProjectContexts.DEFAULT_ID);
         assertNotNull(defaultContext);
@@ -255,7 +283,7 @@ public class ProjectContextResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         assertEquals(428, resource.save(List.of(), null).getStatus());
         assertEquals(428, resource.save(List.of(), " ").getStatus());
-        verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
     }
 
     @Test
@@ -264,13 +292,13 @@ public class ProjectContextResourceTest {
         String oldTag = resource.get().getMetadata().getFirst("ETag").toString();
         when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn("[]");
         assertEquals(409, resource.save(List.of(), oldTag).getStatus());
-        verify(adminSettingsService, never()).compareAndSet(anyString(), anyString(), anyString());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
     }
 
     @Test
     public void concurrentChangeDuringSaveReturnsConflict() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
-        when(adminSettingsService.compareAndSet(eq(ProjectContexts.KEY), anyString(), anyString())).thenReturn(false);
+        when(adminSettingsService.setAllIfUnchanged(anyMap(), anyMap())).thenReturn(false);
         assertEquals(409, save(List.of()).getStatus());
     }
 
@@ -279,9 +307,10 @@ public class ProjectContextResourceTest {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         Response response = save(List.of(dto(null, "Portal", List.of("HELP"), List.of())));
         assertEquals(200, response.getStatus());
-        ArgumentCaptor<String> value = ArgumentCaptor.forClass(String.class);
-        verify(adminSettingsService).compareAndSet(eq(ProjectContexts.KEY), eq(""), value.capture());
-        when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(value.getValue());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> value = ArgumentCaptor.forClass(Map.class);
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), value.capture());
+        when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(value.getValue().get(ProjectContexts.KEY));
         Response loaded = resource.get();
         assertEquals(loaded.getMetadata().getFirst("ETag"), response.getMetadata().getFirst("ETag"));
         assertTrue(response.getEntity() instanceof List<?>);
@@ -289,7 +318,7 @@ public class ProjectContextResourceTest {
         assertEquals(2, body.size());
         assertTrue(body.get(0) instanceof ProjectContextDto);
         ProjectContextDto savedDto = (ProjectContextDto) body.get(0);
-        assertEquals(ProjectContexts.parse(value.getValue()).get(0).id(), savedDto.getId());
+        assertEquals(ProjectContexts.parse(value.getValue().get(ProjectContexts.KEY)).get(0).id(), savedDto.getId());
         assertEquals("Portal", savedDto.getName());
     }
 

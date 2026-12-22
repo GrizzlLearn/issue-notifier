@@ -90,11 +90,18 @@ export async function getContexts(signal) {
   return { contexts: await resp.json(), etag: resp.headers.get('ETag') };
 }
 
-export async function saveContexts(contexts, etag) {
-  const resp = await request('/admin/contexts', {
-    method: 'PUT', data: contexts, headers: { 'If-Match': etag },
+export async function saveContexts(contexts, etag, settings = {}) {
+  const resp = await request('/admin/settings/configuration', {
+    method: 'PUT', data: { contexts, settings }, headers: { 'If-Match': etag },
   });
   return { contexts: await resp.json(), etag: resp.headers.get('ETag') };
+}
+
+export async function telegramCoverage(all, keys, signal) {
+  const response = await request('/users/admin/telegram-coverage', {
+    method: 'POST', signal, data: { 'access.all': all, 'access.userKeys': keys },
+  });
+  return response.json();
 }
 
 // Проверка использует несохранённые значения формы.

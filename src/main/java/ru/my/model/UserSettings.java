@@ -32,7 +32,7 @@ public class UserSettings {
         return new Builder();
     }
 
-    /** {@code true} — уведомления для пользователя включены. */
+    /** {@code true} — личные каналы включены. Обязательный канал действует независимо. */
     public boolean isEnabled() {
         return enabled;
     }

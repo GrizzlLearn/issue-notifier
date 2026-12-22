@@ -18,6 +18,13 @@ public class TelegramNotificationSenderTest {
     private final TelegramNotificationSender sender = new TelegramNotificationSender(client, userSettingsService);
 
     @Test
+    public void testChatIdDoesNotRequirePersonalSettings() {
+        sender.sendTestTo("-12345", "test", Map.of());
+        verify(client).sendMessage("-12345", "test", Map.of());
+        verifyNoInteractions(userSettingsService);
+    }
+
+    @Test
     public void channelIsTelegram() {
         assertEquals(NotificationChannel.TELEGRAM, sender.channel());
     }

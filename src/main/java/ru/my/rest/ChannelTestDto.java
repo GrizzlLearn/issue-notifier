@@ -19,10 +19,10 @@ public class ChannelTestDto {
     private String channel;
     @JsonProperty
     private Map<String, String> settings;
-    /** {@code me} (по умолчанию), {@code user} — пользователь Jira, {@code email} — адрес. */
+    /** {@code me} (по умолчанию), {@code user} — пользователь Jira, {@code email} — адрес, {@code chatId} — чат Telegram. */
     @JsonProperty
     private String recipientType;
-    /** Логин или ключ пользователя Jira либо адрес почты — смотря какой {@link #recipientType}. */
+    /** Логин или ключ пользователя Jira либо адрес почты или Chat ID — смотря какой {@link #recipientType}. */
     @JsonProperty
     private String recipient;
 

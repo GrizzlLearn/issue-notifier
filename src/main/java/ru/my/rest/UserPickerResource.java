@@ -1,5 +1,12 @@
 package ru.my.rest;
 
+import com.atlassian.crowd.embedded.api.CrowdService;
+import com.atlassian.crowd.embedded.api.User;
+import com.atlassian.crowd.search.EntityDescriptor;
+import com.atlassian.crowd.search.builder.QueryBuilder;
+
+import com.atlassian.activeobjects.external.ActiveObjects;
+import ru.my.ao.UserNotificationSettingsEntity;
 import ru.my.api.AdminSettingsService;
 import ru.my.impl.UserAccess;
 import com.atlassian.jira.bc.user.search.UserSearchParams;
@@ -49,8 +56,10 @@ public class UserPickerResource {
     private final GlobalPermissionManager globalPermissionManager;
     private final UserSearchService userSearchService;
     private final UserManager userManager;
+    private final CrowdService crowdService;
 
     private final AdminSettingsService settings;
+    private final ActiveObjects ao;
 
     @Inject
     public UserPickerResource(
@@ -58,7 +67,10 @@ public class UserPickerResource {
             @ComponentImport GlobalPermissionManager globalPermissionManager,
             @ComponentImport UserSearchService userSearchService,
             @ComponentImport UserManager userManager,
-            AdminSettingsService settings) {
+            @ComponentImport CrowdService crowdService,
+            AdminSettingsService settings, @ComponentImport ActiveObjects ao) {
+        this.crowdService = crowdService;
+        this.ao = ao;
         this.settings = settings;
         this.authContext = authContext;
         this.globalPermissionManager = globalPermissionManager;
@@ -87,10 +99,55 @@ public class UserPickerResource {
 
         String q = query == null ? "" : query;
         List<PickerItemDto> results = userSearchService.findUsers(q, params).stream()
+                .filter(u -> UserAccess.allows(settings, u))
                 .map(u -> new PickerItemDto(u.getKey(), u.getDisplayName()))
                 .collect(Collectors.toList());
 
         return Response.ok(results).build();
+    }
+
+    /** Проверяем список из формы, включая ещё не сохранённые изменения доступа. */
+    @javax.ws.rs.POST
+    @javax.ws.rs.Consumes(MediaType.APPLICATION_JSON)
+    @Path("/admin/telegram-coverage")
+    public Response telegramCoverage(Map<String, String> access) {
+        ApplicationUser current = authContext.getLoggedInUser();
+        if (current == null) return UserSettingsResource.unauthorized();
+        if (!globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, current)
+                || !globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, current)) {
+            return UserSettingsResource.forbidden();
+        }
+        if (access == null) return UserSettingsResource.badRequest("Укажите список пользователей");
+        var selected = Objects.toString(access.get(UserAccess.KEY), "").lines().collect(Collectors.toSet());
+        boolean all = Boolean.parseBoolean(access.get(UserAccess.ALL));
+        var configured = new java.util.HashSet<String>();
+        for (var row : ao.find(UserNotificationSettingsEntity.class,
+                net.java.ao.Query.select("ID, USER_KEY, TELEGRAM_CHAT_ID").where("TELEGRAM_CHAT_ID IS NOT NULL"))) {
+            if (!Objects.toString(row.getTelegramChatId(), "").isBlank()) configured.add(row.getUserKey());
+        }
+        long missing = all ? countMissingChatIds(configured)
+                : selected.stream().filter(key -> !configured.contains(key))
+                        .map(userManager::getUserByKey).filter(Objects::nonNull)
+                        .filter(ApplicationUser::isActive).count();
+        return Response.ok(Map.of("missing", missing)).build();
+    }
+
+    // Поиск Jira ограничен 100 результатами. Для всего каталога читаем Crowd постранично.
+    private long countMissingChatIds(java.util.Set<String> configured) {
+        var names = configured.stream().map(userManager::getUserByKey).filter(Objects::nonNull)
+                .map(ApplicationUser::getName).collect(Collectors.toSet());
+        int pageSize = 500;
+        long missing = 0;
+        for (int offset = 0; ; offset += pageSize) {
+            var query = QueryBuilder.queryFor(User.class, EntityDescriptor.user())
+                    .startingAt(offset).returningAtMost(pageSize);
+            int size = 0;
+            for (User user : crowdService.search(query)) {
+                if (user.isActive() && !names.contains(user.getName())) missing++;
+                size++;
+            }
+            if (size < pageSize) return missing;
+        }
     }
 
     /** Админка загружает выбранных пользователей пакетами, отдельно от результатов поиска. */

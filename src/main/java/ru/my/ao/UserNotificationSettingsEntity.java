@@ -21,7 +21,7 @@ public interface UserNotificationSettingsEntity extends Entity {
     String getUserKey();
     void setUserKey(String userKey);
 
-    /** Глобальный признак включения уведомлений для пользователя. */
+    /** Личный переключатель дополнительных каналов. */
     boolean isEnabled();
     void setEnabled(boolean enabled);
 

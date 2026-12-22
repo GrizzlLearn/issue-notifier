@@ -37,7 +37,7 @@ public class UserDelegationResourceTest {
 
     @Before
     public void setUp() {
-        org.mockito.Mockito.lenient().when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
+        org.mockito.Mockito.lenient().when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe\nbob\ncarol");
         lenient().when(settings.get(AdminSettingsService.DELEGATION_ENABLED_KEY, "false")).thenReturn("true");
         resource = new UserDelegationResource(authContext, userManager, delegationService, settings);
     }
@@ -49,6 +49,15 @@ public class UserDelegationResourceTest {
         assertFalse(((DelegationDto) resource.get().getEntity()).isEnabled());
         assertEquals(403, resource.set(new DelegationDto(List.of("bob"), null)).getStatus());
         assertEquals(403, resource.remove().getStatus());
+        verifyNoInteractions(delegationService);
+    }
+
+    @Test
+    public void rejectsDelegateWithoutPluginAccess() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
+        when(userManager.getUserByKey("bob")).thenReturn(bob);
+        assertEquals(400, resource.set(new DelegationDto(List.of("bob"), null)).getStatus());
         verifyNoInteractions(delegationService);
     }
 

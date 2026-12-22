@@ -100,12 +100,11 @@ public class UserSettingsResourceTest {
     }
 
     @Test
-    public void putCannotDisableRequiredMattermostOrReviveDisabledEmail() {
+    public void putKeepsOnlyAdditionalChannelsInPersonalSettings() {
         when(authContext.getLoggedInUser()).thenReturn(user);
         when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
-        assertEquals(204, resource.save(new UserSettingsDto(false, List.of("*"), List.of("EMAIL"), null, null)).getStatus());
-        verify(userSettingsService).saveSettings(eq(user), argThat(s -> s.isEnabled()
-                && s.getChannels().isEmpty()));
+        assertEquals(204, resource.save(new UserSettingsDto(true, List.of("*"), List.of("EMAIL"), null, null)).getStatus());
+        verify(userSettingsService).saveSettings(eq(user), argThat(s -> s.getChannels().equals(List.of(NotificationChannel.EMAIL))));
     }
 
     @Test
@@ -143,8 +142,7 @@ public class UserSettingsResourceTest {
 
         assertEquals(204, response.getStatus());
         verify(userSettingsService).saveSettings(eq(user), argThat(s ->
-                !s.isEnabled()
-                && s.getProjects().contains("PROJ")
+                !s.isEnabled() && s.getProjects().contains("PROJ")
                 && s.getChannels().contains(NotificationChannel.EMAIL)
         ));
     }

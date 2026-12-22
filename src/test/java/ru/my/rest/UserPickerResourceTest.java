@@ -32,6 +32,8 @@ public class UserPickerResourceTest {
     @Mock private GlobalPermissionManager globalPermissionManager;
     @Mock private UserSearchService userSearchService;
     @Mock private UserManager userManager;
+    @Mock private com.atlassian.crowd.embedded.api.CrowdService crowdService;
+    @Mock private com.atlassian.activeobjects.external.ActiveObjects ao;
 
     private UserPickerResource resource;
     private final MockApplicationUser user = new MockApplicationUser("jdoe");
@@ -42,7 +44,44 @@ public class UserPickerResourceTest {
     public void setUp() {
         org.mockito.Mockito.lenient().when(settings.get(ru.my.impl.UserAccess.KEY, "")).thenReturn("jdoe");
         resource = new UserPickerResource(authContext, globalPermissionManager,
-                userSearchService, userManager, settings);
+                userSearchService, userManager, crowdService, settings, ao);
+    }
+
+    @Test
+    public void telegramCoverageIncludesLaterDirectoryPages() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, user)).thenReturn(true);
+        when(ao.find(org.mockito.Mockito.eq(ru.my.ao.UserNotificationSettingsEntity.class), any(net.java.ao.Query.class)))
+                .thenReturn(new ru.my.ao.UserNotificationSettingsEntity[0]);
+        var active = org.mockito.Mockito.mock(com.atlassian.crowd.embedded.api.User.class);
+        when(active.isActive()).thenReturn(true);
+        when(active.getName()).thenReturn("active");
+        var inactive = org.mockito.Mockito.mock(com.atlassian.crowd.embedded.api.User.class);
+        when(crowdService.<com.atlassian.crowd.embedded.api.User>search(any())).thenAnswer(call -> {
+            com.atlassian.crowd.embedded.api.Query<?> query = call.getArgument(0);
+            if (query.getStartIndex() == 0) return java.util.Collections.nCopies(query.getMaxResults(), active);
+            assertEquals(500, query.getStartIndex());
+            return List.of(active, inactive);
+        });
+        assertEquals(Map.of("missing", 501L), resource.telegramCoverage(
+                Map.of(ru.my.impl.UserAccess.ALL, "true")).getEntity());
+    }
+
+    @Test
+    public void telegramCoverageCountsOnlyActiveSelectedUsersWithoutChatId() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
+        when(globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, user)).thenReturn(true);
+        when(userManager.getUserByKey("second")).thenReturn(new MockApplicationUser("second"));
+        when(userManager.getUserByKey("inactive")).thenReturn(org.mockito.Mockito.mock(ApplicationUser.class));
+        var row = org.mockito.Mockito.mock(ru.my.ao.UserNotificationSettingsEntity.class);
+        when(row.getUserKey()).thenReturn("jdoe");
+        when(row.getTelegramChatId()).thenReturn("123");
+        when(ao.find(org.mockito.Mockito.eq(ru.my.ao.UserNotificationSettingsEntity.class), any(net.java.ao.Query.class)))
+                .thenReturn(new ru.my.ao.UserNotificationSettingsEntity[]{row});
+        assertEquals(Map.of("missing", 1L), resource.telegramCoverage(
+                Map.of(ru.my.impl.UserAccess.KEY, "jdoe\nsecond\ninactive")).getEntity());
     }
 
     @Test

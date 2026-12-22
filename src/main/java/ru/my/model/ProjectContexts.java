@@ -158,7 +158,16 @@ public final class ProjectContexts {
         }
         return new ProjectContext(id, str(raw.get("name")),
                 stringSet(raw.get("projects")), stringSet(raw.get("categories")),
-                actions(raw.get("actions")), closedStatuses(raw.get("closedStatuses")));
+                actions(raw.get("actions")), closedStatuses(raw.get("closedStatuses")), templates(raw.get("templates")));
+    }
+
+    private static Map<String, String> templates(Object raw) {
+        if (!(raw instanceof Map<?, ?> values)) return null;
+        Map<String, String> result = new LinkedHashMap<>();
+        values.forEach((key, value) -> {
+            if (key instanceof String k && value instanceof String text) result.put(k, text);
+        });
+        return result;
     }
 
     private static Map<String, ProjectContext.ActionSetting> actions(Object raw) {
@@ -216,6 +225,7 @@ public final class ProjectContexts {
     private static Map<String, Object> toMap(ProjectContext context) {
         Map<String, Object> raw = new LinkedHashMap<>();
         raw.put("id", context.id());
+        if (context.templates() != null) raw.put("templates", context.templates());
         raw.put("name", context.name());
         raw.put("projects", new ArrayList<>(context.projects()));
         raw.put("categories", new ArrayList<>(context.categories()));
