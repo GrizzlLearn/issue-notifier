@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle, selectedProjectStatuses } from './adminData';
-import { RecipientsField, ProjectStatusesField } from './RecipientFields';
+import { RecipientsField, ProjectStatusesField, RecipientLinks, portalSources } from './RecipientFields';
 import { examples } from './TemplateHelp';
 import TemplateFields, { activeChannels } from './TemplateFields';
 
@@ -25,7 +25,7 @@ export function createRule(preset) {
   }
   return {
     name: action?.title || 'Новая рассылка', enabled: false, day: monthly ? 1 : 0, weekday: 0, time: '10:00',
-    recipients: monthly ? 'reporter' : 'assignee', portal: monthly, missingComment: preset === 'dailyReminder',
+    recipients: monthly ? 'reporter' : 'assignee', portalRecipients: monthly ? ['reporter'] : [], missingComment: preset === 'dailyReminder',
     statuses: {}, portalIds: {}, templates, subject: '',
   };
 }
@@ -44,6 +44,7 @@ function RuleEditor({ rule, patch, selected, values, remove, copy }) {
     if (ch) patch({ templates: { ...rule.templates, [ch.channel]: text } });
     else if (liveChannels.some(item => item.subjectKey === key)) patch({ subject: text });
   }
+  const needsPortal = portalSources(rule).length > 0;
   const activeProjects = selected.filter(key => selectedProjectStatuses(key, rule.statuses).length);
   const repeat = rule.weekday ? 'week' : rule.day ? 'month' : 'day';
   return (
@@ -77,18 +78,15 @@ function RuleEditor({ rule, patch, selected, values, remove, copy }) {
           <option value="all">Все в выбранных статусах</option>
           <option value="missing">Без комментария исполнителя за 24 часа</option>
         </select></label>
-        <label>Куда ведёт ссылка <select className="select" value={rule.portal ? 'portal' : 'jira'}
-          onChange={e => patch({ portal: e.target.value === 'portal' })}>
-          <option value="jira">Задача в Jira</option><option value="portal">Заявка на портале JSM</option>
-        </select></label>
       </div>
       {rule.missingComment && <p>Проверяются публичные и внутренние комментарии текущего исполнителя. Задачи без исполнителя пропускаются.</p>}
-      {rule.portal && <p>Укажите ID портала в строке каждого выбранного проекта.</p>}
+      {needsPortal && <p>Укажите ID портала в строке каждого выбранного проекта.</p>}
       <ProjectStatusesField digest selected={selected} labels={PROJECT_LABELS} statuses={PAGE_DATA.statuses}
-        map={rule.statuses} onChange={statuses => patch({ statuses })} portals={rule.portal ? rule.portalIds : null}
+        map={rule.statuses} onChange={statuses => patch({ statuses })} portals={needsPortal ? rule.portalIds : null}
         setPortal={(key, id) => patch({ portalIds: { ...rule.portalIds, [key]: id } })} />
       <RecipientsField raw={rule.recipients} projects={activeProjects.length ? activeProjects : selected}
-        onChange={recipients => patch({ recipients })} />
+        onChange={recipients => patch({ recipients, portalRecipients: portalSources({ ...rule, recipients }) })} />
+      <RecipientLinks rule={rule} patch={patch} />
       <TemplateFields digest action={action} channels={liveChannels} prefix="digest"
         values={templateValues} setValue={updateTemplate} />
       <div style={row}>

@@ -145,6 +145,43 @@ export function selectedRecipients(raw) {
   return chosen.filter(v => v !== NO_RECIPIENTS);
 }
 
+// Для старых правил общий флаг задаёт начальное значение всех выбранных источников.
+export function portalSources(rule) {
+  return selectedRecipients(rule.recipients).filter(source =>
+    rule.portalRecipients == null ? rule.portal : rule.portalRecipients.includes(source));
+}
+
+export function RecipientLinks({ rule, patch }) {
+  const sources = selectedRecipients(rule.recipients);
+  if (!sources.length) return null;
+  const portals = portalSources(rule);
+  const names = new Map(BUILT_IN_RECIPIENTS);
+  for (const field of PAGE_DATA.userFields || []) {
+    names.set(field.value, field.label + ' · ID ' + field.value.replace(/^customfield_/, ''));
+  }
+  function change(source, portal) {
+    patch({ portalRecipients: sources.filter(key => key === source ? portal : portals.includes(key)) });
+  }
+  return (
+    <div className="field-group" style={{ marginBottom: 12 }}>
+      <div className="label">Ссылки для получателей</div>
+      {sources.map(source => (
+        <label key={source} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+          <span style={{ width: 240 }}>{names.get(source) || source}</span>
+          <select className="select" value={portals.includes(source) ? 'portal' : 'jira'}
+            onChange={e => change(source, e.target.value === 'portal')}>
+            <option value="jira">Задача в Jira</option>
+            <option value="portal">Заявка на портале JSM</option>
+          </select>
+        </label>
+      ))}
+      {portals.length > 0 && portals.length < sources.length && (
+        <div style={hintStyle}>Если получатель указан в нескольких полях, задача попадёт в список один раз со ссылкой на портал.</div>
+      )}
+    </div>
+  );
+}
+
 // Кому уходит уведомление: встроенные поля задачи плюс кастомные user picker-поля.
 export function RecipientsField({ raw, disabled, onChange, projects }) {
   const scope = projects && new Set(projects);

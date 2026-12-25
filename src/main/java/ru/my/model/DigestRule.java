@@ -17,7 +17,22 @@ public final class DigestRule {
     @JsonProperty public int weekday;
     @JsonProperty public String time = "10:00";
     @JsonProperty public String recipients = "assignee";
+    /** Прежний общий флаг используется только до настройки ссылок по источникам. */
     @JsonProperty public boolean portal;
+    @JsonProperty public Set<String> portalRecipients;
+
+    public boolean usesPortal(String source) {
+        return portalRecipients == null ? portal : portalRecipients.contains(source);
+    }
+
+    public boolean needsPortal() {
+        if (recipients == null || recipients.isBlank() || "none".equals(recipients)) return false;
+        for (String source : recipients.split(",")) {
+            if (usesPortal(source)) return true;
+        }
+        return false;
+    }
+
     @JsonProperty public boolean missingComment;
     @JsonProperty public Map<String, Set<String>> statuses = Map.of();
     @JsonProperty public Map<String, String> portalIds = Map.of();
@@ -41,6 +56,7 @@ public final class DigestRule {
             return "Не заданы параметры рассылки";
         if (enabled && (recipients == null || !recipients.matches("(assignee|reporter|creator|watchers|customfield_[0-9]+)(,(assignee|reporter|creator|watchers|customfield_[0-9]+))*")))
             return "Выберите получателей";
+        boolean requirePortal = enabled && needsPortal();
         boolean selected = false;
         for (var entry : statuses.entrySet()) {
             var ids = entry.getValue();
@@ -48,7 +64,7 @@ public final class DigestRule {
             selected = true;
             if (ids.stream().anyMatch(id -> id == null || !id.matches("[0-9]+"))) return "Некорректный ID статуса";
             String id = portalIds.get(entry.getKey());
-            if (enabled && portal && (id == null || !id.matches("[1-9][0-9]*")))
+            if (requirePortal && (id == null || !id.matches("[1-9][0-9]*")))
                 return "Укажите ID портала для " + entry.getKey();
         }
         if (enabled && !selected) return "Выберите проекты и статусы";

@@ -132,6 +132,7 @@ public class TaskDigestJob implements JobRunner {
         }
     }
 
+    private record RecipientLink(ApplicationUser user, String url) {}
     private record Digest(ApplicationUser user, List<String> rows) {}
 
     private int collect(JobRunnerRequest request, DigestRule rule, ProjectContext context,
@@ -170,8 +171,9 @@ public class TaskDigestJob implements JobRunner {
 
     private int collectProject(JobRunnerRequest request, DigestRule rule, Long projectId,
                                Set<String> statuses, String portalId, Map<String, Digest> digests) throws Exception {
+        if (rule.recipients == null || rule.recipients.isBlank()) return 0;
         if (statuses.isEmpty() || statuses.stream().anyMatch(id -> !id.matches("[0-9]+"))
-                || (rule.portal && (portalId == null || !portalId.matches("[1-9][0-9]*")))) {
+                || (rule.needsPortal() && (portalId == null || !portalId.matches("[1-9][0-9]*")))) {
             throw new IllegalArgumentException("Проверьте статусы и ID портала");
         }
         String filter = "project = " + projectId + " AND status IN (" + String.join(",", statuses) + ")";
@@ -179,8 +181,10 @@ public class TaskDigestJob implements JobRunner {
         else if ("reporter".equals(rule.recipients)) filter += " AND reporter IS NOT EMPTY";
         filter += " ORDER BY key ASC";
         var query = parser.parseQuery(filter);
-        String url = properties.getBaseUrl(UrlMode.CANONICAL)
-                + (!rule.portal ? "/browse/" : "/servicedesk/customer/portal/" + portalId + "/");
+        String baseUrl = properties.getBaseUrl(UrlMode.CANONICAL);
+        String jiraUrl = baseUrl + "/browse/";
+        String portalUrl = baseUrl + "/servicedesk/customer/portal/" + portalId + "/";
+        String[] sources = rule.recipients.split(",");
         Instant now = request.getStartTime().toInstant();
         int errors = 0;
         for (int offset = 0; ; offset += PAGE_SIZE) {
@@ -194,13 +198,22 @@ public class TaskDigestJob implements JobRunner {
                         var assignee = issue.getAssignee();
                         if (assignee == null || hasRecentComment(comments.getComments(issue), assignee.getKey(), now)) continue;
                     }
-                    String line = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ")
-                            + " — " + url + issue.getKey();
-                    if (rule.recipients == null || rule.recipients.isBlank()) continue;
-                    for (ApplicationUser user : IssueRecipients.resolve(rule.recipients, issue, watchers, fields)) {
+                    String prefix = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ") + " — ";
+                    // Один пользователь может быть автором и исполнителем. Портал имеет приоритет в рамках задачи.
+                    Map<String, RecipientLink> links = new LinkedHashMap<>();
+                    for (String source : sources) {
+                        boolean portal = rule.usesPortal(source);
+                        for (ApplicationUser user : IssueRecipients.resolve(source, issue, watchers, fields)) {
+                            if (portal || !links.containsKey(user.getKey())) {
+                                links.put(user.getKey(), new RecipientLink(user, portal ? portalUrl : jiraUrl));
+                            }
+                        }
+                    }
+                    for (RecipientLink link : links.values()) {
+                        ApplicationUser user = link.user();
                         if (!UserAccess.allows(settings, user)
                                 || !permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)) continue;
-                        digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new ArrayList<>())).rows.add(line);
+                        digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new ArrayList<>())).rows.add(prefix + link.url() + issue.getKey());
                     }
                 } catch (RuntimeException e) {
                     errors++;

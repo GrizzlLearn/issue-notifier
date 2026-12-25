@@ -189,4 +189,33 @@ public class TaskDigestJobTest {
                 eq(List.of("ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2")));
         verifyNoMoreInteractions(delivery);
     }
+
+    @Test
+    public void linkDependsOnRolePerIssueAndPortalWinsForOverlappingRoles() throws Exception {
+        var colleague = mock(ApplicationUser.class);
+        when(colleague.getKey()).thenReturn("b");
+        when(colleague.isActive()).thenReturn(true);
+        var first = issue("ABC-1", true);
+        var second = issue("ABC-2", true);
+        when(first.getReporter()).thenReturn(user);
+        when(first.getAssignee()).thenReturn(colleague);
+        when(permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, first, colleague)).thenReturn(true);
+        when(second.getReporter()).thenReturn(user);
+        when(second.getAssignee()).thenReturn(user);
+        var third = issue("ABC-3", true);
+        when(third.getAssignee()).thenReturn(user);
+        var rule = new DigestRule();
+        rule.enabled = true;
+        rule.recipients = "reporter,assignee";
+        rule.portalRecipients = Set.of("reporter");
+        rule.statuses = Map.of("ABC", Set.of("11"));
+        rule.portalIds = Map.of("ABC", "57");
+        run(DAILY_REMINDER, List.of(first, second, third), false, rule);
+        verify(delivery).send(any(), eq(user), eq(List.of(
+                "ABC-1 Тема — https://jira/servicedesk/customer/portal/57/ABC-1",
+                "ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2",
+                "ABC-3 Тема — https://jira/browse/ABC-3")));
+        verify(delivery).send(any(), eq(colleague), eq(List.of("ABC-1 Тема — https://jira/browse/ABC-1")));
+        verifyNoMoreInteractions(delivery);
+    }
 }

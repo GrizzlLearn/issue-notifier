@@ -57,7 +57,9 @@ assert.equal(daily.recipients, 'assignee');
 assert.equal(daily.day, 0);
 assert.equal(daily.missingComment, true);
 assert.equal(monthly.day, 1);
-assert.equal(monthly.portal, true);
+assert.equal(fields.portalSources(monthly).join(','), 'reporter');
+assert.equal(fields.portalSources({ recipients: 'reporter,creator', portal: true }).length, 2);
+assert.equal(fields.portalSources({ recipients: 'assignee', portalRecipients: ['reporter'] }).length, 0);
 assert.equal(monthly.recipients, 'reporter');
 for (const rule of [daily, monthly, digests.createRule()]) {
   assert.equal(rule.enabled, false);
@@ -135,3 +137,11 @@ assert.match(digestHtml, /Первый текст/);
 assert.match(digestHtml, /Второй текст/);
 assert.match(digestHtml, /Тема сводки/);
 assert.doesNotMatch(digestHtml, /Скрытый текст|Telegram/);
+
+const links = renderToStaticMarkup(React.createElement(fields.RecipientLinks, {
+  rule: { recipients: 'reporter,assignee,customfield_2', portalRecipients: ['reporter', 'customfield_2'] },
+}));
+assert.match(links, /Команда поддержки · ID 2/);
+assert.equal(links.match(/<select/g).length, 3);
+assert.equal(links.match(/<option selected="" value="portal"/g)?.length || links.match(/<option value="portal" selected=""/g)?.length, 2);
+assert.match(links, /один раз со ссылкой на портал/);

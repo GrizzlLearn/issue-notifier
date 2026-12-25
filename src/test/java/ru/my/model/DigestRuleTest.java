@@ -94,4 +94,18 @@ public class DigestRuleTest {
         rule.templates = Map.of("TELEGRAM", "Забыли список");
         assertNotNull(rule.error(TELEGRAM));
     }
+
+    @Test
+    public void onlySelectedPortalSourcesRequirePortalId() {
+        var rule = rule();
+        rule.portalRecipients = Set.of("customfield_10001");
+        assertNotNull(rule.error(TELEGRAM));
+        rule.recipients = "assignee";
+        assertNull(rule.error(TELEGRAM));
+        rule.portal = true;
+        rule.portalRecipients = Set.of();
+        assertNull(rule.error(TELEGRAM));
+        rule.portalRecipients = null;
+        assertNotNull(rule.error(TELEGRAM));
+    }
 }
