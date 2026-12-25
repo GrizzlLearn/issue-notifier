@@ -32,6 +32,11 @@ async function main() {
   const validation = { visibleActions: () => [{ key: 'mention', title: 'Mention', placeholders: [],
     channels: [{ channel: 'EMAIL', templateKey: 'main', templateKeyNoText: 'short' }] }] };
   vm.runInNewContext(app.slice(app.indexOf('function templateErrors('), app.indexOf('function buildPayload(')), validation);
+  vm.runInNewContext(app.slice(app.indexOf('function buildPayload('), app.indexOf('export default function AdminApp')), validation);
+  const fresh = { 'access.disabled': 'true', 'access.all': 'false', 'access.userKeys': '' };
+  const draft = { ...fresh, 'access.userKeys': 'alice' };
+  assert.equal(validation.buildPayload(draft, fresh)['access.disabled'], 'true');
+  assert.deepEqual(Object.keys(validation.buildPayload(fresh, fresh)), []);
   const values = { 'delivery.requiredChannel': 'EMAIL' };
   const context = { actions: { mention: { enabled: true } } };
   const complete = { ...context, templates: { main: 'x', short: 'y' } };

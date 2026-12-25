@@ -60,6 +60,9 @@ function buildPayload(values, saved) {
   return Object.fromEntries(
     Object.entries(values).filter(([key, val]) => {
       if (key.endsWith('.isSet')) return false;
+      // При первой установке выключенный режим ещё не записан в БД.
+      // Сохранение списка само по себе не должно открыть доступ.
+      if (key === 'access.disabled' && values['access.userKeys'] !== saved['access.userKeys']) return true;
       if ((key + '.isSet') in values && !val) return false;
       // ключ, которого админ не касался, не отправляем: иначе параллельная
       // правка другого администратора затиралась бы этим снимком

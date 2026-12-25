@@ -1385,4 +1385,13 @@ public class NotificationServiceTest {
         verify(sender, times(2)).send(second, "msg");
     }
 
+
+    @Test
+    public void disableEveryoneOverridesSelectedUsersAndMandatoryDelivery() {
+        enableAction(NotificationAction.MENTION, "hello");
+        when(adminSettingsService.get(UserAccess.DISABLED, "false")).thenReturn("true");
+        service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
+        verify(sender, never()).send(any(), any());
+        verify(sender, never()).send(any(), any(), any());
+    }
 }

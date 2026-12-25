@@ -265,7 +265,7 @@ export default function ChannelsTab({ values, setValue, checks, setChecks }) {
           </select>
           <p className="description">Пользователи с доступом к плагину не смогут отключить этот канал.
             Остальные каналы они выбирают сами.</p>
-          {required === 'TELEGRAM' && <TelegramCoverage all={values['access.all']} keys={values['access.userKeys']} />}
+          {required === 'TELEGRAM' && values['access.disabled'] !== 'true' && <TelegramCoverage all={values['access.all']} keys={values['access.userKeys']} />}
         </div>
       </div>
       {SECTIONS.map(section => (

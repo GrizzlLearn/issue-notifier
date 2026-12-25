@@ -55,6 +55,13 @@ function UserColumn({ selected, users, query, onQuery, onMove, status, more, atL
 export default function UsersTab({ values, setValue }) {
   const all = values['access.all'] === 'true';
   const list = values['access.userKeys'] || '';
+  const off = values['access.disabled'] === 'true'
+    || (values['access.disabled'] == null && !all && !list.trim());
+  const mode = off ? 'off' : all ? 'all' : 'selected';
+  function changeMode(next) {
+    setValue('access.disabled', String(next === 'off'));
+    setValue('access.all', String(next === 'all'));
+  }
   const keys = useMemo(() => new Set(list.split('\n').filter(Boolean)), [list]);
   const [filter, setFilter] = useState('');
   const [query, setQuery] = useState('');
@@ -68,7 +75,7 @@ export default function UsersTab({ values, setValue }) {
   const [status, setStatus] = useState('');
 
   useEffect(() => {
-    if (all) return undefined;
+    if (mode !== 'selected') return undefined;
     const controller = new AbortController();
     const missing = list.split('\n').filter(key => key && !profiles.has(key));
     setError(missing.length ? 'Загрузка…' : '');
@@ -88,10 +95,10 @@ export default function UsersTab({ values, setValue }) {
     }
     load().catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [list, all]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (all) return undefined;
+    if (mode !== 'selected') return undefined;
     const controller = new AbortController();
     setStatus('Загрузка…');
     const timer = setTimeout(async () => {
@@ -111,7 +118,7 @@ export default function UsersTab({ values, setValue }) {
       }
     }, query && !offset ? 300 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [query, offset, all, retry]);
+  }, [query, offset, mode, retry]);
 
   function move(user) {
     const next = new Set(keys);
@@ -133,14 +140,19 @@ export default function UsersTab({ values, setValue }) {
     <fieldset className="in-section in-user-access">
       <legend>Доступ к уведомлениям</legend>
       <p>Выберите, кто может открывать настройки и получать уведомления, включая делегированные.</p>
-      {[true, false].map(mode => (
-        <label className="in-check" key={String(mode)}>
-          <input type="radio" name="in-access-mode" checked={all === mode}
-                 onChange={() => setValue('access.all', String(mode))} />
-          <span>{mode ? 'Включить для всех' : 'Только выбранные пользователи'}</span>
+      {[
+        ['all', 'Включить для всех'],
+        ['selected', 'Только выбранные пользователи'],
+        ['off', 'Выключено для всех'],
+      ].map(([value, title]) => (
+        <label className="in-check" key={value}>
+          <input type="radio" name="in-access-mode" value={value} checked={mode === value}
+                 onChange={() => changeMode(value)} />
+          <span>{title}</span>
         </label>
       ))}
-      {all ? <p>Доступ открыт всем активным пользователям Jira. Список выбранных пользователей сохранится.</p> :
+      {off ? <p>Уведомления и рассылки отключены для всех. Список выбранных пользователей и личные настройки сохраняются.</p>
+        : all ? <p>Доступ открыт всем активным пользователям Jira. Список выбранных пользователей сохранится.</p> :
         <div className="in-user-columns">
           <UserColumn selected users={selected} query={filter} onQuery={setFilter} onMove={move} status={error} />
           <UserColumn users={available} query={query} onMove={move} status={status}

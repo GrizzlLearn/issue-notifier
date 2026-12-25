@@ -115,6 +115,7 @@ public class TaskDigestJob implements JobRunner {
     @Override
     public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
         try {
+            if (UserAccess.disabled(settings)) return JobRunnerResponse.success();
             var now = request.getStartTime().toInstant().atZone(zones.getDefaultTimezone().toZoneId());
             var contexts = ProjectContexts.parse(settings.get(ProjectContexts.KEY, ""));
             int errors = 0;
@@ -159,6 +160,7 @@ public class TaskDigestJob implements JobRunner {
         for (Digest digest : digests.values()) {
             if (request.isCancellationRequested()) return errors;
             try {
+                if (UserAccess.disabled(settings)) break;
                 errors += delivery.send(rule, digest.user, digest.rows);
             } catch (RuntimeException e) {
                 errors++;

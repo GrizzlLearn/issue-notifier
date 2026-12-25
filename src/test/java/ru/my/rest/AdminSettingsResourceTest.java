@@ -12,6 +12,7 @@ import org.mockito.junit.MockitoJUnitRunner;
 import ru.my.api.AdminSettingsService;
 import ru.my.api.NotificationSender;
 import ru.my.impl.NotificationSenderRegistry;
+import ru.my.impl.UserAccess;
 import ru.my.model.ActionTemplates;
 import org.mockito.ArgumentCaptor;
 import ru.my.model.ChannelKeys;
@@ -756,5 +757,18 @@ public class AdminSettingsResourceTest {
         dto.setChannel(channel);
         dto.setSettings(settings);
         return dto;
+    }
+
+    @Test
+    public void firstInstallIsOffButExistingAccessIsPreserved() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        doReturn(Map.of(), Map.of(UserAccess.ALL, "true"), Map.of(UserAccess.KEY, "jdoe"))
+                .when(adminSettingsService).snapshot();
+        assertEquals("true", ((Map<?, ?>) resource.get().getEntity()).get(UserAccess.DISABLED));
+        assertEquals("false", ((Map<?, ?>) resource.get().getEntity()).get(UserAccess.DISABLED));
+        assertEquals("false", ((Map<?, ?>) resource.get().getEntity()).get(UserAccess.DISABLED));
+        assertEquals(204, resource.set(Map.of(UserAccess.DISABLED, "true")).getStatus());
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), eq(Map.of(UserAccess.DISABLED, "true")));
+        assertEquals(400, resource.set(Map.of(UserAccess.DISABLED, "invalid")).getStatus());
     }
 }

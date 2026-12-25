@@ -68,7 +68,7 @@ public class AdminSettingsResource {
      */
     private static List<String> buildKnownKeys() {
         List<String> keys = new ArrayList<>(List.of(
-                UserAccess.KEY, UserAccess.ALL, NotificationChannel.REQUIRED_KEY,
+                UserAccess.KEY, UserAccess.ALL, UserAccess.DISABLED, NotificationChannel.REQUIRED_KEY,
                 ChannelKeys.MATTERMOST_DOMAIN,
                 ChannelKeys.MATTERMOST_BOT_ID,
                 ChannelKeys.MATTERMOST_TOKEN,
@@ -105,7 +105,7 @@ public class AdminSettingsResource {
     private static Set<String> buildBooleanKeys() {
         Set<String> keys = new LinkedHashSet<>(Set.of(
                 ActionTemplates.WATCHERS_ENABLED_KEY,
-                UserAccess.ALL, AdminSettingsService.DELEGATION_ENABLED_KEY, TestingSettings.SELF, TestingSettings.STRIP));
+                UserAccess.ALL, UserAccess.DISABLED, AdminSettingsService.DELEGATION_ENABLED_KEY, TestingSettings.SELF, TestingSettings.STRIP));
         for (Area area : Area.values()) {
             keys.add(area.key());
         }
@@ -532,6 +532,10 @@ public class AdminSettingsResource {
      * полученное значение обратно, и {@code ""} не прошло бы валидацию PUT.
      */
     private String defaultFor(String key, Map<String, String> saved) {
+        if (UserAccess.DISABLED.equals(key)) {
+            return String.valueOf(!"true".equals(saved.get(UserAccess.ALL))
+                    && saved.getOrDefault(UserAccess.KEY, "").isBlank());
+        }
         if (NotificationChannel.REQUIRED_KEY.equals(key)) {
             return "true".equals(saved.get(NotificationChannel.MATTERMOST.enabledKey())) ? "MATTERMOST" : "";
         }

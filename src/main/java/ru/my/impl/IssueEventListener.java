@@ -116,6 +116,7 @@ public class IssueEventListener {
                     event.getIssue() == null ? "?" : event.getIssue().getKey());
             return;
         }
+        if (UserAccess.disabled(adminSettingsService)) return;
         Issue issue = event.getIssue();
         ApplicationUser author = event.getUser();
         // Сохраняются только значения: объект события не должен утекать в рабочий поток.

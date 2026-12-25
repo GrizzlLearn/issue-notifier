@@ -52,3 +52,19 @@ assert.equal((page.match(/class="in-user-row"/g) || []).length, 20);
 const last = renderToStaticMarkup(React.cloneElement(column, { atLimit: true }));
 assert.doesNotMatch(last, /Показать ещё/);
 assert.match(last, /100 совпадениями/);
+
+function mode(value) {
+  return render().props.children[2].find(label => label.key === value).props.children[0].props;
+}
+mode('off').onChange();
+assert.equal(mode('off').checked, true);
+assert.doesNotMatch(markup(), /in-user-columns/);
+assert.match(markup(), /Выключено для всех/);
+assert.equal(values['access.userKeys'], bob.value);
+mode('selected').onChange();
+assert.equal(columns()[0].props.users[0].username, 'bob');
+mode('all').onChange();
+assert.equal(values['access.disabled'], 'false');
+assert.equal(mode('all').checked, true);
+for (const key of Object.keys(values)) delete values[key];
+assert.equal(mode('off').checked, true);
