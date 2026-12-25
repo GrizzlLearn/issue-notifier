@@ -1,30 +1,42 @@
 import React, { useState } from 'react';
-import { PAGE_DATA, hintStyle } from './adminData';
+import { PAGE_DATA, hintStyle, selectedProjectStatuses } from './adminData';
 
 // Закрывающие статусы задаются отдельно для каждого выбранного проекта:
 // в разных workflow закрытие называется по-разному. Строка проекта — кнопка:
 // раскрывается список статусов, выбранные видны чипами и без раскрытия.
 export function ProjectStatusesField({ labels, selected, statuses, disabled, map, onChange, digest, portals, setPortal }) {
-  const [openProject, setOpenProject] = useState(null);
+  const [openProject, setOpenProject] = useState(digest && selected.length === 1 ? selected[0] : null);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const allowed = new Set(PAGE_DATA.projectStatuses?.[openProject] || []);
+  const projectStatuses = statuses.filter(s => allowed.has(s.value));
+  const visibleStatuses = projectStatuses.filter(s => s.label.toLowerCase().includes(query));
+  const count = selected.filter(key => selectedProjectStatuses(key, map).length).length;
   const statusNames = Object.fromEntries(statuses.map(s => [s.value, s.label]));
 
   function toggleStatus(projectKey, statusId, checked) {
-    const current = map[projectKey] || [];
+    const current = selectedProjectStatuses(projectKey, map);
     const next = checked ? [...current, statusId] : current.filter(id => id !== statusId);
     onChange({ ...map, [projectKey]: next });
   }
 
   if (selected.length === 0) {
-    return <div style={hintStyle}>В контексте нет проектов — отметьте их на вкладке «Контекст проектов», чтобы выбрать статусы.</div>;
+    return <div style={hintStyle}>В контексте нет проектов — отметьте их на вкладке «Контексты проектов», чтобы выбрать статусы.</div>;
   }
 
   return (
     <div style={{ marginBottom: 12 }}>
-      <div className="label">{digest ? 'Статусы по проектам' : 'Закрывающие статусы по проектам'}</div>
+      {digest ? (
+        <div style={{ marginBottom: 8 }}>
+          <strong>Проекты и статусы</strong>
+          <div>{count ? `Проектов с выбранными статусами: ${count}.` : 'Статусы не выбраны. Без них рассылка не отправится.'}
+            {' '}{selected.length > 1 && 'Раскройте проект и отметьте нужные статусы.'}</div>
+        </div>
+      ) : <div className="label">Закрывающие статусы по проектам</div>}
 
       <div className="in-status-list">
         {selected.map(key => {
-          const chosen = map[key] || [];
+          const chosen = selectedProjectStatuses(key, map);
           const open = openProject === key;
 
           return (
@@ -34,7 +46,7 @@ export function ProjectStatusesField({ labels, selected, statuses, disabled, map
                 className="in-status-row"
                 aria-expanded={open}
                 disabled={disabled}
-                onClick={() => setOpenProject(open ? null : key)}
+                onClick={() => { setOpenProject(open ? null : key); setSearch(''); }}
               >
                 <span className="in-chevron">▶</span>
                 <span className="in-status-name">{labels[key] || key}</span>
@@ -57,20 +69,31 @@ export function ProjectStatusesField({ labels, selected, statuses, disabled, map
                              value={portals[key] || ''} onChange={e => setPortal(key, e.target.value.trim())} />
                     </label>
                   )}
+                  {!projectStatuses.length && <div style={hintStyle}>
+                    {PAGE_DATA.projectStatuses?.[key] ? 'В процессах проекта нет статусов.' : 'Не удалось загрузить статусы проекта.'}
+                  </div>}
                   <button
+                    disabled={disabled || !projectStatuses.some(st => st.done)}
                     type="button"
                     className="aui-button aui-button-link"
                     style={{ marginBottom: 8, padding: 0 }}
                     onClick={() => onChange({
                       ...map,
                       // дополняем: статус, отмеченный вручную, терять нельзя
-                      [key]: [...new Set([...chosen, ...statuses.filter(st => st.done).map(st => st.value)])],
+                      [key]: [...new Set([...chosen, ...projectStatuses.filter(st => st.done).map(st => st.value)])],
                     })}
                   >
                     Отметить статусы категории «Готово»
                   </button>
+                  {digest && projectStatuses.length > 0 && (
+                    <div style={{ marginBottom: 8 }}>
+                      <input type="search" className="text" aria-label={'Поиск статуса для ' + key}
+                        placeholder="Найти статус" value={search} onChange={e => setSearch(e.target.value)} />
+                      {!visibleStatuses.length && <span> Статусы не найдены</span>}
+                    </div>
+                  )}
                   <div className="in-status-grid">
-                    {statuses.map(s => (
+                    {visibleStatuses.map(s => (
                       <label key={s.value} className="in-check">
                         <input
                           type="checkbox"
@@ -123,8 +146,10 @@ export function selectedRecipients(raw) {
 }
 
 // Кому уходит уведомление: встроенные поля задачи плюс кастомные user picker-поля.
-export function RecipientsField({ raw, disabled, onChange }) {
-  const userFields = PAGE_DATA.userFields || [];
+export function RecipientsField({ raw, disabled, onChange, projects }) {
+  const scope = projects && new Set(projects);
+  const userFields = (PAGE_DATA.userFields || []).filter(field =>
+    !scope || field.global || field.projects?.some(key => scope.has(key)));
   const selected = selectedRecipients(raw);
 
   function toggle(value, checked) {
@@ -152,7 +177,7 @@ export function RecipientsField({ raw, disabled, onChange }) {
 
       <div style={{ marginTop: 8 }}>
         <div style={{ fontWeight: 600, marginBottom: 4 }}>Поля с пользователями</div>
-        {userFields.length === 0 && <div style={hintStyle}>Полей типа «user picker» в инстансе нет.</div>}
+        {userFields.length === 0 && <div style={hintStyle}>Нет доступных полей с пользователями.</div>}
         <div className="in-check-grid">
           {userFields.map(field => (
             <label key={field.value} className="in-check">

@@ -1,6 +1,12 @@
 package ru.my.servlet;
 
 import com.atlassian.jira.config.ConstantsManager;
+import com.atlassian.jira.issue.issuetype.IssueType;
+import com.atlassian.jira.project.Project;
+import com.atlassian.jira.workflow.AssignableWorkflowScheme;
+import com.atlassian.jira.workflow.JiraWorkflow;
+import com.atlassian.jira.workflow.WorkflowManager;
+import com.atlassian.jira.workflow.WorkflowSchemeManager;
 import com.atlassian.jira.issue.CustomFieldManager;
 import com.atlassian.jira.permission.GlobalPermissionKey;
 import com.atlassian.jira.project.ProjectManager;
@@ -21,8 +27,11 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.List;
+import java.util.Set;
+import java.util.Map;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -38,6 +47,8 @@ public class AdminSettingsServletTest {
     @Mock private JiraAuthenticationContext authContext;
     @Mock private GlobalPermissionManager globalPermissionManager;
     @Mock private ProjectManager projectManager;
+    @Mock private WorkflowManager workflows;
+    @Mock private WorkflowSchemeManager schemes;
     @Mock private ConstantsManager constantsManager;
     @Mock private CustomFieldManager customFieldManager;
     @Mock private PluginRetrievalService pluginRetrievalService;
@@ -55,7 +66,7 @@ public class AdminSettingsServletTest {
         when(pluginRetrievalService.getPlugin()).thenReturn(plugin);
         when(plugin.getKey()).thenReturn(PLUGIN_KEY);
         servlet = new AdminSettingsServlet(authContext, globalPermissionManager,
-                projectManager, constantsManager, customFieldManager, pluginRetrievalService);
+                projectManager, workflows, schemes, constantsManager, customFieldManager, pluginRetrievalService);
     }
 
     @Test
@@ -100,5 +111,34 @@ public class AdminSettingsServletTest {
         assertTrue(html.contains("window.ISSUE_NOTIFIER_DATA"));
         assertTrue(html.contains("/download/resources/" + PLUGIN_KEY + ":admin-settings-resources"));
         assertTrue(html.contains("content=\"" + PLUGIN_KEY + ":issue-notifier-admin-link\""));
+    }
+
+    @Test
+    public void projectStatusesFollowOnlyWorkflowsOfAvailableIssueTypes() {
+        Project support = mock(Project.class);
+        Project dev = mock(Project.class);
+        IssueType task = mock(IssueType.class);
+        IssueType bug = mock(IssueType.class);
+        when(task.getId()).thenReturn("1");
+        when(bug.getId()).thenReturn("2");
+        when(support.getKey()).thenReturn("SUP");
+        when(dev.getKey()).thenReturn("DEV");
+        when(support.getIssueTypes()).thenReturn(List.of(task));
+        when(dev.getIssueTypes()).thenReturn(List.of(task, bug));
+        var scheme = mock(AssignableWorkflowScheme.class);
+        when(schemes.getWorkflowSchemeObj(support)).thenReturn(scheme);
+        when(schemes.getWorkflowSchemeObj(dev)).thenReturn(scheme);
+        when(scheme.getActualWorkflow("1")).thenReturn("common");
+        when(scheme.getActualWorkflow("2")).thenReturn("bugs");
+        var common = mock(JiraWorkflow.class);
+        var bugs = mock(JiraWorkflow.class);
+        when(workflows.getWorkflow("common")).thenReturn(common);
+        when(workflows.getWorkflow("bugs")).thenReturn(bugs);
+        when(common.getLinkedStatusIds()).thenReturn(Set.of("11", "12"));
+        when(bugs.getLinkedStatusIds()).thenReturn(Set.of("12", "13"));
+
+        assertEquals(Map.of("SUP", Set.of("11", "12"), "DEV", Set.of("11", "12", "13")),
+                servlet.projectStatuses(List.of(support, dev)));
+        verify(workflows).getWorkflow("common");
     }
 }

@@ -27,8 +27,8 @@ export function examples(action, ch) {
     const title = daily ? 'Напоминание о задачах без комментариев' : 'Ежемесячная сводка по задачам';
     const lines = [
       (daily ? '⏰ ' : '📊 ') + (markdown ? '*' + title + '*' : '<b>' + title + '</b>'),
-      daily ? 'Уважаемый {assignee}! У вас есть задачи, в которых нет комментариев за последние сутки:'
-        : 'Уважаемый {user}! Вот ваши закрытые задачи, ожидающие вашего подтверждения:',
+      daily ? 'Уважаемый {recipient}! У вас есть задачи, в которых нет комментариев за последние сутки:'
+        : 'Уважаемый {recipient}! Вот ваши закрытые задачи, ожидающие вашего подтверждения:',
       '', '{list_of_tasks}',
       daily ? '📌 Пожалуйста, обновите статус или добавьте комментарий по каждой задаче.'
         : '🔗 Пожалуйста, подтвердите выполнение работ или обновите статусы.',
@@ -89,15 +89,24 @@ function Example({ title, text, insert }) {
 }
 
 export function TemplateGuide({ action, ch, values, setValue }) {
+  const digest = action.key === 'monthlySummary' || action.key === 'dailyReminder';
+  const blocks = digest ? [
+    ...(ch.subjectKey ? [[ch.subjectKey, 'Тема письма', 'Сводка по задачам']] : []),
+    [ch.templateKey, 'Краткая сводка', ['Здравствуйте, {recipient}!', '', '{list_of_tasks}'].join(ch.channel === 'EMAIL' ? '<br>' : '\n')],
+    ...['dailyReminder', 'monthlySummary'].map(key => [
+      ch.templateKey, key === 'dailyReminder' ? 'Напоминание исполнителям' : 'Сводка авторам',
+      examples({ key }, { ...ch, subjectKey: null })[0][2],
+    ]),
+  ] : examples(action, ch);
   return (
     <div className="in-template-guide">
-      <h2>{action.title} · {names[ch.channel]}</h2>
+      <h2>{digest ? 'Рассылки' : action.title} · {names[ch.channel]}</h2>
       <p>{ch.channel === 'MATTERMOST' ? 'Используйте Markdown для ссылок и выделения текста.'
         : ch.channel === 'EMAIL' ? 'Тема письма — обычный текст, тело — HTML.'
           : 'Используйте HTML Telegram. Для новой строки нажмите Enter вместо тега <br>.'}</p>
       <p>Пишите имена переменных в фигурных скобках. При отправке плагин подставит данные задачи.</p>
-      {examples(action, ch).map(([key, title, text]) => (
-        <Example key={key} title={title} text={text}
+      {blocks.map(([key, title, text]) => (
+        <Example key={title} title={title} text={text}
                  insert={setValue && !values[key] ? () => setValue(key, text) : null} />
       ))}
       {ch.templateKeyNoText && <p>Если текст комментария скрыт, используется второй вариант сообщения.
@@ -105,10 +114,10 @@ export function TemplateGuide({ action, ch, values, setValue }) {
       <h3>Доступные переменные</h3>
       <dl>{action.placeholders.map(name => (
         <React.Fragment key={name}>
-          <dt><code>{placeholderText(name)}</code></dt><dd>{descriptions[name] || name}</dd>
+          <dt><code>{placeholderText(name)}</code></dt><dd>{digest && name === 'recipient' ? 'имя получателя рассылки' : descriptions[name] || name}</dd>
         </React.Fragment>
       ))}</dl>
-      <p>Шаблоны общие для всех контекстов. Если тело сообщения пустое, отправки не будет.</p>
+      <p>{digest ? 'Включите {list_of_tasks} в текст сообщения. В теме письма список задач недоступен.' : 'Если тело сообщения пустое, отправки не будет.'}</p>
     </div>
   );
 }
@@ -135,7 +144,7 @@ export default function TemplateHelp(props) {
   }
   return (
     <>
-      <a href={url.href} target="_blank" rel="noopener noreferrer" onClick={open}
+      <a className="aui-button" href={url.href} target="_blank" rel="noopener noreferrer" onClick={open}
          aria-haspopup="dialog">Примеры</a>
       <dialog className="in-template-dialog" ref={dialog} onKeyDown={handleKeyDown}
               onClose={() => setVisible(false)} aria-label="Примеры шаблонов">

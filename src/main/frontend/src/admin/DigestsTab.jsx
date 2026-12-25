@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle } from './adminData';
+import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle, selectedProjectStatuses } from './adminData';
 import { RecipientsField, ProjectStatusesField } from './RecipientFields';
 import { examples } from './TemplateHelp';
+import TemplateFields, { activeChannels } from './TemplateFields';
 
 const weekdays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
 
@@ -20,8 +21,7 @@ export function createRule(preset) {
   for (const channel of Object.keys(channels)) {
     const example = action ? examples(action, { channel, templateKey: 'body' })[0][2]
       : 'Здравствуйте, {recipient}!\n\n{list_of_tasks}';
-    templates[channel] = example.replace('{assignee}', '{recipient}').replace('{user}', '{recipient}')
-      .replace(/\n/g, channel === 'EMAIL' ? '<br>' : '\n');
+    templates[channel] = example.replace(/\n/g, channel === 'EMAIL' ? '<br>' : '\n');
   }
   return {
     name: action?.title || 'Новая рассылка', enabled: false, day: monthly ? 1 : 0, weekday: 0, time: '10:00',
@@ -31,7 +31,20 @@ export function createRule(preset) {
 }
 
 function RuleEditor({ rule, patch, selected, values, remove, copy }) {
-  const [channel, setChannel] = useState(values['delivery.requiredChannel'] || 'MATTERMOST');
+  const action = PAGE_DATA.actions.find(a => a.key === 'monthlySummary');
+  const liveChannels = activeChannels(action, values).map(ch => ch.subjectKey
+    ? { ...ch, subjectDefault: rule.name } : ch);
+  const templateValues = { 'delivery.requiredChannel': values['delivery.requiredChannel'] };
+  for (const ch of liveChannels) {
+    templateValues[ch.templateKey] = rule.templates[ch.channel];
+    if (ch.subjectKey) templateValues[ch.subjectKey] = rule.subject;
+  }
+  function updateTemplate(key, text) {
+    const ch = liveChannels.find(item => item.templateKey === key);
+    if (ch) patch({ templates: { ...rule.templates, [ch.channel]: text } });
+    else if (liveChannels.some(item => item.subjectKey === key)) patch({ subject: text });
+  }
+  const activeProjects = selected.filter(key => selectedProjectStatuses(key, rule.statuses).length);
   const repeat = rule.weekday ? 'week' : rule.day ? 'month' : 'day';
   return (
     <div className="in-action-body">
@@ -58,7 +71,6 @@ function RuleEditor({ rule, patch, selected, values, remove, copy }) {
         <label>Время Jira <input type="time" required value={rule.time} onChange={e => patch({ time: e.target.value })} /></label>
         {rule.day > 28 && <span style={hintStyle}>В месяце без этого числа запуск пропускается.</span>}
       </div>
-      <RecipientsField raw={rule.recipients} onChange={recipients => patch({ recipients })} />
       <div style={row}>
         <label>Какие задачи включать <select className="select" value={rule.missingComment ? 'missing' : 'all'}
           onChange={e => patch({ missingComment: e.target.value === 'missing' })}>
@@ -75,23 +87,10 @@ function RuleEditor({ rule, patch, selected, values, remove, copy }) {
       <ProjectStatusesField digest selected={selected} labels={PROJECT_LABELS} statuses={PAGE_DATA.statuses}
         map={rule.statuses} onChange={statuses => patch({ statuses })} portals={rule.portal ? rule.portalIds : null}
         setPortal={(key, id) => patch({ portalIds: { ...rule.portalIds, [key]: id } })} />
-      <div style={row}>
-        <strong>Сообщение</strong>
-        {Object.entries(channels).map(([key, title]) => (
-          <button type="button" className={'aui-button' + (channel === key ? ' aui-button-primary' : '')}
-            key={key} onClick={() => setChannel(key)}>{title}{values['delivery.requiredChannel'] === key ? ' *' : ''}</button>
-        ))}
-      </div>
-      {channel === 'EMAIL' && <label>Тема письма <input className="text" value={rule.subject}
-        placeholder={rule.name} onChange={e => patch({ subject: e.target.value })} /></label>}
-      <textarea className="textarea" rows={8} style={{ width: '100%', maxWidth: 'none' }}
-        aria-label={'Сообщение ' + channels[channel]} value={rule.templates[channel] || ''}
-        onChange={e => patch({ templates: { ...rule.templates, [channel]: e.target.value } })} />
-      <div style={hintStyle}>
-        {'{recipient} — имя получателя, {list_of_tasks} — список задач со ссылками. '}
-        {channel === 'MATTERMOST' ? 'Markdown. ' : 'HTML. '}
-        * Обязательный канал. Пустой шаблон отключает отправку по дополнительному каналу.
-      </div>
+      <RecipientsField raw={rule.recipients} projects={activeProjects.length ? activeProjects : selected}
+        onChange={recipients => patch({ recipients })} />
+      <TemplateFields digest action={action} channels={liveChannels} prefix="digest"
+        values={templateValues} setValue={updateTemplate} />
       <div style={row}>
         <button type="button" className="aui-button" onClick={copy}>Создать копию</button>
         <button type="button" className="aui-button aui-button-link" onClick={remove}>Удалить рассылку</button>

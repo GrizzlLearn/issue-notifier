@@ -13,6 +13,8 @@ import ru.my.model.NotificationChannel;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 
 /**
@@ -48,7 +50,13 @@ public final class AdminPageData {
      */
     public static String toJson(Collection<Project> projects, Collection<Status> statuses,
                                 Collection<CustomField> customFields,
-                                Collection<ProjectCategory> categories) {
+                                Collection<ProjectCategory> categories, Map<String, Set<String>> projectStatuses) {
+        StringJoiner projectStatusesJson = new StringJoiner(",", "{", "}");
+        projectStatuses.forEach((key, ids) -> {
+            StringJoiner values = new StringJoiner(",", "[", "]");
+            ids.forEach(id -> values.add(JsonUtil.jsonString(id)));
+            projectStatusesJson.add(JsonUtil.jsonString(key) + ":" + values);
+        });
         StringJoiner projectsJson = new StringJoiner(",", "[", "]");
         projects.stream()
                 .sorted(Comparator.comparing(Project::getName, String.CASE_INSENSITIVE_ORDER))
@@ -110,11 +118,7 @@ public final class AdminPageData {
                 .filter(cf -> cf.getCustomFieldType() != null
                         && cf.getCustomFieldType().getKey().contains(USER_PICKER_TYPE))
                 .sorted(Comparator.comparing(CustomField::getName, String.CASE_INSENSITIVE_ORDER))
-                .forEach(cf -> userFieldsJson.add("{"
-                        + "\"value\":" + JsonUtil.jsonString(cf.getId())
-                        + ",\"label\":" + JsonUtil.jsonString(cf.getName())
-                        + ",\"scope\":" + JsonUtil.jsonString(fieldScope(cf))
-                        + "}"));
+                .forEach(cf -> userFieldsJson.add(userFieldJson(cf)));
 
         StringJoiner categoriesJson = new StringJoiner(",", "[", "]");
         categories.stream()
@@ -125,25 +129,24 @@ public final class AdminPageData {
                         + "}"));
 
         return "{\"projects\":" + projectsJson
+                + ",\"projectStatuses\":" + projectStatusesJson
                 + ",\"categories\":" + categoriesJson
                 + ",\"statuses\":" + statusesJson
                 + ",\"userFields\":" + userFieldsJson
                 + ",\"actions\":" + actionsJson + "}";
     }
 
-    /**
-     * Где поле доступно: одноимённые поля из разных схем — это разные id,
-     * поэтому без области их в списке не различить. Пустой список связанных
-     * проектов означает глобальный контекст.
-     */
-    private static String fieldScope(CustomField field) {
-        List<Project> associated = field.getAssociatedProjectObjects();
-        if (associated.isEmpty()) {
-            return "все проекты";
-        }
-        StringJoiner keys = new StringJoiner(", ");
-        associated.forEach(p -> keys.add(p.getKey()));
-        return keys.toString();
+    /** Область поля передаём отдельно от подписи, чтобы фильтровать по точным ключам проектов. */
+    private static String userFieldJson(CustomField field) {
+        boolean global = field.isAllProjects();
+        List<String> projects = global ? List.of() : field.getAssociatedProjectObjects().stream()
+                .map(Project::getKey).distinct().sorted().toList();
+        StringJoiner keys = new StringJoiner(",", "[", "]");
+        projects.forEach(key -> keys.add(JsonUtil.jsonString(key)));
+        return "{\"value\":" + JsonUtil.jsonString(field.getId())
+                + ",\"label\":" + JsonUtil.jsonString(field.getName())
+                + ",\"scope\":" + JsonUtil.jsonString(global ? "все проекты" : String.join(", ", projects))
+                + ",\"global\":" + global + ",\"projects\":" + keys + "}";
     }
 
     /**

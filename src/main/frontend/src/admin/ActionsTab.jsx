@@ -1,7 +1,7 @@
 import React from 'react';
 import { RecipientsField, ProjectStatusesField, selectedRecipients } from './RecipientFields';
-import TemplateHelp, { placeholderText } from './TemplateHelp';
-import { visibleActions, PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle } from './adminData';
+import TemplateFields, { activeChannels } from './TemplateFields';
+import { visibleActions, PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle, selectedProjectStatuses } from './adminData';
 
 // Положительный ключ: пустая настройка — не уведомляем (рассылка по всем полям шумная).
 const WATCHERS_ENABLED_KEY = 'features.watchers';
@@ -30,11 +30,6 @@ const COMMENT_TEXT_MODES = [
   ['user', 'Пусть каждый выбирает сам', 'В настройках пользователя появляется галка.'],
 ];
 const CLOSED_ACTION = 'closed';
-const CHANNEL_TITLES = { MATTERMOST: 'Mattermost', TELEGRAM: 'Telegram', EMAIL: 'Email (тело письма — разметка HTML)' };
-
-// Ключ флага канала — как в AdminSettingsServiceImpl: имя канала в нижнем регистре + ".enabled".
-const isChannelOn = (values, channel) => values[channel.toLowerCase() + '.enabled'] === 'true';
-
 const parseKeys = raw => (raw || '').split(',').filter(Boolean);
 
 // Настройка действия в контексте; записи нет — действие выключено, как на бэкенде.
@@ -66,12 +61,12 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
       {actions.map(action => {
         const setting = contextAction(context, action.key);
         const enabled = setting.enabled;
-        const liveChannels = action.channels.filter(ch => isChannelOn(values, ch.channel));
+        const liveChannels = activeChannels(action, values);
         const noTemplates = liveChannels.every(ch => !(values[ch.templateKey] || '').trim());
         const noRecipients = action.recipientsConfigurable
           && selectedRecipients(setting.recipients).length === 0;
         const noStatuses = action.key === CLOSED_ACTION
-          && Object.values(context.closedStatuses || {}).every(ids => !ids || ids.length === 0);
+          && !selected.some(key => selectedProjectStatuses(key, context.closedStatuses || {}).length);
 
         const missingRequired = liveChannels.some(ch => ch.channel === values['delivery.requiredChannel']
           && (errors[ch.templateKey] || errors[ch.templateKeyNoText]));
@@ -117,11 +112,9 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
                 </div>
               )}
 
-              {enabled && noTemplates && (
+              {enabled && liveChannels.length > 0 && noTemplates && (
                 <div className="aui-message aui-message-warning" style={{ marginBottom: 12 }}>
-                  {liveChannels.length === 0
-                    ? 'Все каналы отключены на вкладке «Каналы» — уведомления по этому действию отправляться не будут.'
-                    : 'Шаблоны не заданы — уведомления по этому действию отправляться не будут.'}
+                  Шаблоны не заданы — уведомления по этому действию не отправятся.
                 </div>
               )}
 
@@ -156,86 +149,8 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
                 />
               )}
 
-              {action.channels.map(ch => {
-                const channelOff = !isChannelOn(values, ch.channel);
-                const readOnly = channelOff || !enabled;
-
-                return (
-                  <div key={ch.templateKey} className="field-group" style={{ marginBottom: 12 }}>
-                    <div className="in-example-row">
-                      <label className="label" htmlFor={`${context.id}-${ch.templateKey}`}>
-                        {CHANNEL_TITLES[ch.channel] || ch.channel}
-                        {channelOff && <span style={{ ...hintStyle, marginLeft: 8, fontWeight: 'normal' }}>канал отключён</span>}
-                      </label>
-                      <TemplateHelp action={action} ch={ch} values={values} setValue={readOnly ? null : setValue} />
-                    </div>
-                    {ch.subjectKey && (
-                      <>
-                        <input
-                          id={`${context.id}-${ch.subjectKey}`}
-                          className="text"
-                          type="text"
-                          placeholder={ch.subjectDefault}
-                          value={values[ch.subjectKey] || ''}
-                          readOnly={readOnly}
-                          onChange={readOnly ? undefined : e => setValue(ch.subjectKey, e.target.value)}
-                          aria-invalid={Boolean(errors[ch.subjectKey])}
-                          aria-label="Тема письма"
-                          style={{ width: '100%', marginBottom: 6 }}
-                        />
-                        {errors[ch.subjectKey] && (
-                          <div className="in-field-error">{errors[ch.subjectKey]}</div>
-                        )}
-                        <div style={hintStyle}>
-                          Тема письма. Пусто — {ch.subjectDefault}
-                        </div>
-                      </>
-                    )}
-                    <textarea
-                      id={`${context.id}-${ch.templateKey}`}
-                      className="textarea"
-                      rows={3}
-                      value={values[ch.templateKey] || ''}
-                      readOnly={readOnly}
-                      onChange={readOnly ? undefined : e => setValue(ch.templateKey, e.target.value)}
-                      aria-invalid={Boolean(errors[ch.templateKey])}
-                    />
-                    {errors[ch.templateKey] && (
-                      <div className="in-field-error">{errors[ch.templateKey]}</div>
-                    )}
-
-                    {ch.templateKeyNoText && (
-                      <>
-                        <label className="label" htmlFor={`${context.id}-${ch.templateKeyNoText}`} style={{ marginTop: 8 }}>
-                          {(CHANNEL_TITLES[ch.channel] || ch.channel) + ' — без текста комментария'}
-                        </label>
-                        <textarea
-                          id={`${context.id}-${ch.templateKeyNoText}`}
-                          className="textarea"
-                          rows={2}
-                          value={values[ch.templateKeyNoText] || ''}
-                          readOnly={readOnly}
-                          onChange={readOnly ? undefined : e => setValue(ch.templateKeyNoText, e.target.value)}
-                          aria-invalid={Boolean(errors[ch.templateKeyNoText])}
-                        />
-                        {errors[ch.templateKeyNoText] && (
-                          <div className="in-field-error">{errors[ch.templateKeyNoText]}</div>
-                        )}
-                        <div style={hintStyle}>
-                          Уходит, когда текст отправлять нельзя: запрет в «Тексте комментариев» выше,
-                          личная настройка получателя или комментарий с ограничением по группе или роли.
-                          Плейсхолдер {'{comment}'} в нём остаётся пустым.
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-
-              <div style={hintStyle}>
-                Шаблоны и тема письма действуют только в этом контексте. Доступные плейсхолдеры:{' '}
-                {action.placeholders.map(placeholderText).join(', ')}
-              </div>
+              <TemplateFields action={action} channels={liveChannels} prefix={context.id}
+                values={values} setValue={setValue} errors={errors} readOnly={!enabled} />
             </div>
           </details>
         );

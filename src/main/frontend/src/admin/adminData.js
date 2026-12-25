@@ -28,3 +28,9 @@ export function visibleActions(values) {
   return (PAGE_DATA.actions || []).filter(action => !['dailyReminder', 'monthlySummary'].includes(action.key) && (action.key === 'mention'
     || values[`features.${action.key}`] === 'true'));
 }
+
+// Ранее выбранный статус может исчезнуть из опубликованного workflow.
+export function selectedProjectStatuses(key, map) {
+  const available = PAGE_DATA.projectStatuses?.[key] || [];
+  return (map[key] || []).filter(id => available.includes(id));
+}

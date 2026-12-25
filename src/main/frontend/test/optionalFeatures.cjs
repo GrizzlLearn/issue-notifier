@@ -19,7 +19,7 @@ const help = {};
 vm.runInNewContext(babel.transformFileSync(path.join(__dirname, '../src/admin/TemplateHelp.jsx'), {
   configFile: false, babelrc: false,
   presets: [require.resolve('@babel/preset-env'), require.resolve('@babel/preset-react')],
-}).code, { exports: help, require });
+}).code, { exports: help, require, URL, window: { location: { href: 'https://jira.example/admin' } } });
 assert.equal(help.placeholderText('author.email'), '{author}.{email}');
 const fields = {};
 const modules = { react: React, './TemplateHelp': help, './adminData': data, './RecipientFields': fields };
@@ -31,6 +31,8 @@ function loadComponent(name, target) {
   vm.runInNewContext(code, { exports: target, require: key => modules[key] });
 }
 loadComponent('RecipientFields', fields);
+modules['./TemplateFields'] = {};
+loadComponent('TemplateFields', modules['./TemplateFields']);
 const tab = {};
 vm.runInNewContext(compiled, { exports: tab, require: name => modules[name] });
 const contexts = [{ id: 'default', actions: { commentAdded: { enabled: true } } }];
@@ -70,3 +72,64 @@ assert.match(html, /Еженедельно · Пятница в 10:00/);
 assert.match(html, /Ежедневно в 10:00/);
 assert.match(html, /1-го числа каждого месяца в 10:00/);
 assert.doesNotMatch(render({ 'features.dailyReminder': 'true' }), /Daily/);
+
+data.PAGE_DATA.userFields = [
+  { value: 'customfield_1', label: 'Общее поле', global: true, projects: [] },
+  { value: 'customfield_2', label: 'Команда поддержки', projects: ['SUP', 'ITSD'] },
+  { value: 'customfield_3', label: 'Чужой проект', projects: ['ITSD2'] },
+  { value: 'customfield_4', label: 'Без контекста', projects: [] },
+];
+const recipients = renderToStaticMarkup(React.createElement(fields.RecipientsField,
+  { projects: ['ITSD'], raw: 'assignee' }));
+assert.match(recipients, /Общее поле/);
+assert.match(recipients, /Команда поддержки/);
+assert.doesNotMatch(recipients, /Чужой проект|Без контекста/);
+data.PAGE_DATA.projectStatuses = { ITSD: ['11'], DEV: ['12'] };
+const statuses = renderToStaticMarkup(React.createElement(fields.ProjectStatusesField, {
+  digest: true, selected: ['ITSD'], labels: {}, statuses: [{ value: '11', label: 'Reporter Review' }, { value: '12', label: 'DEV only', done: true }],
+  map: { ITSD: ['12'] },
+}));
+assert.match(statuses, /Найти статус/);
+assert.match(statuses, /Reporter Review/);
+assert.doesNotMatch(statuses, /DEV only/);
+assert.deepEqual(data.selectedProjectStatuses('DEV', { DEV: ['11', '12'] }), ['12']);
+assert.deepEqual(data.selectedProjectStatuses('UNKNOWN', { UNKNOWN: ['11'] }), []);
+assert.match(statuses, /Без них рассылка не отправится/);
+for (const channel of ['TELEGRAM', 'MATTERMOST', 'EMAIL']) {
+  const guide = renderToStaticMarkup(React.createElement(help.TemplateGuide, {
+    action: { key: 'monthlySummary', placeholders: ['recipient', 'list_of_tasks'] },
+    ch: { channel, templateKey: 'body', subjectKey: channel === 'EMAIL' ? 'subject' : null },
+    values: {}, setValue() {},
+  }));
+  assert.match(guide, /Напоминание исполнителям/);
+  assert.match(guide, /Сводка авторам/);
+  assert.match(guide, /Вставить в пустое поле/);
+  assert.doesNotMatch(guide, /\{assignee}/);
+}
+
+const catalog = [
+  { channel: 'MATTERMOST', templateKey: 'mm' },
+  { channel: 'TELEGRAM', templateKey: 'tg' },
+  { channel: 'EMAIL', templateKey: 'mail', subjectKey: 'subject', subjectDefault: 'Тема' },
+];
+actions[0].channels = catalog;
+const enabled = { 'mattermost.enabled': 'true', 'email.enabled': 'true', 'telegram.enabled': 'false' };
+const activeHtml = render(enabled);
+assert.match(activeHtml, /Mattermost/);
+assert.match(activeHtml, /Тема письма/);
+assert.doesNotMatch(activeHtml, /Telegram|default-tg/);
+assert.match(activeHtml, /на вкладке «Каналы»/);
+assert.match(render({}), /Нет активных каналов/);
+assert.doesNotMatch(render({}), /<textarea/);
+const shared = modules['./TemplateFields'];
+const digestAction = { key: 'monthlySummary', channels: catalog, placeholders: ['recipient', 'list_of_tasks'] };
+const digestHtml = renderToStaticMarkup(React.createElement(shared.default, {
+  digest: true, prefix: 'digest', action: digestAction, channels: shared.activeChannels(digestAction, enabled),
+  values: { mm: 'Первый текст', mail: 'Второй текст', tg: 'Скрытый текст', subject: 'Тема сводки' },
+}));
+assert.equal(digestHtml.match(/<textarea/g).length, 2);
+assert.equal(digestHtml.match(/>Примеры</g).length, 3);
+assert.match(digestHtml, /Первый текст/);
+assert.match(digestHtml, /Второй текст/);
+assert.match(digestHtml, /Тема сводки/);
+assert.doesNotMatch(digestHtml, /Скрытый текст|Telegram/);
