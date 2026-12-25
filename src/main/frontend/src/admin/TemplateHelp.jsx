@@ -19,10 +19,13 @@ const descriptions = {
   assignee: 'исполнитель', status: 'новый статус',
 };
 
+// В метаданных свойство записано как author.email, в тексте шаблона — {author}.{email}.
 export function placeholderText(name) {
   return '{' + name.replace('.', '}.{') + '}';
 }
 
+// Каждый пример содержит ключ поля, подпись и текст. По ключу форма определяет,
+// куда вставить пример, даже если рядом есть тема и два варианта сообщения.
 export function examples(action, ch) {
   const markdown = ch.channel === 'MATTERMOST';
   const email = ch.channel === 'EMAIL';
@@ -152,6 +155,8 @@ export default function TemplateHelp(props) {
     e.currentTarget.close();
   }
 
+  // Обычный клик открывает диалог. Для открытия в новой вкладке и браузеров
+  // без showModal сохраняем стандартное поведение ссылки.
   function open(e) {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !dialog.current?.showModal) return;
     e.preventDefault();

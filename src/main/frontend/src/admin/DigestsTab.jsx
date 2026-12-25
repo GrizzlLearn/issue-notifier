@@ -6,6 +6,8 @@ import TemplateFields, { activeChannels } from './TemplateFields';
 
 const weekdays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
 
+// В правиле ноль означает, что соответствующая часть расписания не задана.
+// Два нуля дают ежедневный запуск. Дни недели нумеруются с понедельника (1).
 function scheduleLabel(rule) {
   if (rule.weekday) return 'Еженедельно · ' + weekdays[rule.weekday - 1];
   return rule.day ? rule.day + '-го числа каждого месяца' : 'Ежедневно';
@@ -14,6 +16,8 @@ function scheduleLabel(rule) {
 const channels = { MATTERMOST: 'Mattermost', TELEGRAM: 'Telegram', EMAIL: 'Email' };
 const row = { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', margin: '12px 0' };
 
+// Заполняем даже выключенные каналы, чтобы при их подключении у правила уже
+// был пример текста. Саму рассылку администратор включает отдельно.
 export function createRule(preset) {
   const action = PAGE_DATA.actions.find(a => a.key === preset);
   const monthly = preset === 'monthlySummary';
@@ -31,9 +35,13 @@ export function createRule(preset) {
 }
 
 function RuleEditor({ rule, patch, selected, values, remove, copy }) {
+  // Все расписания используют один набор полей шаблона. Периодичность берём
+  // из правила, поэтому выбор monthlySummary здесь не задаёт частоту отправки.
   const action = PAGE_DATA.actions.find(a => a.key === 'monthlySummary');
   const liveChannels = activeChannels(action, values).map(ch => ch.subjectKey
     ? { ...ch, subjectDefault: rule.name } : ch);
+  // TemplateFields обращается к полям по ключам действия, а правило хранит тексты
+  // по каналам и тему отдельно. Обратное преобразование выполняет updateTemplate.
   const templateValues = { 'delivery.requiredChannel': values['delivery.requiredChannel'] };
   for (const ch of liveChannels) {
     templateValues[ch.templateKey] = rule.templates[ch.channel];
@@ -45,6 +53,8 @@ function RuleEditor({ rule, patch, selected, values, remove, copy }) {
     else if (liveChannels.some(item => item.subjectKey === key)) patch({ subject: text });
   }
   const needsPortal = portalSources(rule).length > 0;
+  // Пока статусы не выбраны, предлагаем поля всех проектов контекста. Затем
+  // ограничиваем выбор полями проектов, участвующих в рассылке.
   const activeProjects = selected.filter(key => selectedProjectStatuses(key, rule.statuses).length);
   const repeat = rule.weekday ? 'week' : rule.day ? 'month' : 'day';
   return (

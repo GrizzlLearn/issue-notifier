@@ -162,6 +162,8 @@ export default function AdminApp() {
     }
     setSaving(true); setError(null); setSuccess(false);
     try {
+      // Когда меняются и контексты, и общие настройки, отправляем их одним запросом.
+      // Для следующей правки берём список и ETag из одного ответа сервера.
       if (contextsDirty) {
         const fresh = await saveContexts(contextsToSave, contextsEtag, payload);
         setContexts(fresh.contexts);

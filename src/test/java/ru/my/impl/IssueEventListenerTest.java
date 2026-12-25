@@ -175,6 +175,7 @@ public class IssueEventListenerTest {
     @Test
     public void commentWithMentionNotifiesMentionedUser() {
         ApplicationUser mentioned = mock(ApplicationUser.class);
+        org.mockito.Mockito.when(mentioned.getDisplayName()).thenReturn("Иван Петров");
         org.mockito.Mockito.when(userManager.getUserByName("ipetrov")).thenReturn(mentioned);
 
         org.mockito.Mockito.when(notificationService.processAction(
@@ -184,7 +185,9 @@ public class IssueEventListenerTest {
         route(commentEvent("[~ipetrov] посмотри пожалуйста"));
 
         verify(notificationService).processAction(
-                any(), any(), eq(NotificationAction.MENTION), eq(List.of(mentioned)), anyMap(), any(), any(), any(DeliveryProgress.class));
+                any(), any(), eq(NotificationAction.MENTION), eq(List.of(mentioned)),
+                org.mockito.ArgumentMatchers.argThat(values -> "@Иван Петров посмотри пожалуйста".equals(values.get("comment"))),
+                any(), any(), any(DeliveryProgress.class));
         // упомянутый уже уведомлён — в рассылке о комментарии он исключён
         verify(notificationService).processAction(
                 any(), any(), eq(NotificationAction.COMMENT_ADDED), eq(List.of()), anyMap(),

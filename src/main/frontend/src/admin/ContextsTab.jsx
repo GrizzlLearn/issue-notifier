@@ -269,6 +269,8 @@ export default function ContextsTab({ contexts, setContexts }) {
       ...contexts.filter(c => c.id === DEFAULT_CONTEXT)]);
   }
 
+  // Встроенный контекст есть даже при первой установке. Подсказку показываем,
+  // пока администратор не добавил свой первый контекст.
   const explicit = contexts.filter(c => c.id !== DEFAULT_CONTEXT);
 
   return (

@@ -24,6 +24,8 @@ export default function DiagnosticsTab({ values, setValue }) {
 
       {LOG_AREAS.map(([key, label, hint]) => {
         const checked = values[key] === 'true';
+        // Общий режим включает все разделы, но сохраняет индивидуальный выбор.
+        // После его отключения снова действуют прежние флажки.
         const overridden = all && key !== 'logging.verbose';
         return (
           <div key={key} className="field-group" style={{ marginBottom: 12 }}>

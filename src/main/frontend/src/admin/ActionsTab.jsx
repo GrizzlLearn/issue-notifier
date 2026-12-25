@@ -41,6 +41,8 @@ function contextAction(context, actionKey) {
 // Пока действие выключено, остальные его настройки задизейблены — иначе непонятно,
 // работает ли уже настроенное.
 function ActionsPanel({ actions, labels, context, contexts, statuses, values: globalValues, setContext, errors }) {
+  // Старые контексты читают общие шаблоны. Правки сохраняем только в текущем
+  // контексте, иначе они затронут и остальные проекты.
   const values = { ...globalValues, ...context.templates };
   function setValue(key, value) {
     setContext({ ...context, templates: { ...context.templates, [key]: value } });
@@ -48,6 +50,8 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
 
   const selected = contextProjects(context, contexts);
   const jsmProjects = selected.filter(key => PAGE_DATA.projects.some(p => p.value === key && p.serviceDesk));
+  // При первом переключении задаём получателей, но оставляем действия выключенными.
+  // Повторное переключение должно сохранить выбор администратора, включая пустой список.
   function splitComments(checked) {
     const next = { ...context.actions };
     for (const [key, recipients] of [['externalComment', 'reporter,assignee'], ['internalComment', 'assignee']]) {

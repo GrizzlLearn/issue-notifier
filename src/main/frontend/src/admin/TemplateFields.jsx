@@ -4,6 +4,8 @@ import { hintStyle } from './adminData';
 
 const titles = { MATTERMOST: 'Mattermost', TELEGRAM: 'Telegram', EMAIL: 'Email (тело письма — разметка HTML)' };
 
+// Учитываем несохранённые изменения на вкладке каналов. Скрытие редактора
+// не должно удалять уже настроенный текст отключённого канала.
 export function activeChannels(action, settings) {
   return action.channels.filter(ch => settings[ch.channel.toLowerCase() + '.enabled'] === 'true');
 }
@@ -22,6 +24,8 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
         const title = titles[ch.channel] || ch.channel;
         const required = values['delivery.requiredChannel'] === ch.channel;
         function field(key, label, rows) {
+          // Один ключ шаблона встречается в нескольких контекстах. Префикс связывает
+          // подпись с полем именно в этой форме.
           const id = prefix + '-' + key;
           const props = {
             id, value: values[key] || '', readOnly,

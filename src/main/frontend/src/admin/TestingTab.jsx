@@ -1,6 +1,8 @@
 import React from 'react';
 
 export default function TestingTab({ values, setValue }) {
+  // Тестовые флажки действуют только на стенде. Если окружение ещё не задано,
+  // показываем форму в режиме продакшена.
   const stage = values['testing.environment'] === 'stage';
   const strip = values['testing.stripPrefix'] === 'true';
   const prefix = values['testing.prefix'] || 'stg';

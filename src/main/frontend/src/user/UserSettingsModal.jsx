@@ -154,6 +154,8 @@ function useSaveSettings(settings, onSaved, saving, setSaving) {
   return { error, success, save };
 }
 
+// При отключении личных уведомлений обязательный канал администратора
+// остаётся активным. Его нельзя снять в личных настройках.
 function activeChannels(settings) {
   if (settings.enabled === false) return settings.requiredChannel ? [settings.requiredChannel] : [];
   return settings.channels ?? [];

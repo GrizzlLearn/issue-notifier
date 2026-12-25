@@ -8,6 +8,8 @@ export function ProjectStatusesField({ labels, selected, statuses, disabled, map
   const [openProject, setOpenProject] = useState(digest && selected.length === 1 ? selected[0] : null);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
+  // Общий справочник даёт названия статусов. Допустимые ID берём из рабочих
+  // процессов открытого проекта, даже если в контексте несколько проектов.
   const allowed = new Set(PAGE_DATA.projectStatuses?.[openProject] || []);
   const projectStatuses = statuses.filter(s => allowed.has(s.value));
   const visibleStatuses = projectStatuses.filter(s => s.label.toLowerCase().includes(query));
@@ -159,6 +161,8 @@ export function RecipientLinks({ rule, patch }) {
   for (const field of PAGE_DATA.userFields || []) {
     names.set(field.value, field.label + ' · ID ' + field.value.replace(/^customfield_/, ''));
   }
+  // Сохраняем тип ссылки для поля или роли. Конкретные пользователи станут
+  // известны только при обработке задач на сервере.
   function change(source, portal) {
     patch({ portalRecipients: sources.filter(key => key === source ? portal : portals.includes(key)) });
   }
@@ -184,6 +188,8 @@ export function RecipientLinks({ rule, patch }) {
 
 // Кому уходит уведомление: встроенные поля задачи плюс кастомные user picker-поля.
 export function RecipientsField({ raw, disabled, onChange, projects }) {
+  // Без ограничения по проектам показываем все поля. Явно переданный пустой
+  // список оставляет только глобальные поля.
   const scope = projects && new Set(projects);
   const userFields = (PAGE_DATA.userFields || []).filter(field =>
     !scope || field.global || field.projects?.some(key => scope.has(key)));

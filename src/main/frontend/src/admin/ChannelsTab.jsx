@@ -188,6 +188,8 @@ function CheckStatus({ check }) {
 
 function ChannelCard({ section, values, setValue, check, setChecks }) {
   const { title, channel, fields } = section;
+  // Первый флажок секции отвечает за включение канала. Его ключ должен совпадать
+  // с ключом <канал>.enabled, по которому AdminApp проверяет форму.
   const enabledKey = fields.find(field => field.type === 'checkbox').key;
   const enabled = values[enabledKey] === 'true';
   const [open, setOpen] = useState(false);

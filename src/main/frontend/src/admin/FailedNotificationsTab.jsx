@@ -71,6 +71,8 @@ export default function FailedNotificationsTab() {
   const [intakeError, setIntakeError] = useState(null);
   const [intake, setIntake] = useState(null);
   const [onlyErrors, setOnlyErrors] = useState(false);
+  // Храним границы страниц по ID. Первая страница начинается с самых новых
+  // событий, а для возврата назад достаточно убрать последнюю границу.
   const [pages, setPages] = useState([null]);
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState(null);
@@ -93,6 +95,8 @@ export default function FailedNotificationsTab() {
   }, [beforeId, refresh, onlyErrors, visible]);
 
   useEffect(() => {
+    // Автообновление нужно только на первой странице. При просмотре истории
+    // и ручной обработке ошибок оставляем текущий список на месте.
     if (!visible || loading || error || retrying != null || beforeId != null) return undefined;
     const timer = setTimeout(() => setRefresh(value => value + 1), 10000);
     return () => clearTimeout(timer);

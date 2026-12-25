@@ -55,9 +55,13 @@ function UserColumn({ selected, users, query, onQuery, onMove, status, more, atL
 export default function UsersTab({ values, setValue }) {
   const all = values['access.all'] === 'true';
   const list = values['access.userKeys'] || '';
+  // При первой установке флаг ещё отсутствует. У старых установок при этом
+  // уже может быть открыт доступ всем или сохранён список пользователей.
   const off = values['access.disabled'] === 'true'
     || (values['access.disabled'] == null && !all && !list.trim());
   const mode = off ? 'off' : all ? 'all' : 'selected';
+  // Список ключей сохраняем при смене режима, чтобы после временного отключения
+  // администратору не пришлось заново выбирать пользователей.
   function changeMode(next) {
     setValue('access.disabled', String(next === 'off'));
     setValue('access.all', String(next === 'all'));
@@ -77,6 +81,8 @@ export default function UsersTab({ values, setValue }) {
   useEffect(() => {
     if (mode !== 'selected') return undefined;
     const controller = new AbortController();
+    // Выбранные пользователи могут отсутствовать на текущей странице поиска.
+    // Загружаем их профили отдельно и только для ещё неизвестных ключей.
     const missing = list.split('\n').filter(key => key && !profiles.has(key));
     setError(missing.length ? 'Загрузка…' : '');
     async function load() {

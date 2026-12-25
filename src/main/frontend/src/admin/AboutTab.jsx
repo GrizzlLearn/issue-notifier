@@ -105,6 +105,8 @@ export default function AboutTab() {
     if (readme || failed) return undefined;
     const controller = new AbortController();
     async function load() {
+      // После истечения сессии Jira может вернуть страницу входа с кодом 200.
+      // Не сохраняем её в кеше документации.
       const response = await fetch(base + readmeFile, { signal: controller.signal });
       if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
         throw new Error('README unavailable');

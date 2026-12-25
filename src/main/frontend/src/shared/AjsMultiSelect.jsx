@@ -12,6 +12,8 @@ const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => HTML_ESCAPES[c
  */
 export default function AjsMultiSelect({ id, initialItems, url, onChange, ariaLabel }) {
   const selectRef = useRef(null);
+  // Обработчик Jira регистрируется один раз. Через ref он видит актуальную
+  // функцию родителя без пересоздания виджета и потери ввода.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 

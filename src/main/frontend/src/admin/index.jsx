@@ -7,6 +7,8 @@ import { TemplateGuide } from './TemplateHelp';
 
 const root = document.getElementById('issue-notifier-admin-root');
 if (root) {
+  // Примеры можно открыть по прямой ссылке. Ищем ключ только среди шаблонов,
+  // которые сервер передал для этой страницы. Устаревшая ссылка откроет настройки.
   const key = new URLSearchParams(window.location.search).get('templateHelp');
   const action = key && PAGE_DATA.actions.find(a => a.channels.some(ch => ch.templateKey === key));
   const ch = action && action.channels.find(channel => channel.templateKey === key);
