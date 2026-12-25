@@ -263,7 +263,8 @@ public class ProjectContextResource {
             }
         }
         return new ProjectContext(id, context.name(), context.projects(), context.categories(),
-                actions, context.closedStatuses(), context.templates(), context.digests());
+                actions, context.closedStatuses(), context.templates(), context.digests(),
+                context.separateJsm(), context.selfAssignment());
     }
 
     private static EntityTag etag(String raw) {

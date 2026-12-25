@@ -24,9 +24,12 @@ export const PROJECT_LABELS = Object.fromEntries(PAGE_DATA.projects.map(p => [p.
 export const CATEGORY_LABELS = Object.fromEntries((PAGE_DATA.categories || []).map(c => [c.value, c.label]));
 
 
-export function visibleActions(values) {
-  return (PAGE_DATA.actions || []).filter(action => !['dailyReminder', 'monthlySummary'].includes(action.key) && (action.key === 'mention'
-    || values[`features.${action.key}`] === 'true'));
+export function visibleActions(values, context) {
+  return (PAGE_DATA.actions || []).filter(action => {
+    if (action.jsmComment) return Boolean(context?.separateJsm);
+    if (['dailyReminder', 'monthlySummary'].includes(action.key)) return false;
+    return action.key === 'mention' || values[`features.${action.key}`] === 'true';
+  });
 }
 
 // Ранее выбранный статус может исчезнуть из опубликованного workflow.

@@ -27,6 +27,21 @@ public final class MentionParser {
     private MentionParser() {
     }
 
+    /** Подменяет wiki-упоминания только для отображения. Исходные логины служат для поиска получателей. */
+    public static String displayNames(String text, java.util.function.Function<String, String> lookup) {
+        if (text == null) return "";
+        java.util.Map<String, String> names = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        return MENTION.matcher(text).replaceAll(match -> {
+            String login = match.group(1);
+            if (names.size() >= MAX_MENTIONS && !names.containsKey(login)) return "@пользователь";
+            String display = names.computeIfAbsent(login, key -> {
+                String name = lookup.apply(key);
+                return name == null || name.isBlank() ? "пользователь" : name;
+            });
+            return Matcher.quoteReplacement("@" + display);
+        });
+    }
+
     /** Для предварительного отбора достаточно первого совпадения. */
     public static boolean hasMention(String text) {
         return text != null && MENTION.matcher(text).find();

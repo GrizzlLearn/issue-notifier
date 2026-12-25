@@ -59,6 +59,12 @@ public final class ProjectContext {
     }
 
     // null встречается только в формате до разделения шаблонов. Пустая карта — явный выбор.
+    private final boolean separateJsm;
+    private final boolean selfAssignment;
+
+    public boolean separateJsm() { return separateJsm; }
+    public boolean selfAssignment() { return selfAssignment; }
+
     private final List<DigestRule> digests;
 
     public List<DigestRule> digests() { return digests; }
@@ -102,6 +108,15 @@ public final class ProjectContext {
     public ProjectContext(String id, String name, Set<String> projects, Set<String> categories,
                           Map<String, ActionSetting> actions, Map<String, Set<String>> closedStatuses,
                           Map<String, String> templates, List<DigestRule> digests) {
+        this(id, name, projects, categories, actions, closedStatuses, templates, digests, false, false);
+    }
+
+    public ProjectContext(String id, String name, Set<String> projects, Set<String> categories,
+                          Map<String, ActionSetting> actions, Map<String, Set<String>> closedStatuses,
+                          Map<String, String> templates, List<DigestRule> digests,
+                          boolean separateJsm, boolean selfAssignment) {
+        this.separateJsm = separateJsm;
+        this.selfAssignment = selfAssignment;
         this.digests = digests == null ? List.of() : List.copyOf(digests);
         this.templates = templates == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(templates));
         this.id = id;

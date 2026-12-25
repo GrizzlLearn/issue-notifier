@@ -26,6 +26,8 @@ public class ProjectContextDto {
     private String id;
     @JsonProperty
     public List<ru.my.model.DigestRule> digests;
+    @JsonProperty public boolean separateJsm;
+    @JsonProperty public boolean selfAssignment;
     @JsonProperty
     private String name;
     @JsonProperty
@@ -81,6 +83,8 @@ public class ProjectContextDto {
         ProjectContextDto dto = new ProjectContextDto();
         dto.id = context.id();
         dto.digests = context.digests();
+        dto.separateJsm = context.separateJsm();
+        dto.selfAssignment = context.selfAssignment();
         dto.name = context.name();
         dto.projects = new ArrayList<>(context.projects());
         dto.categories = new ArrayList<>(context.categories());
@@ -130,7 +134,7 @@ public class ProjectContextDto {
         return new ProjectContext(id == null ? "" : id.trim(), name,
                 projects == null ? Set.of() : new LinkedHashSet<>(projects),
                 categories == null ? Set.of() : new LinkedHashSet<>(categories),
-                settings, statuses, templates, digests);
+                settings, statuses, templates, digests, separateJsm, selfAssignment);
     }
 
     public String getId() { return id; }

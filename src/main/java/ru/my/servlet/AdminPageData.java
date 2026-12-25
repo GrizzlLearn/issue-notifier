@@ -108,6 +108,8 @@ public final class AdminPageData {
                     + ",\"title\":" + JsonUtil.jsonString(action.title())
                     + ",\"recipientsConfigurable\":" + action.isRecipientsConfigurable()
                     + ",\"carriesCommentText\":" + action.carriesCommentText()
+                    + ",\"jsmComment\":" + action.isJsmComment()
+                    + ",\"mention\":" + action.isMention()
                     + ",\"placeholders\":" + placeholders
                     + ",\"channels\":" + channels
                     + "}");
@@ -116,7 +118,8 @@ public final class AdminPageData {
         StringJoiner userFieldsJson = new StringJoiner(",", "[", "]");
         customFields.stream()
                 .filter(cf -> cf.getCustomFieldType() != null
-                        && cf.getCustomFieldType().getKey().contains(USER_PICKER_TYPE))
+                        && (cf.getCustomFieldType().getKey().contains(USER_PICKER_TYPE)
+                        || "com.atlassian.servicedesk:sd-request-participants".equals(cf.getCustomFieldType().getKey())))
                 .sorted(Comparator.comparing(CustomField::getName, String.CASE_INSENSITIVE_ORDER))
                 .forEach(cf -> userFieldsJson.add(userFieldJson(cf)));
 

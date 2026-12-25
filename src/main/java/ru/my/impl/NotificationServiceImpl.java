@@ -81,6 +81,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationServiceImpl.class);
 
+    private final JsmAccess jsm;
     private final WatcherManager watcherManager;
     private final CustomFieldManager customFieldManager;
     private final PermissionManager permissionManager;
@@ -104,7 +105,8 @@ public class NotificationServiceImpl implements NotificationService {
             DelegationService delegationService,
             AdminSettingsService adminSettingsService,
             List<MessageFormatter> formatters,
-            NotificationSenderRegistry senders) {
+            NotificationSenderRegistry senders, JsmAccess jsm) {
+        this.jsm = jsm;
         this.watcherManager = watcherManager;
         this.customFieldManager = customFieldManager;
         this.permissionManager = permissionManager;
@@ -130,7 +132,8 @@ public class NotificationServiceImpl implements NotificationService {
             DelegationService delegationService,
             AdminSettingsService adminSettingsService,
             Map<NotificationChannel, MessageFormatter> formatters,
-            Map<NotificationChannel, NotificationSender> senders) {
+            Map<NotificationChannel, NotificationSender> senders, JsmAccess jsm) {
+        this.jsm = jsm;
         this.watcherManager = watcherManager;
         this.customFieldManager = customFieldManager;
         this.permissionManager = permissionManager;
@@ -215,7 +218,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private static void logAction(NotificationAction action, String message, Object... args) {
-        if (action == NotificationAction.MENTION) log.info(message, args);
+        if (action.isMention()) log.info(message, args);
         else log.debug(message, args);
     }
 
@@ -232,6 +235,12 @@ public class NotificationServiceImpl implements NotificationService {
                     issue.getKey(), action, context.name());
             return List.of();
         }
+
+        if (action.isJsmComment() && (!context.separateJsm() || !JsmAccess.isServiceDesk(issue)
+                || scope == null || scope.commentId() == null
+                || scope.isServiceDeskInternal() != (action == NotificationAction.INTERNAL_COMMENT
+                        || action == NotificationAction.INTERNAL_MENTION))) return List.of();
+        if (action.isMention() && (recipients == null || recipients.isEmpty())) return List.of();
 
         // явный список получателей (например, упомянутые в комментарии) имеет
         // приоритет над настройкой — он относится к конкретному событию
@@ -264,7 +273,9 @@ public class NotificationServiceImpl implements NotificationService {
 
         // Поля автора берём из Jira и для прямых вызовов сервиса через OSGi.
         placeholders = new LinkedHashMap<>(placeholders);
-        putUserFields(placeholders, "author", author);
+        ApplicationUser commentAuthor = comment == null ? null : comment.getAuthorApplicationUser();
+        putUserFields(placeholders, "author", commentAuthor == null ? author : commentAuthor);
+        putUserFields(placeholders, "reporter", issue.getReporter());
         if (action == NotificationAction.ASSIGNED && recipients != null && !recipients.isEmpty()) {
             // Исполнитель из события назначения, до подстановки делегатов.
             putUserFields(placeholders, "assignee", recipients.get(0));
@@ -277,15 +288,18 @@ public class NotificationServiceImpl implements NotificationService {
         // Пользовательский фильтр проектов здесь не применяется: он относится
         // к наблюдению за изменениями задач, а область действий задаёт администратор.
         List<Exception> failures = new ArrayList<>();
-        RecipientSource source = action == NotificationAction.MENTION && recipients != null && !recipients.isEmpty()
+        RecipientSource source = action.isMention()
                 ? RecipientSource.MENTION : RecipientSource.ACTION;
-        boolean allowSelfMention = source == RecipientSource.MENTION && author != null
-                && TestingSettings.allowSelfMention(adminSettingsService);
-        for (Recipient r : collectRecipients(issue, author, base, source, allowSelfMention, scope, comment, failures, channelCache)) {
+        boolean allowSelf = author != null && ((action.isMention() && TestingSettings.allowSelfMention(adminSettingsService))
+                || (action == NotificationAction.ASSIGNED && context.selfAssignment()));
+        for (Recipient r : collectRecipients(issue, author, base, source, allowSelf, scope, comment, failures, channelCache)) {
             checkInterrupted();
             if (excludedKeys.contains(r.user().getKey())) {
                 continue;
             }
+            // Для JSM проверяем доступ именно к комментарию, в том числе при прямом упоминании.
+            if (comment != null && JsmAccess.isServiceDesk(issue)
+                    && !jsm.canRead(r.user(), comment, scope.isServiceDeskInternal())) continue;
             // сбой у одного получателя не должен обрывать рассылку остальным
             try {
                 // в режиме SHOWN личная настройка не спрашивается: текст получают все
@@ -295,7 +309,6 @@ public class NotificationServiceImpl implements NotificationService {
                 // Не раскрываем комментарий даже при ошибке в шаблоне без текста.
                 if (!withText && values.containsKey("comment")) values.put("comment", "");
                 putUserFields(values, "recipient", r.user());
-
                 if (r.channels().isEmpty()) {
                     logAction(action, "Задача {}: {} пропущено для {}, в личных настройках не выбраны каналы",
                             issue.getKey(), action, login(r.user()));
@@ -306,7 +319,7 @@ public class NotificationServiceImpl implements NotificationService {
                 for (NotificationChannel channel : r.channels()) {
                     checkInterrupted();
                     if (Boolean.TRUE.equals(channelCache.get(channel))) {
-                        sent |= sendAction(context, issue.getKey(), action, channel, r.user(), values, withText, r.linkOnly(), failures, progress);
+                        sent |= sendAction(context, issue, action, channel, r.user(), values, withText, r.linkOnly(), failures, progress);
                     } else {
                         logAction(action, "Задача {}: {} пропущено для {}, канал {} отключён", issue.getKey(),
                                 action, login(r.user()), channel);
@@ -372,9 +385,10 @@ public class NotificationServiceImpl implements NotificationService {
     /** @return {@code true} — сообщение ушло; иначе шаблон пуст, канала нет или отправка упала. */
     // В логах — ключ пользователя, а не имя и не email: WARN в issue-notifier.log доступен
     // всем, кто читает логи, а связка «кто получает уведомления + его email» лишняя
-    private boolean sendAction(ProjectContext context, String issueKey, NotificationAction action, NotificationChannel channel,
+    private boolean sendAction(ProjectContext context, Issue issue, NotificationAction action, NotificationChannel channel,
                                ApplicationUser recipient, Map<String, String> placeholders,
                                boolean withText, boolean linkOnly, List<Exception> failures, DeliveryProgress progress) {
+        String issueKey = issue.getKey();
         if (progress.delivered(action, channel, recipient.getKey())) return true;
         String templateKey = action.carriesCommentText() && !withText
                 ? ActionTemplates.templateKeyNoText(action, channel)
@@ -397,7 +411,12 @@ public class NotificationServiceImpl implements NotificationService {
                         Map.of("issueKey", issueKey, "issueUrl", url), channel);
                 deliver(sender, recipient, channel == NotificationChannel.EMAIL ? "Jira: " + issueKey : null, body);
             } else {
-                deliver(sender, recipient, subjectFor(context, action, channel, placeholders),
+                String subject = subjectTemplate(context, action, channel);
+                if (template.contains("{portalUrl}") || (subject != null && subject.contains("{portalUrl}"))) {
+                    placeholders.computeIfAbsent("portalUrl", key ->
+                            jsm.portalUrl(recipient, issue, placeholders.getOrDefault("issueUrl", "")));
+                }
+                deliver(sender, recipient, subject == null ? null : ActionTemplates.renderPlain(subject, placeholders),
                         ActionTemplates.render(template, placeholders, channel));
             }
             progress.record(action, channel, recipient.getKey());
@@ -418,8 +437,7 @@ public class NotificationServiceImpl implements NotificationService {
      *
      * @return {@code null} для канала без темы
      */
-    private String subjectFor(ProjectContext context, NotificationAction action, NotificationChannel channel,
-                              Map<String, String> placeholders) {
+    private String subjectTemplate(ProjectContext context, NotificationAction action, NotificationChannel channel) {
         if (channel != NotificationChannel.EMAIL) {
             return null;
         }
@@ -427,8 +445,7 @@ public class NotificationServiceImpl implements NotificationService {
         if (template == null || template.isBlank()) {
             template = ActionTemplates.DEFAULT_EMAIL_SUBJECT;
         }
-        // тема — обычный текст, без экранирования разметки
-        return ActionTemplates.renderPlain(template, placeholders);
+        return template;
     }
 
     /**
@@ -476,7 +493,7 @@ public class NotificationServiceImpl implements NotificationService {
      */
     private Collection<Recipient> collectRecipients(Issue issue, ApplicationUser author,
                                                     List<ApplicationUser> candidates,
-                                                    RecipientSource source, boolean allowSelfMention,
+                                                    RecipientSource source, boolean allowSelf,
                                                     CommentScope scope, Comment comment, List<Exception> failures,
                                                     Map<NotificationChannel, Boolean> channelCache) {
         NotificationChannel required = NotificationChannel.required(
@@ -490,7 +507,7 @@ public class NotificationServiceImpl implements NotificationService {
             checkInterrupted();
             try {
                 collectCandidate(issue, author, candidate, source,
-                        allowDelegation, allowSelfMention, required, comment, uniqueRecipients);
+                        allowDelegation, allowSelf, required, comment, uniqueRecipients);
             } catch (Exception e) {
                 // сбой у одного кандидата (чтение настроек, делегирование, права)
                 // не должен стоить уведомлений всем остальным
@@ -503,14 +520,14 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void collectCandidate(Issue issue, ApplicationUser author, ApplicationUser candidate,
-                                  RecipientSource source, boolean allowDelegation, boolean allowSelfMention, NotificationChannel required,
+                                  RecipientSource source, boolean allowDelegation, boolean allowSelf, NotificationChannel required,
                                   Comment comment, Map<String, Recipient> uniqueRecipients) {
         if (!UserAccess.allows(adminSettingsService, candidate)) return;
         boolean isAuthor = author != null && Objects.equals(candidate.getKey(), author.getKey());
-        if (isAuthor && allowSelfMention) {
-            log.debug("Задача {}: разрешено упоминание себя для {}", issue.getKey(), login(candidate));
+        if (isAuthor && allowSelf) {
+            log.debug("Задача {}: разрешено самоуведомление для {}", issue.getKey(), login(candidate));
         }
-        if (isAuthor && !allowSelfMention) {
+        if (isAuthor && !allowSelf) {
             if (source == RecipientSource.WATCHERS) {
                 log.debug("Задача {}: {} отсеян как автор изменения", issue.getKey(), login(candidate));
             } else {
@@ -545,7 +562,7 @@ public class NotificationServiceImpl implements NotificationService {
                 log.debug("Делегат {} отсеян: это автор изменения", login(recipient));
                 continue;
             }
-            boolean directMention = source == RecipientSource.MENTION
+            boolean directMention = source == RecipientSource.MENTION && !JsmAccess.isServiceDesk(issue)
                     && Objects.equals(recipient.getKey(), candidate.getKey());
             boolean canBrowse = permissionManager.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, recipient);
             if (!directMention && !canBrowse) {

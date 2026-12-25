@@ -7,7 +7,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>ru.noname.atlassian.jira</groupId>
     <artifactId>in</artifactId>
-    <version>1.2.0</version>
+    <version>1.2.01</version>
 
     <organization>
         <name>Example Company</name>
@@ -19,6 +19,22 @@
     <packaging>atlassian-plugin</packaging>
 
     <dependencies>
+        <!-- API JSM предоставляется установленным приложением, в JAR его не включаем. -->
+        <dependency>
+            <groupId>com.atlassian.servicedesk</groupId>
+            <artifactId>jira-servicedesk-api</artifactId>
+            <version>${jira.version}</version>
+            <scope>provided</scope>
+            <exclusions>
+                <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.osgi</groupId>
+            <artifactId>org.osgi.core</artifactId>
+            <version>6.0.0</version>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>com.atlassian.jira</groupId>
             <artifactId>jira-api</artifactId>
@@ -256,6 +272,7 @@
                         <!-- Add package import here -->
                         <Import-Package>
                             javax.ws.rs.*;version="[2.0,3)",
+                            com.atlassian.servicedesk.api.*;resolution:="optional",
                             org.springframework.osgi.*;resolution:="optional",
                             <!-- нужен только для своего файла лога (PluginLogging); без него плагин работает -->
                             org.apache.logging.log4j.core.*;resolution:="optional",

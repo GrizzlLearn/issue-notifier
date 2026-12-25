@@ -30,7 +30,7 @@ class TabBoundary extends React.Component {
 function templateErrors(values, context) {
   const templates = context.templates || {};
   const errors = {};
-  visibleActions(values).forEach(action => {
+  visibleActions(values, context).forEach(action => {
     (action.channels || []).forEach(ch => {
       if (ch.channel === values['delivery.requiredChannel']
           && context.actions?.[action.key]?.enabled) {
@@ -42,7 +42,7 @@ function templateErrors(values, context) {
       }
       [ch.templateKey, ch.templateKeyNoText, ch.subjectKey].filter(Boolean).forEach(key => {
         const unknown = [...new Set([...(templates[key] || '').matchAll(
-          /\{(author|assignee|recipient)}\.?\{(displayName|email|username)}|\{(\w+(?:\.\w+)?)}/g
+          /\{(author|assignee|reporter|recipient)}\.?\{(displayName|email|username)}|\{(\w+(?:\.\w+)?)}/g
         )].map(m => m[1] ? m[1] + '.' + m[2] : m[3]))]
           .filter(name => !action.placeholders.includes(name));
         if (unknown.length) {

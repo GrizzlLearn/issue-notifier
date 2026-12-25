@@ -160,7 +160,8 @@ public final class ProjectContexts {
                 stringSet(raw.get("projects")), stringSet(raw.get("categories")),
                 actions(raw.get("actions")), statusMap(raw.get("closedStatuses")), stringMap(raw.get("templates")),
                 raw.get("digests") instanceof List<?> list
-                        ? list.stream().map(item -> MAPPER.convertValue(item, DigestRule.class)).toList() : List.of());
+                        ? list.stream().map(item -> MAPPER.convertValue(item, DigestRule.class)).toList() : List.of(),
+                Boolean.TRUE.equals(raw.get("separateJsm")), Boolean.TRUE.equals(raw.get("selfAssignment")));
     }
 
     private static Map<String, String> stringMap(Object raw) {
@@ -228,6 +229,8 @@ public final class ProjectContexts {
     private static Map<String, Object> toMap(ProjectContext context) {
         Map<String, Object> raw = new LinkedHashMap<>();
         raw.put("id", context.id());
+        if (context.separateJsm()) raw.put("separateJsm", true);
+        if (context.selfAssignment()) raw.put("selfAssignment", true);
         if (!context.digests().isEmpty()) raw.put("digests", context.digests());
         if (context.templates() != null) raw.put("templates", context.templates());
         raw.put("name", context.name());

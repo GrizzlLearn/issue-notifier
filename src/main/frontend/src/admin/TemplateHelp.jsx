@@ -4,7 +4,11 @@ const names = { EMAIL: 'Email', TELEGRAM: 'Telegram', MATTERMOST: 'Mattermost' }
 const descriptions = {
   list_of_tasks: 'список задач со ссылками', user: 'имя пользователя',
   issueKey: 'ключ задачи', issueUrl: 'ссылка на задачу', summary: 'тема задачи',
-  project: 'проект', author: 'отображаемое имя автора события',
+  portalUrl: 'ссылка на заявку на портале JSM. Если портал недоступен, используется ссылка Jira',
+  project: 'проект', author: 'автор комментария или пользователь, выполнивший действие',
+  reporter: 'автор заявки (Reporter)',
+  'reporter.displayName': 'отображаемое имя автора заявки', 'reporter.email': 'почта автора заявки',
+  'reporter.username': 'логин автора заявки',
   'author.displayName': 'отображаемое имя автора', 'author.email': 'почта автора',
   'author.username': 'логин автора', comment: 'текст комментария',
   recipient: 'получатель уведомления с учётом делегирования',
@@ -37,18 +41,30 @@ export function examples(action, ch) {
     if (ch.subjectKey) result.unshift([ch.subjectKey, 'Тема письма', title]);
     return result;
   }
-  const issueUrl = '{issueUrl}';
+  const external = ['externalMention', 'externalComment'].includes(action.key);
+  const issueUrl = external ? '{portalUrl}' : '{issueUrl}';
   const link = markdown ? `[{issueKey}](${issueUrl})` : `<a href="${issueUrl}">{issueKey}</a>`;
-  const author = markdown ? '**{author}**' : '<b>{author}</b>';
-  const messages = {
-    mention: author + ' упоминает вас в задаче ' + link,
-    commentAdded: author + ' оставил комментарий в задаче ' + link,
-    assigned: 'Новый исполнитель задачи ' + link + ' — {assignee}',
-    closed: author + ' перевёл задачу ' + link + ' в статус «{status}»',
+  const titles = {
+    mention: '🔔 Вас упомянули в комментарии',
+    commentAdded: '💬 Новый комментарий',
+    externalMention: '🔔 Вас упомянули во внешнем комментарии',
+    internalMention: '🔔 Вас упомянули во внутреннем комментарии',
+    externalComment: '💬 Новый внешний комментарий',
+    internalComment: '💬 Новый внутренний комментарий',
+    assigned: 'Вас назначили исполнителем',
+    closed: 'Задача переведена в статус «{status}»',
   };
-  const message = (messages[action.key] || link) + ' — {summary}';
-  const body = email ? '<p>' + message + '</p>' : message;
-  const comment = email ? '\n<p>{comment}</p>' : '\n\n{comment}';
+  const title = titles[action.key] || action.title;
+  const lines = [
+    markdown ? '**' + title + '**' : '<b>' + title + '</b>',
+    '👤 Автор заявки: {reporter}',
+    action.key === 'assigned' ? 'Кто назначил: {author}' : action.key === 'closed'
+      ? 'Кто изменил статус: {author}' : 'Автор комментария: {author}',
+    ...(action.key === 'assigned' ? ['Исполнитель: {assignee}'] : []),
+    '📌 Задача: ' + link + ' — {summary}',
+  ];
+  const body = lines.join(email ? '<br>' : '\n');
+  const comment = (email ? '<br>' : '\n') + '📝 Комментарий: {comment}';
   const blocks = [];
   if (ch.subjectKey) blocks.push([ch.subjectKey, 'Тема письма', ch.subjectDefault]);
   blocks.push([ch.templateKey, ch.templateKeyNoText ? 'С текстом комментария' : 'Сообщение',

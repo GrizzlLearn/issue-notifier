@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 public final class ActionTemplates {
 
     private static final Pattern PLACEHOLDER = Pattern.compile(
-            "\\{(author|assignee|recipient)}\\.?\\{(displayName|email|username)}|\\{([a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)?)}");
+            "\\{(author|assignee|reporter|recipient)}\\.?\\{(displayName|email|username)}|\\{([a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)?)}");
 
     private static String placeholderName(Matcher matcher) {
         return matcher.group(1) == null ? matcher.group(3) : matcher.group(1) + "." + matcher.group(2);

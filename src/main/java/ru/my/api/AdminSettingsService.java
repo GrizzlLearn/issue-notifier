@@ -17,7 +17,7 @@ public interface AdminSettingsService {
     }
 
     static boolean actionEnabled(AdminSettingsService settings, NotificationAction action) {
-        return action == NotificationAction.MENTION
+        return action.isJsmComment() || action == NotificationAction.MENTION
                 || Boolean.parseBoolean(settings.get("features." + action.key(), "false"));
     }
 

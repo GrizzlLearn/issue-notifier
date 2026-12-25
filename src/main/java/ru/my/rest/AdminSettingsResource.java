@@ -88,7 +88,7 @@ public class AdminSettingsResource {
             keys.add(channel.enabledKey());
         }
         for (NotificationAction action : NotificationAction.values()) {
-            if (action != NotificationAction.MENTION) keys.add("features." + action.key());
+            if (!action.isJsmComment() && action != NotificationAction.MENTION) keys.add("features." + action.key());
         }
         return List.copyOf(keys);
     }
@@ -114,7 +114,7 @@ public class AdminSettingsResource {
         }
 
         for (NotificationAction action : NotificationAction.values()) {
-            if (action != NotificationAction.MENTION) keys.add("features." + action.key());
+            if (!action.isJsmComment() && action != NotificationAction.MENTION) keys.add("features." + action.key());
         }
         return Set.copyOf(keys);
     }
@@ -279,7 +279,11 @@ public class AdminSettingsResource {
             }
             for (NotificationAction action : NotificationAction.values()) {
                 if (!context.isEnabled(action)) continue;
-                if (action != NotificationAction.MENTION && !"true".equals(effective.get("features." + action.key()))) continue;
+                if (action.isJsmComment()) {
+                    if (!context.separateJsm()) continue;
+                    if ("none".equals(context.recipients(action)))
+                        return UserSettingsResource.badRequest(action.title() + " — выберите получателей");
+                } else if (action != NotificationAction.MENTION && !"true".equals(effective.get("features." + action.key()))) continue;
                 if (required == null) return UserSettingsResource.badRequest("Выберите обязательный канал для активных действий");
                 String prefix = "«" + (context.isDefault() ? "Остальные проекты" : context.name())
                         + "», «" + action.title() + "», " + required + " — ";

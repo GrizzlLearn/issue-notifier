@@ -12,9 +12,10 @@ const api = {};
 vm.runInNewContext(code, { exports: api, require });
 
 for (const [key, extra] of Object.entries({
+  externalMention: 'comment', internalMention: 'comment', externalComment: 'comment', internalComment: 'comment',
   mention: 'comment', commentAdded: 'comment', assigned: 'assignee', closed: 'status',
 })) {
-  const action = { key, placeholders: ['issueKey', 'issueUrl', 'summary', 'project', 'author', extra] };
+  const action = { key, placeholders: ['issueKey', 'issueUrl', 'summary', 'project', 'author', 'reporter', 'portalUrl', extra] };
   for (const channel of ['EMAIL', 'MATTERMOST', 'TELEGRAM']) {
     test(key + ' ' + channel + ' examples match the editable fields', () => {
       const ch = { channel, templateKey: 'main' };
@@ -24,12 +25,18 @@ for (const [key, extra] of Object.entries({
       const fields = Object.fromEntries(blocks.map(([field, , text]) => [field, text]));
       assert.equal(fields.subject, ch.subjectDefault);
       assert.ok(fields.main.includes('{' + extra + '}'));
-      if (channel === 'MATTERMOST') {
-        assert.ok(fields.main.includes('[{issueKey}]({issueUrl})'));
-      } else {
-        assert.match(fields.main, /<a href="\{issueUrl}">\{issueKey}<\/a>/);
+      const url = key.startsWith('external') ? '{portalUrl}' : '{issueUrl}';
+      assert.ok(fields.main.includes(channel === 'MATTERMOST'
+        ? '[{issueKey}](' + url + ')' : '<a href="' + url + '">{issueKey}</a>'));
+      assert.ok(fields.main.includes('Автор заявки: {reporter}'));
+      if (key === 'assigned') assert.ok(fields.main.includes('Кто назначил: {author}'));
+      if (extra === 'comment') {
+        assert.ok(!fields.hidden.includes('{comment}'));
+        for (const text of [fields.main, fields.hidden]) {
+          assert.ok(text.includes('Автор комментария: {author}'));
+          assert.ok(text.includes('Автор заявки: {reporter}'));
+        }
       }
-      if (extra === 'comment') assert.ok(!fields.hidden.includes('{comment}'));
       for (const text of Object.values(fields)) {
         for (const [, name] of text.matchAll(/\{(\w+)}/g)) assert.ok(action.placeholders.includes(name));
       }

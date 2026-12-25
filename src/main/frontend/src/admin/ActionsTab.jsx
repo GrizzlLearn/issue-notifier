@@ -47,6 +47,14 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
   }
 
   const selected = contextProjects(context, contexts);
+  const jsmProjects = selected.filter(key => PAGE_DATA.projects.some(p => p.value === key && p.serviceDesk));
+  function splitComments(checked) {
+    const next = { ...context.actions };
+    for (const [key, recipients] of [['externalComment', 'reporter,assignee'], ['internalComment', 'assignee']]) {
+      if (!next[key]) next[key] = { enabled: false, recipients };
+    }
+    setContext({ ...context, separateJsm: checked, actions: next });
+  }
 
   function setAction(actionKey, patch) {
     const current = contextAction(context, actionKey);
@@ -58,6 +66,20 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
 
   return (
     <>
+      {(jsmProjects.length > 0 || context.separateJsm) && (
+        <div style={{ marginBottom: 12 }}>
+          <label className="in-check">
+            <input type="checkbox" checked={Boolean(context.separateJsm)}
+              onChange={e => splitComments(e.target.checked)} />
+            <span>Разделять внешние и внутренние комментарии JSM</span>
+          </label>
+          <div style={hintStyle}>
+            {context.separateJsm
+              ? 'Для JSM действуют только четыре отдельных правила комментариев. Включите нужные и заполните шаблоны. Общие правила комментариев продолжают работать в остальных проектах Jira.'
+              : 'При включении появятся отдельные настройки упоминаний и новых комментариев для JSM.'}
+          </div>
+        </div>
+      )}
       {actions.map(action => {
         const setting = contextAction(context, action.key);
         const enabled = setting.enabled;
@@ -105,9 +127,21 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
                 )}
               </div>
 
+              {action.key === 'assigned' && (
+                <label className="in-check" style={{ marginBottom: 12 }}>
+                  <input type="checkbox" disabled={!enabled} checked={Boolean(context.selfAssignment)}
+                    onChange={e => setContext({ ...context, selfAssignment: e.target.checked })} />
+                  <span>Уведомлять при назначении задачи на себя</span>
+                </label>
+              )}
+              {action.jsmComment && (
+                <p>{action.mention ? 'Получатели — пользователи, упомянутые через @. ' : ''}
+                  Уведомления получают только пользователи с доступом к комментарию.
+                  {action.key.startsWith('internal') && ' Делегирование отключено.'}</p>
+              )}
               {action.key === 'mention' && (
                 <div className="aui-message aui-message-warning" style={{ marginBottom: 12 }}>
-                  При прямом упоминании пользователи без доступа к задаче получат только её ключ и ссылку.
+                  В обычных проектах Jira при прямом упоминании без доступа к задаче отправляются только ключ и ссылка. В JSM проверяется доступ к комментарию.
                   Ограничения комментария по группе и роли сохраняются.
                 </div>
               )}
@@ -132,6 +166,7 @@ function ActionsPanel({ actions, labels, context, contexts, statuses, values: gl
 
               {action.recipientsConfigurable && (
                 <RecipientsField
+                  projects={action.jsmComment ? jsmProjects : selected}
                   raw={setting.recipients}
                   disabled={!enabled}
                   onChange={raw => setAction(action.key, { recipients: raw })}
@@ -225,9 +260,8 @@ function isDigest(action) {
 
 export default function ActionsTab({ values, setValue, contexts, setContexts, errors }) {
 
-  const actions = visibleActions(values);
   const options = [
-    ...(PAGE_DATA.actions || []).filter(a => a.key !== 'mention' && !isDigest(a)).map(a => [`features.${a.key}`, a.title]),
+    ...(PAGE_DATA.actions || []).filter(a => a.key !== 'mention' && !a.jsmComment && !isDigest(a)).map(a => [`features.${a.key}`, a.title]),
     [WATCHERS_ENABLED_KEY, 'Наблюдение за изменениями полей'],
     ['features.delegation', 'Делегирование уведомлений'],
   ];
@@ -280,6 +314,7 @@ export default function ActionsTab({ values, setValue, contexts, setContexts, er
         </div>
 
         {contexts.map(context => {
+          const actions = visibleActions(values, context);
           const enabled = enabledActionTitles(context, actions);
           const isDefault = context.id === DEFAULT_CONTEXT;
           const projects = contextProjects(context, contexts);

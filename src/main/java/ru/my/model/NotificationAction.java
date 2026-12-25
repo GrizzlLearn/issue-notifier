@@ -32,6 +32,15 @@ public enum NotificationAction {
             List.of("issueKey", "issueUrl", "summary", "project", "author", "comment"),
             true),
 
+    EXTERNAL_MENTION("externalMention", "Упоминание во внешнем комментарии",
+            List.of("issueKey", "issueUrl", "summary", "project", "author", "comment"), false),
+    INTERNAL_MENTION("internalMention", "Упоминание во внутреннем комментарии",
+            List.of("issueKey", "issueUrl", "summary", "project", "author", "comment"), false),
+    EXTERNAL_COMMENT("externalComment", "Новый внешний комментарий",
+            List.of("issueKey", "issueUrl", "summary", "project", "author", "comment"), true),
+    INTERNAL_COMMENT("internalComment", "Новый внутренний комментарий",
+            List.of("issueKey", "issueUrl", "summary", "project", "author", "comment"), true),
+
     DAILY_REMINDER("dailyReminder", "Ежедневное напоминание исполнителям",
             List.of("assignee", "list_of_tasks"), false),
 
@@ -48,8 +57,9 @@ public enum NotificationAction {
         this.key = key;
         this.title = title;
         var fields = new java.util.ArrayList<>(placeholders);
+        if (fields.contains("issueUrl")) fields.addAll(List.of("portalUrl", "reporter"));
         fields.add("recipient");
-        for (String role : List.of("author", "assignee", "recipient")) {
+        for (String role : List.of("author", "assignee", "reporter", "recipient")) {
             if (fields.contains(role)) {
                 fields.addAll(List.of(role + ".displayName", role + ".email", role + ".username"));
             }
@@ -83,6 +93,15 @@ public enum NotificationAction {
      */
     public boolean carriesCommentText() {
         return placeholders.contains("comment");
+    }
+
+    public boolean isJsmComment() {
+        return this == EXTERNAL_MENTION || this == INTERNAL_MENTION
+                || this == EXTERNAL_COMMENT || this == INTERNAL_COMMENT;
+    }
+
+    public boolean isMention() {
+        return this == MENTION || this == EXTERNAL_MENTION || this == INTERNAL_MENTION;
     }
 
     /** Плейсхолдеры, допустимые в шаблоне этого действия (без фигурных скобок). */

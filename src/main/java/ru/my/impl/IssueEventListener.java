@@ -179,9 +179,15 @@ public class IssueEventListener {
         // Для правки наличие новых упоминаний уже проверено в handleIssueEvent.
         boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(typeId);
         boolean mention = edited || MentionParser.hasMention(comment.getBody());
-        boolean ordinary = !edited && enabled(NotificationAction.COMMENT_ADDED);
-        if (!mention && !ordinary) return false;
         var context = NotificationServiceImpl.contextOf(issue, adminSettingsService);
+        if (context.separateJsm() && JsmAccess.isServiceDesk(issue)) {
+            // До фиксации транзакции свойство видимости может ещё отсутствовать.
+            return (mention && (context.isEnabled(NotificationAction.EXTERNAL_MENTION)
+                    || context.isEnabled(NotificationAction.INTERNAL_MENTION)))
+                    || (!edited && (context.isEnabled(NotificationAction.EXTERNAL_COMMENT)
+                    || context.isEnabled(NotificationAction.INTERNAL_COMMENT)));
+        }
+        boolean ordinary = !edited && enabled(NotificationAction.COMMENT_ADDED);
         return (mention && context.isEnabled(NotificationAction.MENTION))
                 || (ordinary && context.isEnabled(NotificationAction.COMMENT_ADDED));
     }
@@ -231,53 +237,50 @@ public class IssueEventListener {
         rethrow(failures);
     }
 
-    /**
-     * Упомянутые получают {@link NotificationAction#MENTION}, остальные —
-     * {@link NotificationAction#COMMENT_ADDED}. Упоминание приоритетнее: тому,
-     * кому уже ушло сообщение об упоминании, второе как исполнителю не отправляется.
-     * <p>
-     * Ограничения видимости: внутренний комментарий Service Desk уходит только
-     * исполнителю задачи, комментарий с ограничением по группе или роли —
-     * получателям с правом видеть комментарий, но без текста (текст не попадает в значения
-     * плейсхолдеров, и сервис берёт шаблон «без текста комментария»).
-     */
+    /** Один получатель получает либо упоминание, либо уведомление о новом комментарии. */
     private void processComment(Issue issue, ApplicationUser author, QueuedIssueEvent event, DeliveryProgress progress) {
         Long commentId = event.commentId();
         boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(event.typeId());
         // свойство комментария — запрос в БД, поэтому читается в рабочем потоке
         boolean internal = CommentVisibility.isServiceDeskInternal(commentId, entityProperties);
-        if (internal) {
-            log.info("Задача {}: внутренний комментарий {}, упоминания не рассылаются", issue.getKey(), commentId);
-            if (edited || !enabled(NotificationAction.COMMENT_ADDED)) return;
-        }
+        var context = NotificationServiceImpl.contextOf(issue, adminSettingsService);
+        boolean split = context.separateJsm() && JsmAccess.isServiceDesk(issue);
+        boolean legacyInternal = internal && !split;
+        if (legacyInternal && (edited || !enabled(NotificationAction.COMMENT_ADDED))) return;
+        NotificationAction mention = !split ? NotificationAction.MENTION
+                : internal ? NotificationAction.INTERNAL_MENTION : NotificationAction.EXTERNAL_MENTION;
+        NotificationAction added = !split ? NotificationAction.COMMENT_ADDED
+                : internal ? NotificationAction.INTERNAL_COMMENT : NotificationAction.EXTERNAL_COMMENT;
         CommentScope scope = new CommentScope(commentId, internal);
-
-        // текст комментария с ограничением по группе или роли не идёт в значения
-        // ни в одной ветке: получателя проверяет сервис, но шаблон «без текста»
-        // выбирается здесь — и раньше внутренний комментарий Service Desk это
-        // ограничение обходил, уходя с текстом целиком
-        Map<String, String> values = event.restrictedByLevel()
-                ? placeholders(issue)
-                : placeholders(issue, "comment", truncate(event.commentBody()));
-
-        if (internal) {
+        Map<String, ApplicationUser> users = new LinkedHashMap<>();
+        Map<String, String> values = placeholders(issue);
+        if (!event.restrictedByLevel()) {
+            String text = MentionParser.displayNames(event.commentBody(), login -> {
+                ApplicationUser user = users.computeIfAbsent(login, userManager::getUserByName);
+                return user == null ? null : user.getDisplayName();
+            });
+            values.put("comment", truncate(text));
+        }
+        if (legacyInternal) {
             notifyAssigneeOnly(issue, author, values, scope, progress);
             return;
         }
 
         List<String> names = edited ? event.addedMentions() : MentionParser.parse(event.commentBody());
-        List<ApplicationUser> mentioned = resolveUsers(names);
+        List<ApplicationUser> mentioned = names.stream()
+                .map(login -> users.computeIfAbsent(login, userManager::getUserByName))
+                .filter(java.util.Objects::nonNull).distinct().toList();
         log.info("Задача {}: комментарий {}, упоминаний {}, найдено пользователей {}",
                 issue.getKey(), commentId, names.size(), mentioned.size());
         List<ApplicationUser> notified = new ArrayList<>();
         List<Exception> failures = new ArrayList<>();
-        if (!mentioned.isEmpty()) {
+        if (!mentioned.isEmpty() && (!split || context.isEnabled(mention))) {
             step(issue, "упоминания", () -> notified.addAll(notificationService.processAction(
-                    issue, author, NotificationAction.MENTION, mentioned, values, List.of(), scope, progress)), failures, notified);
+                    issue, author, mention, mentioned, values, List.of(), scope, progress)), failures, notified);
         }
-        if (!edited && enabled(NotificationAction.COMMENT_ADDED)) {
+        if (!edited && enabled(added) && (!split || context.isEnabled(added))) {
             step(issue, "новый комментарий", () -> notificationService.processAction(issue, author,
-                    NotificationAction.COMMENT_ADDED, List.of(), values, notified, scope, progress), failures);
+                    added, List.of(), values, notified, scope, progress), failures);
         }
         rethrow(failures);
     }
@@ -297,18 +300,6 @@ public class IssueEventListener {
                 List.of(assignee), values, List.of(), scope, progress);
     }
 
-    /** Резолвит имена из упоминаний в пользователей; неизвестные имена отбрасываются. */
-    private List<ApplicationUser> resolveUsers(List<String> names) {
-        List<ApplicationUser> users = new ArrayList<>();
-        for (String name : names) {
-            ApplicationUser user = userManager.getUserByName(name);
-            if (user != null && !users.contains(user)) {
-                users.add(user);
-            }
-        }
-        return users;
-    }
-
     /** @return изменение поля из changelog или {@code null}, если поле не менялось */
     private static DiffResult.FieldChange changeOf(DiffResult diff, String fieldName) {
         return diff.getChanges().stream()
@@ -319,8 +310,7 @@ public class IssueEventListener {
 
     /**
      * Назначение исполнителем: уведомление уходит тому, кого назначили.
-     * Снятие исполнителя получателя не даёт, а назначивший себя сам отсеивается
-     * дальше по конвейеру как автор события.
+     * При снятии исполнителя получателя нет. Самоназначение проверяет сервис уведомлений.
      * <p>
      * Исполнитель берётся из changelog, а не из {@code issue.getAssignee()}:
      * задачу могли переназначить ещё раз, пока событие ждало в очереди, и тогда

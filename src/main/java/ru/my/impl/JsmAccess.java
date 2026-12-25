@@ -1,0 +1,85 @@
+package ru.my.impl;
+
+import com.atlassian.jira.issue.Issue;
+import com.atlassian.jira.issue.comments.Comment;
+import com.atlassian.jira.project.Project;
+import com.atlassian.jira.project.type.ProjectTypeKey;
+import com.atlassian.jira.user.ApplicationUser;
+import com.atlassian.servicedesk.api.comment.ServiceDeskCommentService;
+import com.atlassian.servicedesk.api.portal.PortalService;
+import org.osgi.framework.FrameworkUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.function.Function;
+
+/** Необязательные сервисы JSM. Отсутствие приложения не мешает загрузке плагина в Jira Software. */
+@javax.inject.Named
+public class JsmAccess {
+    private static final Logger log = LoggerFactory.getLogger(JsmAccess.class);
+    private static final ProjectTypeKey SERVICE_DESK = new ProjectTypeKey("service_desk");
+
+    static boolean isServiceDesk(Issue issue) {
+        Project project = issue.getProjectObject();
+        return project != null && isServiceDeskProject(project);
+    }
+
+    private static boolean isServiceDeskProject(Project project) {
+        return SERVICE_DESK.equals(project.getProjectTypeKey());
+    }
+
+    /** Проверяем видимость от имени получателя, включая актуальный тип комментария. */
+    boolean canRead(ApplicationUser user, Comment comment, boolean internal) {
+        try {
+            return Api.canRead(user, comment, internal);
+        } catch (RuntimeException | LinkageError e) {
+            log.debug("JSM не подтвердил доступ к комментарию {}: {}", comment.getId(), e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    String portalUrl(ApplicationUser user, Issue issue, String jiraUrl) {
+        Project project = issue.getProjectObject();
+        if (jiraUrl == null || project == null || !isServiceDeskProject(project)) return jiraUrl;
+        try {
+            int id = Api.portalId(user, project);
+            int path = jiraUrl.lastIndexOf("/browse/");
+            if (id > 0 && path >= 0) {
+                return jiraUrl.substring(0, path) + "/servicedesk/customer/portal/" + id + "/" + issue.getKey();
+            }
+        } catch (RuntimeException | LinkageError e) {
+            log.debug("Портал для {} недоступен: {}", issue.getKey(), e.getClass().getSimpleName());
+        }
+        return jiraUrl;
+    }
+
+    /** Типы из необязательных пакетов связываются только при обращении к JSM. */
+    private static final class Api {
+        private static boolean canRead(ApplicationUser user, Comment comment, boolean internal) {
+            return withService(ServiceDeskCommentService.class, service -> {
+                var visible = service.getServiceDeskCommentById(user, comment.getId());
+                return visible.isPublic() != internal;
+            });
+        }
+
+        private static int portalId(ApplicationUser user, Project project) {
+            return withService(PortalService.class, service ->
+                    service.getPortalForProject(user, project).getId());
+        }
+
+        private static <T, R> R withService(Class<T> type, Function<T, R> call) {
+            var bundle = FrameworkUtil.getBundle(JsmAccess.class);
+            if (bundle == null) throw new IllegalStateException("Нет OSGi-контекста");
+            var context = bundle.getBundleContext();
+            var ref = context.getServiceReference(type);
+            if (ref == null) throw new IllegalStateException("Сервис JSM недоступен");
+            T service = context.getService(ref);
+            if (service == null) throw new IllegalStateException("Сервис JSM отключён");
+            try {
+                return call.apply(service);
+            } finally {
+                context.ungetService(ref);
+            }
+        }
+    }
+}

@@ -59,6 +59,7 @@ import ru.my.model.ProjectContexts;
 @RunWith(MockitoJUnitRunner.class)
 public class NotificationServiceTest {
 
+    @Mock private JsmAccess jsm;
     @Mock private WatcherManager watcherManager;
     @Mock private CustomFieldManager customFieldManager;
     @Mock private PermissionManager permissionManager;
@@ -107,7 +108,7 @@ public class NotificationServiceTest {
         service = new NotificationServiceImpl(
                 watcherManager, customFieldManager, permissionManager,
                 commentManager, commentPermissionManager, userSettingsService,
-                delegationService, adminSettingsService, formatters, senders);
+                delegationService, adminSettingsService, formatters, senders, jsm);
 
         watcher = new MockApplicationUser("alice", "Alice", "alice@example.com");
 
@@ -130,7 +131,7 @@ public class NotificationServiceTest {
         NotificationServiceImpl emptyService = new NotificationServiceImpl(
                 watcherManager, customFieldManager, permissionManager,
                 commentManager, commentPermissionManager, userSettingsService,
-                delegationService, adminSettingsService, Map.of(), Map.of());
+                delegationService, adminSettingsService, Map.of(), Map.of(), jsm);
 
         emptyService.processEvent(issue, null, NON_EMPTY_DIFF);
 
@@ -1053,6 +1054,32 @@ public class NotificationServiceTest {
     }
 
     @Test
+    public void externalMentionRequiresJsmAccessAndDistinguishesCommentAuthorFromReporter() {
+        var action = NotificationAction.EXTERNAL_MENTION;
+        enableAction(action, "{reporter} / {author} / {portalUrl}");
+        var context = new ProjectContext(ProjectContexts.DEFAULT_ID, "Контекст", Set.of(), Set.of(),
+                Map.of(action.key(), new ProjectContext.ActionSetting(true, "")),
+                Map.of(), null, List.of(), true, false);
+        when(adminSettingsService.get(ProjectContexts.KEY, "")).thenReturn(ProjectContexts.format(List.of(context)));
+        Project project = java.util.Objects.requireNonNull(issue.getProjectObject());
+        when(project.getProjectTypeKey()).thenReturn(new com.atlassian.jira.project.type.ProjectTypeKey("service_desk"));
+        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
+        Comment comment = mock(Comment.class);
+        when(commentManager.getCommentById(7L)).thenReturn(comment);
+        when(commentPermissionManager.hasBrowsePermission(watcher, comment)).thenReturn(true);
+        when(issue.getReporter()).thenReturn(new MockApplicationUser("bob", "Борис", "bob@example.org"));
+        when(comment.getAuthorApplicationUser()).thenReturn(new MockApplicationUser("carol", "Анна", "carol@example.org"));
+        when(jsm.canRead(watcher, comment, false)).thenReturn(false, true);
+        when(jsm.portalUrl(watcher, issue, "jira")).thenReturn("portal");
+        for (int i = 0; i < 2; i++) {
+            service.processAction(issue, null, action, List.of(watcher),
+                    Map.of("issueUrl", "jira"), List.of(), new CommentScope(7L, false));
+            if (i == 0) org.mockito.Mockito.verifyNoInteractions(sender);
+        }
+        verify(sender).send(watcher, "Борис / Анна / portal");
+    }
+
+    @Test
     public void sendsToRecipientWithPermissionOnComment() {
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий в {issueKey}");
         setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
@@ -1262,7 +1289,7 @@ public class NotificationServiceTest {
         return new NotificationServiceImpl(
                 watcherManager, customFieldManager, permissionManager,
                 commentManager, commentPermissionManager, userSettingsService,
-                delegationService, adminSettingsService, formatters, senders);
+                delegationService, adminSettingsService, formatters, senders, jsm);
     }
 
     private NotificationServiceImpl serviceWithSenders(Map<NotificationChannel, NotificationSender> senders) {
@@ -1271,7 +1298,7 @@ public class NotificationServiceTest {
         return new NotificationServiceImpl(
                 watcherManager, customFieldManager, permissionManager,
                 commentManager, commentPermissionManager, userSettingsService,
-                delegationService, adminSettingsService, formatters, senders);
+                delegationService, adminSettingsService, formatters, senders, jsm);
     }
 
     private void setupWatcherWithChannels(List<NotificationChannel> channels) {
