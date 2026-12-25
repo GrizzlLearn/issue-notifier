@@ -485,6 +485,15 @@
     background-color: #fff5f5;
 }
 
+.in-admin-wrap .in-field-id {
+    margin-left: 3px;
+    color: #626f86;
+    font-size: 12px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 .in-admin-wrap .in-check {
     gap: 8px;
     padding: 2px 0;

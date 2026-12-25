@@ -187,7 +187,11 @@ export function RecipientsField({ raw, disabled, onChange, projects }) {
                 disabled={disabled}
                 onChange={e => toggle(field.value, e.target.checked)}
               />
-              <span>{field.label} <span className="in-check-note">{field.scope}</span></span>
+              <span>
+                {field.label}{' '}
+                <span className="in-field-id" title={field.value}>ID {field.value.replace(/^customfield_/, '')}</span>
+                <span className="in-check-note"> · {field.scope}</span>
+              </span>
             </label>
           ))}
         </div>

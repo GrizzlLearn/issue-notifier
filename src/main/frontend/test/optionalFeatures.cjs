@@ -75,6 +75,7 @@ assert.doesNotMatch(render({ 'features.dailyReminder': 'true' }), /Daily/);
 
 data.PAGE_DATA.userFields = [
   { value: 'customfield_1', label: 'Общее поле', global: true, projects: [] },
+  { value: 'customfield_5', label: 'Команда поддержки', projects: ['ITSD'] },
   { value: 'customfield_2', label: 'Команда поддержки', projects: ['SUP', 'ITSD'] },
   { value: 'customfield_3', label: 'Чужой проект', projects: ['ITSD2'] },
   { value: 'customfield_4', label: 'Без контекста', projects: [] },
@@ -82,7 +83,8 @@ data.PAGE_DATA.userFields = [
 const recipients = renderToStaticMarkup(React.createElement(fields.RecipientsField,
   { projects: ['ITSD'], raw: 'assignee' }));
 assert.match(recipients, /Общее поле/);
-assert.match(recipients, /Команда поддержки/);
+assert.match(recipients, /Команда поддержки <span class="in-field-id" title="customfield_2">ID 2</);
+assert.match(recipients, /Команда поддержки <span class="in-field-id" title="customfield_5">ID 5</);
 assert.doesNotMatch(recipients, /Чужой проект|Без контекста/);
 data.PAGE_DATA.projectStatuses = { ITSD: ['11'], DEV: ['12'] };
 const statuses = renderToStaticMarkup(React.createElement(fields.ProjectStatusesField, {
