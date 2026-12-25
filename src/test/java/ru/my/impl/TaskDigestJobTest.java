@@ -1,0 +1,192 @@
+package ru.my.impl;
+
+import com.atlassian.jira.bc.issue.search.SearchService;
+import com.atlassian.jira.issue.Issue;
+import com.atlassian.jira.issue.comments.Comment;
+import com.atlassian.jira.issue.comments.CommentManager;
+import com.atlassian.jira.issue.search.SearchResults;
+import com.atlassian.jira.jql.parser.JqlQueryParser;
+import com.atlassian.jira.permission.ProjectPermissions;
+import com.atlassian.jira.project.Project;
+import com.atlassian.jira.project.ProjectManager;
+import com.atlassian.jira.security.PermissionManager;
+import com.atlassian.jira.user.ApplicationUser;
+import com.atlassian.sal.api.ApplicationProperties;
+import com.atlassian.sal.api.UrlMode;
+import com.atlassian.scheduler.JobRunnerRequest;
+import com.atlassian.jira.timezone.TimeZoneManager;
+import ru.my.model.DigestRule;
+import org.junit.Test;
+import ru.my.api.AdminSettingsService;
+import ru.my.api.NotificationSender;
+import ru.my.api.UserSettingsService;
+import ru.my.model.UserSettings;
+import ru.my.model.NotificationChannel;
+import ru.my.model.NotificationAction;
+import ru.my.model.ProjectContext;
+import ru.my.model.ProjectContexts;
+import ru.my.rest.ProjectContextDto;
+
+import java.time.Instant;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
+import static ru.my.model.NotificationAction.*;
+
+public class TaskDigestJobTest {
+    private final Instant now = Instant.parse("2026-12-01T07:00:00Z");
+    private final ApplicationUser user = mock(ApplicationUser.class);
+    private final CommentManager comments = mock(CommentManager.class);
+    private final TaskDigestDelivery delivery = mock(TaskDigestDelivery.class);
+    private final PermissionManager permissions = mock(PermissionManager.class);
+    private final SearchService search = mock(SearchService.class);
+    private final JqlQueryParser parser = mock(JqlQueryParser.class);
+
+    private Comment comment(String key, long age) {
+        Comment comment = mock(Comment.class);
+        ApplicationUser author = mock(ApplicationUser.class);
+        when(author.getKey()).thenReturn(key);
+        when(comment.getAuthorApplicationUser()).thenReturn(author);
+        when(comment.getCreated()).thenReturn(Date.from(now.minusSeconds(age)));
+        return comment;
+    }
+
+    @Test
+    public void onlyOwnCommentsInWindowCount() {
+        assertTrue(TaskDigestJob.hasRecentComment(List.of(comment("a", 86400)), "a", now));
+        assertFalse(TaskDigestJob.hasRecentComment(
+                List.of(comment("b", 20), comment("a", 86401), comment("a", -1)), "a", now));
+    }
+
+    private Issue issue(String key, boolean visible) {
+        Issue issue = mock(Issue.class);
+        when(issue.getProjectId()).thenReturn(123L);
+        when(issue.getKey()).thenReturn(key);
+        when(issue.getStatusId()).thenReturn("11");
+        when(issue.getSummary()).thenReturn("Тема");
+        when(permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)).thenReturn(visible);
+        return issue;
+    }
+
+    private void run(NotificationAction action, List<Issue> issues, boolean moved) throws Exception {
+        run(action, issues, moved, null);
+    }
+
+    private void run(NotificationAction action, List<Issue> issues, boolean moved, DigestRule custom) throws Exception {
+        var settings = mock(AdminSettingsService.class);
+        var projects = mock(ProjectManager.class);
+        var project = mock(Project.class);
+        var properties = mock(ApplicationProperties.class);
+        var request = mock(JobRunnerRequest.class);
+        when(projects.getProjectByCurrentKey("ABC")).thenReturn(project);
+        when(project.getId()).thenReturn(123L);
+        when(properties.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://jira");
+        when(user.isActive()).thenReturn(true);
+        when(user.getKey()).thenReturn("a");
+        when(settings.get(UserAccess.ALL, "false")).thenReturn("true");
+        when(settings.get("features." + action.key(), "false")).thenReturn("true");
+        var rule = new ProjectContext.ActionSetting(true, "", Map.of("ABC", Set.of("11")), Map.of("ABC", "42"));
+        var context = new ProjectContext("default", "", Set.of(), Set.of(), Map.of(action.key(), rule), Map.of());
+        if (custom != null) {
+            context = new ProjectContext("default", "", Set.of(), Set.of(), Map.of(), Map.of(), Map.of(), List.of(custom));
+        }
+        var other = new ProjectContext("abcd1234", "Other", Set.of("ABC"), Set.of(), Map.of(), Map.of());
+        var saved = ProjectContextDto.from(context).toModel();
+        when(settings.get(ProjectContexts.KEY, "")).thenReturn(ProjectContexts.format(
+                moved ? List.of(other, saved) : List.of(saved)));
+        when(request.getStartTime()).thenReturn(Date.from(now));
+        var zones = mock(TimeZoneManager.class);
+        when(zones.getDefaultTimezone()).thenReturn(java.util.TimeZone.getTimeZone("Europe/Moscow"));
+        when(search.searchOverrideSecurity(isNull(), any(), any())).thenReturn(new SearchResults<>(issues, issues.size(), 0, 200));
+        new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings, delivery, projects, null, null)
+                .runJob(request);
+    }
+
+    @Test
+    public void dailyGroupsByAssigneeAndChecksPermissionAndAuthor() throws Exception {
+        var issues = List.of(issue("ABC-1", true), issue("ABC-2", true), issue("ABC-3", true), issue("ABC-4", false));
+        issues.forEach(issue -> when(issue.getAssignee()).thenReturn(user));
+        var own = comment("a", 60);
+        var other = comment("b", 60);
+        when(comments.getComments(issues.get(0))).thenReturn(List.of(own));
+        when(comments.getComments(issues.get(1))).thenReturn(List.of(other));
+        run(DAILY_REMINDER, issues, false);
+        verify(delivery).send(any(), eq(user), eq(List.of(
+                "ABC-2 Тема — https://jira/browse/ABC-2", "ABC-3 Тема — https://jira/browse/ABC-3")));
+        verifyNoMoreInteractions(delivery);
+    }
+
+    @Test
+    public void monthlyUsesReporterAndConfiguredPortalWithoutDateFilter() throws Exception {
+        Issue issue = issue("ABC-8", true);
+        when(issue.getReporter()).thenReturn(user);
+        run(MONTHLY_SUMMARY, List.of(issue), false);
+        verify(parser).parseQuery("project = 123 AND status IN (11) AND reporter IS NOT EMPTY ORDER BY key ASC");
+        verify(delivery).send(any(), eq(user),
+                eq(List.of("ABC-8 Тема — https://jira/servicedesk/customer/portal/42/ABC-8")));
+        verifyNoInteractions(comments);
+    }
+
+    @Test
+    public void oldContextDoesNotSendAfterMove() throws Exception {
+        run(DAILY_REMINDER, List.of(), true);
+        verifyNoInteractions(parser, delivery);
+    }
+
+    @Test
+    public void telegramSplitsAtTaskBoundaryAndEscapesUserInput() {
+        var admin = mock(AdminSettingsService.class);
+        var users = mock(UserSettingsService.class);
+        var sender = mock(NotificationSender.class);
+        var channel = NotificationChannel.TELEGRAM;
+        when(sender.channel()).thenReturn(channel);
+        when(admin.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn(channel.name());
+        when(admin.isChannelEnabled(channel)).thenReturn(true);
+        when(users.getSettings(user)).thenReturn(UserSettings.defaultSettings());
+        when(user.getDisplayName()).thenReturn("A&B");
+        var rule = new DigestRule();
+        rule.name = MONTHLY_SUMMARY.title();
+        rule.templates = Map.of(channel.name(), "{user}\n{list_of_tasks}");
+        var service = new TaskDigestDelivery(admin, users, new NotificationSenderRegistry(List.of(sender)));
+        String first = "a".repeat(3000);
+        String second = "<b>" + "x".repeat(1500);
+        assertEquals(0, service.send(rule, user, List.of(first, second)));
+        verify(sender).send(user, MONTHLY_SUMMARY.title(), "A&amp;B\n" + first);
+        verify(sender).send(user, MONTHLY_SUMMARY.title(), "A&amp;B\n&lt;b&gt;" + "x".repeat(1500));
+    }
+
+    @Test
+    public void customMonthlyRuleChecksAssigneeButSendsPortalLinkToReporterOnce() throws Exception {
+        var first = issue("ABC-1", true);
+        var second = issue("ABC-2", true);
+        var assignee = mock(ApplicationUser.class);
+        when(assignee.getKey()).thenReturn("b");
+        for (Issue issue : List.of(first, second)) {
+            when(issue.getAssignee()).thenReturn(assignee);
+            when(issue.getReporter()).thenReturn(user);
+            when(issue.getCreator()).thenReturn(user);
+        }
+        var own = comment("b", 30);
+        var reporterComment = comment("a", 30);
+        when(comments.getComments(first)).thenReturn(List.of(own));
+        when(comments.getComments(second)).thenReturn(List.of(reporterComment));
+        var custom = new DigestRule();
+        custom.name = "Проверка";
+        custom.day = 1;
+        custom.enabled = true;
+        custom.missingComment = true;
+        custom.portal = true;
+        custom.recipients = "reporter,creator";
+        custom.statuses = Map.of("ABC", Set.of("11"));
+        custom.portalIds = Map.of("ABC", "57");
+        custom.templates = Map.of("EMAIL", "{list_of_tasks}");
+        run(DAILY_REMINDER, List.of(first, second), false, custom);
+        verify(delivery).send(argThat(rule -> rule.name.equals("Проверка")), eq(user),
+                eq(List.of("ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2")));
+        verifyNoMoreInteractions(delivery);
+    }
+}

@@ -25,6 +25,6 @@ export const CATEGORY_LABELS = Object.fromEntries((PAGE_DATA.categories || []).m
 
 
 export function visibleActions(values) {
-  return (PAGE_DATA.actions || []).filter(action => action.key === 'mention'
-    || values[`features.${action.key}`] === 'true');
+  return (PAGE_DATA.actions || []).filter(action => !['dailyReminder', 'monthlySummary'].includes(action.key) && (action.key === 'mention'
+    || values[`features.${action.key}`] === 'true'));
 }

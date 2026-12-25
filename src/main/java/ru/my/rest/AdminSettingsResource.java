@@ -273,6 +273,10 @@ public class AdminSettingsResource {
                 channel -> "true".equals(effective.get(channel.enabledKey())));
         var contexts = ProjectContexts.parse(effective.get(ProjectContexts.KEY));
         for (var context : contexts) {
+            for (var rule : context.digests()) {
+                String error = rule.error(required);
+                if (error != null) return UserSettingsResource.badRequest(context.name() + " / " + rule.name + " — " + error);
+            }
             for (NotificationAction action : NotificationAction.values()) {
                 if (!context.isEnabled(action)) continue;
                 if (action != NotificationAction.MENTION && !"true".equals(effective.get("features." + action.key()))) continue;

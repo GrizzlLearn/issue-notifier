@@ -88,6 +88,10 @@ public class ProjectContextResource {
         for (ProjectContext context : ProjectContexts.parse(raw)) {
             ProjectContextDto dto = ProjectContextDto.from(context);
             if (dto.getTemplates() == null) dto.setTemplates(new java.util.LinkedHashMap<>(previous));
+            dto.digests = ru.my.model.DigestRule.rules(context,
+                    action -> "true".equals(snapshot.get("features." + action.key())));
+            dto.getActions().remove(NotificationAction.DAILY_REMINDER.key());
+            dto.getActions().remove(NotificationAction.MONTHLY_SUMMARY.key());
             body.add(dto);
         }
         return Response.ok(body).tag(etag(raw)).build();
@@ -144,6 +148,8 @@ public class ProjectContextResource {
                 Response error = AdminSettingsResource.validateTemplate(entry.getKey(), entry.getValue());
                 if (error != null) return error;
             }
+            if (dto.digests != null && dto.digests.stream().anyMatch(java.util.Objects::isNull))
+                return UserSettingsResource.badRequest("Пустое правило рассылки");
             ProjectContext context = dto.toModel();
             if (context.isDefault()) {
                 if (defaultContext != null) {
@@ -215,6 +221,19 @@ public class ProjectContextResource {
                 return UserSettingsResource.badRequest("Неизвестное действие: " + key);
             }
         }
+        for (NotificationAction action : List.of(NotificationAction.DAILY_REMINDER, NotificationAction.MONTHLY_SUMMARY)) {
+            var setting = context.action(action);
+            if (setting == null) continue;
+            for (var entry : setting.statuses().entrySet()) {
+                if (entry.getValue().stream().anyMatch(id -> !id.matches("[0-9]+"))) {
+                    return UserSettingsResource.badRequest("Некорректный ID статуса для " + entry.getKey());
+                }
+                if (action == NotificationAction.MONTHLY_SUMMARY && setting.isEnabled()
+                        && !setting.portalIds().getOrDefault(entry.getKey(), "").matches("[1-9][0-9]*")) {
+                    return UserSettingsResource.badRequest("Укажите ID портала для " + entry.getKey());
+                }
+            }
+        }
         // ponytail: значения получателей не проверяем — справочник живёт в ru.my.impl,
         // а слой rest от impl намеренно не зависит. Неизвестный получатель при отправке
         // просто игнорируется, как и до появления контекстов. Понадобится проверка —
@@ -244,7 +263,7 @@ public class ProjectContextResource {
             }
         }
         return new ProjectContext(id, context.name(), context.projects(), context.categories(),
-                actions, context.closedStatuses(), context.templates());
+                actions, context.closedStatuses(), context.templates(), context.digests());
     }
 
     private static EntityTag etag(String raw) {

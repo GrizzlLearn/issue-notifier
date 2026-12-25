@@ -88,7 +88,8 @@ public final class AdminPageData {
                         + ",\"subjectKey\":" + (channel == NotificationChannel.EMAIL
                                 ? JsonUtil.jsonString(ActionTemplates.subjectKey(action))
                                 : "null")
-                        + ",\"subjectDefault\":" + JsonUtil.jsonString(ActionTemplates.DEFAULT_EMAIL_SUBJECT)
+                        + ",\"subjectDefault\":" + JsonUtil.jsonString(action.placeholders().contains("list_of_tasks")
+                                ? action.title() : ActionTemplates.DEFAULT_EMAIL_SUBJECT)
                         + "}");
             }
 

@@ -6,6 +6,7 @@ import TestingTab from './TestingTab';
 import DiagnosticsTab from './DiagnosticsTab';
 
 const ContextsTab = React.lazy(() => import(/* webpackChunkName: "admin-contexts" */ './ContextsTab'));
+const DigestsTab = React.lazy(() => import(/* webpackChunkName: "admin-actions" */ './DigestsTab'));
 const ActionsTab = React.lazy(() => import(/* webpackChunkName: "admin-actions" */ './ActionsTab'));
 const AboutTab = React.lazy(() => import(/* webpackChunkName: "admin-about" */ './AboutTab'));
 const UsersTab = React.lazy(() => import(/* webpackChunkName: "admin-users" */ './UsersTab'));
@@ -131,7 +132,7 @@ export default function AdminApp() {
     const contextsToSave = contexts.filter(c => !(c.id.startsWith('new-')
       && !(c.name || '').trim()
       && !(c.projects || []).length && !(c.categories || []).length
-      && !Object.keys(c.actions || {}).length && !Object.keys(c.closedStatuses || {}).length));
+      && !c.digests?.length && !Object.keys(c.actions || {}).length && !Object.keys(c.closedStatuses || {}).length));
     const nameless = contextsToSave.find(c => c.id !== DEFAULT_CONTEXT && !(c.name || '').trim());
     if (nameless) {
       setTab('projects');
@@ -214,7 +215,7 @@ export default function AdminApp() {
 
   // порядок совпадает со сценарием настройки: подключить канал, отметить
   // проекты, включить действия
-  const tabs = [['channels', 'Каналы'], ['users', 'Пользователи'], ['projects', 'Контексты проектов'], ['actions', 'Действия'],
+  const tabs = [['channels', 'Каналы'], ['users', 'Пользователи'], ['projects', 'Контексты проектов'], ['actions', 'Действия'], ['digests', 'Рассылки'],
     ['queue', 'Очередь'], ['diagnostics', 'Диагностика'], ['testing', 'Тестирование'], ['about', 'Информация']];
 
   return (
@@ -246,6 +247,7 @@ export default function AdminApp() {
           aria-labelledby={`in-admin-tab-${tab}`}
         >
           <TabBoundary key={tab}>
+            {tab === 'digests' && <DigestsTab contexts={contexts} setContexts={setContexts} values={values} />}
             {tab === 'actions' && (
               <ActionsTab values={values} setValue={setValue} contexts={contexts}
                           setContexts={setContexts} errors={errors} />

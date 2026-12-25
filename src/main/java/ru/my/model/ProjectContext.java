@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -21,6 +22,11 @@ public final class ProjectContext {
 
         private final boolean enabled;
         private final String recipients;
+        private final Map<String, Set<String>> statuses;
+        private final Map<String, String> portalIds;
+
+        public Map<String, Set<String>> statuses() { return statuses; }
+        public Map<String, String> portalIds() { return portalIds; }
 
         /**
          * @param enabled    уведомлять ли об этом действии в этом контексте
@@ -28,6 +34,17 @@ public final class ProjectContext {
          *                   {@link ru.my.impl.IssueRecipients}; пустая строка — по умолчанию
          */
         public ActionSetting(boolean enabled, String recipients) {
+            this(enabled, recipients, null, null);
+        }
+
+        public ActionSetting(boolean enabled, String recipients, Map<String, Set<String>> statuses,
+                             Map<String, String> portalIds) {
+            Map<String, Set<String>> copy = new LinkedHashMap<>();
+            if (statuses != null) statuses.forEach((key, ids) -> {
+                if (key != null && ids != null && !ids.isEmpty()) copy.put(key, Set.copyOf(ids));
+            });
+            this.statuses = Collections.unmodifiableMap(copy);
+            this.portalIds = portalIds == null ? Map.of() : Map.copyOf(portalIds);
             this.enabled = enabled;
             this.recipients = recipients == null ? "" : recipients;
         }
@@ -42,6 +59,10 @@ public final class ProjectContext {
     }
 
     // null встречается только в формате до разделения шаблонов. Пустая карта — явный выбор.
+    private final List<DigestRule> digests;
+
+    public List<DigestRule> digests() { return digests; }
+
     private final Map<String, String> templates;
 
     public Map<String, String> templates() {
@@ -75,6 +96,13 @@ public final class ProjectContext {
     public ProjectContext(String id, String name, Set<String> projects, Set<String> categories,
                           Map<String, ActionSetting> actions, Map<String, Set<String>> closedStatuses,
                           Map<String, String> templates) {
+        this(id, name, projects, categories, actions, closedStatuses, templates, List.of());
+    }
+
+    public ProjectContext(String id, String name, Set<String> projects, Set<String> categories,
+                          Map<String, ActionSetting> actions, Map<String, Set<String>> closedStatuses,
+                          Map<String, String> templates, List<DigestRule> digests) {
+        this.digests = digests == null ? List.of() : List.copyOf(digests);
         this.templates = templates == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(templates));
         this.id = id;
         this.name = name == null ? "" : name;

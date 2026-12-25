@@ -361,7 +361,7 @@ public class NotificationServiceImpl implements NotificationService {
                 category != null ? category.getId() : null);
     }
 
-    private static void putUserFields(Map<String, String> values, String role, ApplicationUser user) {
+    static void putUserFields(Map<String, String> values, String role, ApplicationUser user) {
         String name = user == null ? "" : Objects.toString(user.getDisplayName(), "");
         values.put(role, name);
         values.put(role + ".displayName", name);

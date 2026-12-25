@@ -25,6 +25,8 @@ public class ProjectContextDto {
     @JsonProperty
     private String id;
     @JsonProperty
+    public List<ru.my.model.DigestRule> digests;
+    @JsonProperty
     private String name;
     @JsonProperty
     private List<String> projects;
@@ -51,6 +53,10 @@ public class ProjectContextDto {
         private boolean enabled;
         @JsonProperty
         private String recipients;
+        @JsonProperty
+        private Map<String, Set<String>> statuses;
+        @JsonProperty
+        private Map<String, String> portalIds;
 
         /** Нужен Jackson-у для разбора тела PUT. */
         public ActionDto() {
@@ -74,6 +80,7 @@ public class ProjectContextDto {
     public static ProjectContextDto from(ProjectContext context) {
         ProjectContextDto dto = new ProjectContextDto();
         dto.id = context.id();
+        dto.digests = context.digests();
         dto.name = context.name();
         dto.projects = new ArrayList<>(context.projects());
         dto.categories = new ArrayList<>(context.categories());
@@ -83,7 +90,10 @@ public class ProjectContextDto {
         for (NotificationAction action : NotificationAction.values()) {
             ProjectContext.ActionSetting setting = context.action(action);
             if (setting != null) {
-                dto.actions.put(action.key(), new ActionDto(setting.isEnabled(), setting.recipients()));
+                ActionDto dtoAction = new ActionDto(setting.isEnabled(), setting.recipients());
+                dtoAction.statuses = setting.statuses();
+                dtoAction.portalIds = setting.portalIds();
+                dto.actions.put(action.key(), dtoAction);
             }
         }
 
@@ -103,7 +113,7 @@ public class ProjectContextDto {
             actions.forEach((key, value) -> {
                 if (key != null && value != null) {
                     settings.put(key.trim(), new ProjectContext.ActionSetting(
-                            value.isEnabled(), value.getRecipients()));
+                            value.isEnabled(), value.getRecipients(), value.statuses, value.portalIds));
                 }
             });
         }
@@ -120,7 +130,7 @@ public class ProjectContextDto {
         return new ProjectContext(id == null ? "" : id.trim(), name,
                 projects == null ? Set.of() : new LinkedHashSet<>(projects),
                 categories == null ? Set.of() : new LinkedHashSet<>(categories),
-                settings, statuses, templates);
+                settings, statuses, templates, digests);
     }
 
     public String getId() { return id; }

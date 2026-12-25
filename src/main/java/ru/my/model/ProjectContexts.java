@@ -158,10 +158,12 @@ public final class ProjectContexts {
         }
         return new ProjectContext(id, str(raw.get("name")),
                 stringSet(raw.get("projects")), stringSet(raw.get("categories")),
-                actions(raw.get("actions")), closedStatuses(raw.get("closedStatuses")), templates(raw.get("templates")));
+                actions(raw.get("actions")), statusMap(raw.get("closedStatuses")), stringMap(raw.get("templates")),
+                raw.get("digests") instanceof List<?> list
+                        ? list.stream().map(item -> MAPPER.convertValue(item, DigestRule.class)).toList() : List.of());
     }
 
-    private static Map<String, String> templates(Object raw) {
+    private static Map<String, String> stringMap(Object raw) {
         if (!(raw instanceof Map<?, ?> values)) return null;
         Map<String, String> result = new LinkedHashMap<>();
         values.forEach((key, value) -> {
@@ -184,12 +186,13 @@ public final class ProjectContexts {
             }
             result.put(actionKey, new ProjectContext.ActionSetting(
                     Boolean.TRUE.equals(setting.get("enabled")),
-                    str(setting.get("recipients"))));
+                    str(setting.get("recipients")), statusMap(setting.get("statuses")),
+                    stringMap(setting.get("portalIds"))));
         });
         return result;
     }
 
-    private static Map<String, Set<String>> closedStatuses(Object raw) {
+    private static Map<String, Set<String>> statusMap(Object raw) {
         Map<String, Set<String>> result = new LinkedHashMap<>();
         if (!(raw instanceof Map)) {
             return result;
@@ -225,6 +228,7 @@ public final class ProjectContexts {
     private static Map<String, Object> toMap(ProjectContext context) {
         Map<String, Object> raw = new LinkedHashMap<>();
         raw.put("id", context.id());
+        if (!context.digests().isEmpty()) raw.put("digests", context.digests());
         if (context.templates() != null) raw.put("templates", context.templates());
         raw.put("name", context.name());
         raw.put("projects", new ArrayList<>(context.projects()));
@@ -239,6 +243,8 @@ public final class ProjectContexts {
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("enabled", setting.isEnabled());
             value.put("recipients", setting.recipients());
+            if (!setting.statuses().isEmpty()) value.put("statuses", setting.statuses());
+            if (!setting.portalIds().isEmpty()) value.put("portalIds", setting.portalIds());
             actions.put(action.key(), value);
         }
         raw.put("actions", actions);

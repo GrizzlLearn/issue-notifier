@@ -1,0 +1,97 @@
+package ru.my.impl;
+
+import com.atlassian.jira.user.ApplicationUser;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import ru.my.api.AdminSettingsService;
+import ru.my.api.UserSettingsService;
+import ru.my.impl.util.NotificationErrors;
+import ru.my.model.ActionTemplates;
+import ru.my.model.DigestRule;
+import ru.my.model.NotificationChannel;
+
+import javax.inject.Inject;
+import javax.inject.Named;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Персональная сводка передаётся только владельцу списка, без делегирования. */
+@Named
+public class TaskDigestDelivery {
+    private static final Logger log = LoggerFactory.getLogger(TaskDigestDelivery.class);
+    private final AdminSettingsService admin;
+    private final UserSettingsService users;
+    private final NotificationSenderRegistry senders;
+
+    @Inject
+    public TaskDigestDelivery(AdminSettingsService admin, UserSettingsService users, NotificationSenderRegistry senders) {
+        this.admin = admin;
+        this.users = users;
+        this.senders = senders;
+    }
+
+    /** Возвращает число неудачных отправок, независимо обрабатывая каждый канал. */
+    int send(DigestRule rule, ApplicationUser user, List<String> rows) {
+        var settings = users.getSettings(user);
+        var channels = EnumSet.noneOf(NotificationChannel.class);
+        if (settings.isEnabled()) channels.addAll(settings.getChannels());
+        var required = NotificationChannel.required(admin.get(NotificationChannel.REQUIRED_KEY, ""), admin::isChannelEnabled);
+        if (required != null) channels.add(required);
+        Map<String, String> values = new HashMap<>();
+        NotificationServiceImpl.putUserFields(values, "recipient", user);
+        values.put("user", values.get("recipient"));
+        int errors = 0;
+        for (var channel : channels) {
+            try {
+                if (!admin.isChannelEnabled(channel)) continue;
+                String body = rule.templates.getOrDefault(channel.name(), "");
+                if (body.isBlank()) continue;
+                String subject = rule.subject;
+                values.put("list_of_tasks", String.join("\n", rows));
+                String title = subject.isBlank() ? rule.name
+                        : ActionTemplates.renderPlain(subject, values).replaceAll("\\R", " ");
+                int limit = switch (channel) {
+                    case EMAIL -> Integer.MAX_VALUE;
+                    case TELEGRAM -> 4096;
+                    case MATTERMOST -> 16000;
+                };
+                var sender = senders.byChannel().get(channel);
+                values.put("list_of_tasks", "");
+                int fixed = ActionTemplates.render(body, values, channel).length();
+                int repeats = body.split("\\{list_of_tasks}", -1).length - 1;
+                int available = (limit - fixed) / Math.max(1, repeats);
+                StringBuilder list = new StringBuilder();
+                int used = 0;
+                for (String row : rows) {
+                    int length = ActionTemplates.render("{row}", Map.of("row", row), channel).length();
+                    if (length > available) throw new IllegalArgumentException("Шаблон и задача превышают лимит канала");
+                    if (!list.isEmpty() && used + 1 + length > available) {
+                        sender.send(user, title, render(channel, body, values, list));
+                        list.setLength(0);
+                        used = 0;
+                    }
+                    if (!list.isEmpty()) {
+                        list.append('\n');
+                        used++;
+                    }
+                    list.append(row);
+                    used += length;
+                }
+                if (!list.isEmpty()) sender.send(user, title, render(channel, body, values, list));
+            } catch (RuntimeException e) {
+                errors++;
+                log.warn("{}: ошибка отправки через {}: {}", rule.name, channel, NotificationErrors.summarize(e));
+            }
+        }
+        return errors;
+    }
+
+    private static String render(NotificationChannel channel, String body,
+                                 Map<String, String> values, StringBuilder list) {
+        values.put("list_of_tasks", list.toString());
+        String message = ActionTemplates.render(body, values, channel);
+        return channel == NotificationChannel.EMAIL ? message.replace("\n", "<br>") : message;
+    }
+}

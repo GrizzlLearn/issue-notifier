@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 
 const names = { EMAIL: 'Email', TELEGRAM: 'Telegram', MATTERMOST: 'Mattermost' };
 const descriptions = {
+  list_of_tasks: 'список задач со ссылками', user: 'имя пользователя',
   issueKey: 'ключ задачи', issueUrl: 'ссылка на задачу', summary: 'тема задачи',
   project: 'проект', author: 'отображаемое имя автора события',
   'author.displayName': 'отображаемое имя автора', 'author.email': 'почта автора',
@@ -11,7 +12,7 @@ const descriptions = {
   'recipient.username': 'логин получателя',
   'assignee.displayName': 'отображаемое имя исполнителя', 'assignee.email': 'почта исполнителя',
   'assignee.username': 'логин исполнителя',
-  assignee: 'новый исполнитель', status: 'новый статус',
+  assignee: 'исполнитель', status: 'новый статус',
 };
 
 export function placeholderText(name) {
@@ -21,6 +22,21 @@ export function placeholderText(name) {
 export function examples(action, ch) {
   const markdown = ch.channel === 'MATTERMOST';
   const email = ch.channel === 'EMAIL';
+  if (action.key === 'dailyReminder' || action.key === 'monthlySummary') {
+    const daily = action.key === 'dailyReminder';
+    const title = daily ? 'Напоминание о задачах без комментариев' : 'Ежемесячная сводка по задачам';
+    const lines = [
+      (daily ? '⏰ ' : '📊 ') + (markdown ? '*' + title + '*' : '<b>' + title + '</b>'),
+      daily ? 'Уважаемый {assignee}! У вас есть задачи, в которых нет комментариев за последние сутки:'
+        : 'Уважаемый {user}! Вот ваши закрытые задачи, ожидающие вашего подтверждения:',
+      '', '{list_of_tasks}',
+      daily ? '📌 Пожалуйста, обновите статус или добавьте комментарий по каждой задаче.'
+        : '🔗 Пожалуйста, подтвердите выполнение работ или обновите статусы.',
+    ];
+    const result = [[ch.templateKey, 'Сообщение', lines.join(email ? '<br>' : '\n')]];
+    if (ch.subjectKey) result.unshift([ch.subjectKey, 'Тема письма', title]);
+    return result;
+  }
   const issueUrl = '{issueUrl}';
   const link = markdown ? `[{issueKey}](${issueUrl})` : `<a href="${issueUrl}">{issueKey}</a>`;
   const author = markdown ? '**{author}**' : '<b>{author}</b>';

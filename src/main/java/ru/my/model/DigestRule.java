@@ -1,0 +1,98 @@
+package ru.my.model;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/** Отдельное правило рассылки в контексте проектов. Если число месяца и день недели равны нулю, запуск ежедневный. */
+public final class DigestRule {
+    @JsonProperty public String name = "";
+    @JsonProperty public boolean enabled;
+    @JsonProperty public int day;
+    /** День недели по ISO, от 1 (понедельник) до 7 (воскресенье). */
+    @JsonProperty public int weekday;
+    @JsonProperty public String time = "10:00";
+    @JsonProperty public String recipients = "assignee";
+    @JsonProperty public boolean portal;
+    @JsonProperty public boolean missingComment;
+    @JsonProperty public Map<String, Set<String>> statuses = Map.of();
+    @JsonProperty public Map<String, String> portalIds = Map.of();
+    @JsonProperty public Map<String, String> templates = Map.of();
+    @JsonProperty public String subject = "";
+
+    public boolean due(ZonedDateTime now) {
+        return enabled && (weekday == 0 || weekday == now.getDayOfWeek().getValue())
+                && (day == 0 || day == now.getDayOfMonth())
+                && now.toLocalTime().withSecond(0).withNano(0).toString().equals(time);
+    }
+
+    /** Проверяет правило до сохранения, в том числе при смене обязательного канала. */
+    public String error(NotificationChannel required) {
+        if (name == null || name.isBlank()) return "Укажите название рассылки";
+        if (weekday < 0 || weekday > 7 || (weekday != 0 && day != 0))
+            return "Выберите либо день недели, либо число месяца";
+        if (day < 0 || day > 31 || time == null || !time.matches("([01][0-9]|2[0-3]):[0-5][0-9]"))
+            return "Проверьте число месяца и время";
+        if (statuses == null || portalIds == null || templates == null || subject == null)
+            return "Не заданы параметры рассылки";
+        if (enabled && (recipients == null || !recipients.matches("(assignee|reporter|creator|watchers|customfield_[0-9]+)(,(assignee|reporter|creator|watchers|customfield_[0-9]+))*")))
+            return "Выберите получателей";
+        boolean selected = false;
+        for (var entry : statuses.entrySet()) {
+            var ids = entry.getValue();
+            if (ids == null || ids.isEmpty()) continue;
+            selected = true;
+            if (ids.stream().anyMatch(id -> id == null || !id.matches("[0-9]+"))) return "Некорректный ID статуса";
+            String id = portalIds.get(entry.getKey());
+            if (enabled && portal && (id == null || !id.matches("[1-9][0-9]*")))
+                return "Укажите ID портала для " + entry.getKey();
+        }
+        if (enabled && !selected) return "Выберите проекты и статусы";
+        if (enabled && required == null) return "Выберите обязательный канал";
+        if (subject.contains("{list_of_tasks}") || !ActionTemplates.unknownPlaceholders(subject, NotificationAction.MONTHLY_SUMMARY).isEmpty())
+            return "Проверьте переменные темы письма";
+        for (var channel : NotificationChannel.actionChannels()) {
+            String body = templates.get(channel.name());
+            if (body == null || body.isBlank()) {
+                if (enabled && channel == required) return "Заполните шаблон " + channel;
+                continue;
+            }
+            if (!body.contains("{list_of_tasks}") || !ActionTemplates.unknownPlaceholders(body, NotificationAction.MONTHLY_SUMMARY).isEmpty())
+                return "Проверьте переменные шаблона " + channel + " и наличие {list_of_tasks}";
+        }
+        return null;
+    }
+
+    /** До первого сохранения переводим прежние настройки FS-4 и FS-5 в правила. */
+    public static List<DigestRule> rules(ProjectContext context, Predicate<NotificationAction> active) {
+        List<DigestRule> result = new ArrayList<>(context.digests());
+        for (var action : List.of(NotificationAction.DAILY_REMINDER, NotificationAction.MONTHLY_SUMMARY)) {
+            var old = context.action(action);
+            if (old == null) continue;
+            var rule = new DigestRule();
+            rule.name = action.title();
+            rule.enabled = old.isEnabled() && active.test(action);
+            rule.missingComment = action == NotificationAction.DAILY_REMINDER;
+            rule.portal = !rule.missingComment;
+            rule.day = rule.portal ? 1 : 0;
+            rule.recipients = rule.portal ? "reporter" : "assignee";
+            rule.statuses = old.statuses();
+            rule.portalIds = old.portalIds();
+            rule.templates = new java.util.LinkedHashMap<>();
+            for (var channel : NotificationChannel.actionChannels()) {
+                rule.templates.put(channel.name(), migrate(context.template(ActionTemplates.templateKey(action, channel), k -> "")));
+            }
+            rule.subject = migrate(context.template(ActionTemplates.subjectKey(action), k -> ""));
+            result.add(rule);
+        }
+        return result;
+    }
+
+    private static String migrate(String template) {
+        return template.replace("{assignee}", "{recipient}").replace("{assignee.", "{recipient.");
+    }
+}

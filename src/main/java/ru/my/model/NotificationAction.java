@@ -30,7 +30,13 @@ public enum NotificationAction {
 
     COMMENT_ADDED("commentAdded", "Новый комментарий",
             List.of("issueKey", "issueUrl", "summary", "project", "author", "comment"),
-            true);
+            true),
+
+    DAILY_REMINDER("dailyReminder", "Ежедневное напоминание исполнителям",
+            List.of("assignee", "list_of_tasks"), false),
+
+    MONTHLY_SUMMARY("monthlySummary", "Ежемесячная сводка по задачам",
+            List.of("user", "list_of_tasks"), false);
 
     private final String key;
     private final String title;
