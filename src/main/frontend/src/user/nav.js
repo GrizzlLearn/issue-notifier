@@ -32,13 +32,34 @@ let loading = false;
 // Диалог регистрирует window.ISSUE_NOTIFIER_OPEN при загрузке бандла: клик,
 // который и запустил загрузку, открывает его уже после неё.
 function openSettings() {
-  if (window.ISSUE_NOTIFIER_OPEN) { window.ISSUE_NOTIFIER_OPEN(); return; }
   if (loading) return;
+  if (window.ISSUE_NOTIFIER_OPEN) { window.ISSUE_NOTIFIER_OPEN(); return; }
   loading = true;
-  window.WRM.require(BUNDLE, () => {
+  // Каждый вызов имеет свой таймер. Запоздалый callback не открывает второе окно.
+  let finished = false;
+  const timer = setTimeout(fail, 15000);
+  function finish() {
+    if (finished) return false;
+    finished = true;
+    clearTimeout(timer);
     loading = false;
-    if (window.ISSUE_NOTIFIER_OPEN) window.ISSUE_NOTIFIER_OPEN();
-  });
+    return true;
+  }
+  function fail() {
+    if (!finish()) return;
+    const message = 'Не удалось загрузить настройки уведомлений. Нажмите ещё раз.';
+    if (window.AJS?.flag) window.AJS.flag({ type: 'error', body: message });
+    else window.alert(message);
+  }
+  try {
+    const pending = window.WRM.require(BUNDLE, () => {
+      if (!window.ISSUE_NOTIFIER_OPEN) fail();
+      else if (finish()) window.ISSUE_NOTIFIER_OPEN();
+    });
+    pending?.then?.(undefined, fail);
+  } catch {
+    fail();
+  }
 }
 
 document.addEventListener('click', e => {

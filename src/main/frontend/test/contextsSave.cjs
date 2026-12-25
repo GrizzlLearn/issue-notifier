@@ -11,7 +11,7 @@ async function main() {
     window: {},
     fetch: async (url, options) => {
       requests.push({ url, options });
-      return { ok: status === 200, status, headers: { get: () => '"v2"' },
+      return { ok: status === 200, status, headers: { get: key => key === 'Content-Type' ? 'application/json' : '"v2"' },
         json: async () => [{ id: 'saved' }],
         text: async () => JSON.stringify({ error: 'Контексты изменены другим администратором' }) };
     },
@@ -36,6 +36,8 @@ async function main() {
   const fresh = { 'access.disabled': 'true', 'access.all': 'false', 'access.userKeys': '' };
   const draft = { ...fresh, 'access.userKeys': 'alice' };
   assert.equal(validation.buildPayload(draft, fresh)['access.disabled'], 'true');
+  assert.equal(validation.buildPayload(draft, fresh)['expected.access.userKeys'], '');
+  assert.equal(validation.buildPayload(draft, fresh)['expected.access.disabled'], 'true');
   assert.deepEqual(Object.keys(validation.buildPayload(fresh, fresh)), []);
   const values = { 'delivery.requiredChannel': 'EMAIL' };
   const context = { actions: { mention: { enabled: true } } };

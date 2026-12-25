@@ -199,6 +199,7 @@ public class FailedNotificationsResource {
     private static FailedNotificationDto basic(NotificationJobEntity row) {
         FailedNotificationDto item = new FailedNotificationDto();
         item.id = row.getID();
+        item.retryPending = row.getRetryRequestedAt() != null;
         item.quarantinedAt = millis(row.getQuarantinedAt());
         item.attempts = row.getAttempts();
         item.lastFailedAt = millis(row.getLastFailedAt());

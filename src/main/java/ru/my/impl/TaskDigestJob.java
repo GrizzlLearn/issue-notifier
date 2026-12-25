@@ -42,7 +42,8 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,8 @@ import java.util.Set;
 @Named
 public class TaskDigestJob implements JobRunner {
     private static final Logger log = LoggerFactory.getLogger(TaskDigestJob.class);
+    public static final String COVERAGE_START = "digest.coverageStart";
+    public static final String LAST_RESULT = "digest.lastResult";
     private static final String PREFIX = "ru.noname.atlassian.jira.in.digest";
     private static final JobRunnerKey RUNNER = JobRunnerKey.of(PREFIX);
     private static final JobId JOB = JobId.of(PREFIX + ".rules");
@@ -68,6 +71,7 @@ public class TaskDigestJob implements JobRunner {
     private final CommentManager comments;
     private final ApplicationProperties properties;
     private final AdminSettingsService settings;
+    private final DigestJournal journal;
     private final TaskDigestDelivery delivery;
 
     @Inject
@@ -76,7 +80,9 @@ public class TaskDigestJob implements JobRunner {
                          @ComponentImport PermissionManager permissions, @ComponentImport CommentManager comments,
                          @ComponentImport ApplicationProperties properties, AdminSettingsService settings,
                          TaskDigestDelivery delivery, @ComponentImport ProjectManager projects,
-                         @ComponentImport WatcherManager watchers, @ComponentImport CustomFieldManager fields) {
+                         @ComponentImport WatcherManager watchers, @ComponentImport CustomFieldManager fields,
+                         DigestJournal journal) {
+        this.journal = journal;
         this.watchers = watchers;
         this.fields = fields;
         this.projects = projects;
@@ -114,30 +120,106 @@ public class TaskDigestJob implements JobRunner {
 
     @Override
     public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
+        var lock = journal.lock();
+        if (!lock.tryLock()) return JobRunnerResponse.success();
         try {
-            if (UserAccess.disabled(settings)) return JobRunnerResponse.success();
             var now = request.getStartTime().toInstant().atZone(zones.getDefaultTimezone().toZoneId());
+            // Первый запуск после установки не воспроизводит прошлые рассылки.
+            String start = settings.get(COVERAGE_START, "");
+            if (UserAccess.disabled(settings)) {
+                if (start != null && !start.isBlank()) settings.set(COVERAGE_START, "");
+                cleanup(now.toInstant(), now.toInstant());
+                return JobRunnerResponse.success();
+            }
+            if (start == null || start.isBlank()) {
+                start = Long.toString(now.truncatedTo(ChronoUnit.MINUTES).toInstant().toEpochMilli());
+                settings.set(COVERAGE_START, start);
+            }
+            var since = Instant.ofEpochMilli(Long.parseLong(start));
+            cleanup(now.toInstant(), since);
+            Instant checkpoint = now.truncatedTo(ChronoUnit.MINUTES).toInstant();
             var contexts = ProjectContexts.parse(settings.get(ProjectContexts.KEY, ""));
+            int executed = 0;
             int errors = 0;
             for (var context : contexts) {
                 for (var rule : DigestRule.rules(context, action -> AdminSettingsService.actionEnabled(settings, action))) {
-                    if (!rule.due(now)) continue;
                     if (request.isCancellationRequested()) return JobRunnerResponse.aborted("Остановлено");
-                    errors += collect(request, rule, context, contexts);
+                    var due = slots(rule, now, since);
+                    if (due.isEmpty()) continue;
+                    var scheduled = due.get(due.size() - 1);
+                    var claim = journal.begin(rule.id, due, now.toInstant());
+                    if (claim.waiting() && scheduled.toInstant().isBefore(checkpoint)) {
+                        checkpoint = scheduled.toInstant();
+                    }
+                    var run = claim.run();
+                    if (run == null) continue;
+                    executed++;
+                    int failed;
+                    try {
+                        failed = collect(request, rule, context, contexts, journal.progress(run));
+                    } catch (RuntimeException e) {
+                        failed = 1;
+                        log.warn("{}: {}", rule.name, NotificationErrors.summarize(e));
+                    }
+                    journal.finish(run, failed, request.isCancellationRequested());
+                    errors += failed;
+                    if (run.getNextAttempt() != null && scheduled.toInstant().isBefore(checkpoint)) {
+                        checkpoint = scheduled.toInstant();
+                    }
                 }
+            }
+            if (executed > 0) {
+                String status = request.isCancellationRequested() ? "остановлено" : "ошибок " + errors;
+                settings.set(LAST_RESULT, now.toOffsetDateTime() + " — правил " + executed + ", " + status);
+                if (request.isCancellationRequested()) return JobRunnerResponse.aborted("Остановлено");
+            }
+            // Сдвигаем границу только после обхода всех правил, не перешагивая ожидающие повторы.
+            if (!checkpoint.isBefore(since.plus(Duration.ofHours(1)))) {
+                settings.setAllIfUnchanged(Map.of(COVERAGE_START, start),
+                        Map.of(COVERAGE_START, Long.toString(checkpoint.toEpochMilli())));
             }
             return errors == 0 ? JobRunnerResponse.success() : JobRunnerResponse.failed("Ошибок: " + errors);
         } catch (Exception e) {
             log.error("Ошибка рассылки: {}", NotificationErrors.summarize(e));
+            try {
+                settings.set(LAST_RESULT, request.getStartTime().toInstant() + " — ошибка рассылки");
+            } catch (RuntimeException unavailable) {
+                log.warn("Не удалось сохранить результат рассылки");
+            }
             return JobRunnerResponse.failed("Ошибка рассылки");
+        } finally {
+            lock.unlock();
         }
     }
 
+    private void cleanup(Instant now, Instant since) {
+        try {
+            journal.cleanup(now, since);
+        } catch (RuntimeException e) {
+            log.warn("Ошибка очистки журнала рассылок: {}", NotificationErrors.summarize(e));
+        }
+    }
+
+    /** Перебираем календарные даты, чтобы длительный простой не требовал обхода каждой минуты. */
+    static List<ZonedDateTime> slots(DigestRule rule, ZonedDateTime now, Instant since) {
+        if (!rule.enabled) return List.of();
+        Instant from = Instant.ofEpochMilli(Math.max(rule.activeFrom, since.toEpochMilli()));
+        var time = java.time.LocalTime.parse(rule.time);
+        var result = new java.util.ArrayList<ZonedDateTime>();
+        for (var day = from.atZone(now.getZone()).toLocalDate(); !day.isAfter(now.toLocalDate()); day = day.plusDays(1)) {
+            var scheduled = day.atTime(time).atZone(now.getZone());
+            if (!scheduled.toInstant().isBefore(from) && !scheduled.isAfter(now) && rule.due(scheduled)) {
+                result.add(scheduled);
+            }
+        }
+        return result;
+    }
+
     private record RecipientLink(ApplicationUser user, String url) {}
-    private record Digest(ApplicationUser user, List<String> rows) {}
+    private record Digest(ApplicationUser user, Map<Long, String> rows) {}
 
     private int collect(JobRunnerRequest request, DigestRule rule, ProjectContext context,
-                        List<ProjectContext> contexts) {
+                        List<ProjectContext> contexts, DigestJournal.Progress progress) {
         int errors = 0;
         Map<String, Digest> digests = new LinkedHashMap<>();
         for (var entry : rule.statuses.entrySet()) {
@@ -161,7 +243,7 @@ public class TaskDigestJob implements JobRunner {
             if (request.isCancellationRequested()) return errors;
             try {
                 if (UserAccess.disabled(settings)) break;
-                errors += delivery.send(rule, digest.user, digest.rows);
+                errors += delivery.send(rule, digest.user, digest.rows, progress);
             } catch (RuntimeException e) {
                 errors++;
                 log.warn("{}: ошибка получателя: {}", rule.name, NotificationErrors.summarize(e));
@@ -215,7 +297,8 @@ public class TaskDigestJob implements JobRunner {
                         ApplicationUser user = link.user();
                         if (!UserAccess.allows(settings, user)
                                 || !permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)) continue;
-                        digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new ArrayList<>())).rows.add(prefix + link.url() + issue.getKey());
+                        digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new LinkedHashMap<>()))
+                                .rows.put(issue.getId(), prefix + link.url() + issue.getKey());
                     }
                 } catch (RuntimeException e) {
                     errors++;

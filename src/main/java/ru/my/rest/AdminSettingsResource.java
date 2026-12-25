@@ -163,6 +163,9 @@ public class AdminSettingsResource {
                 settings.put(key, saved.getOrDefault(key, defaultFor(key, saved)));
             }
         }
+        // Диагностика только для чтения, не входит в проверку версии настроек.
+        String result = saved.get(ru.my.impl.TaskDigestJob.LAST_RESULT);
+        if (result != null) settings.put(ru.my.impl.TaskDigestJob.LAST_RESULT, result);
         return Response.ok(settings).build();
     }
 
@@ -260,6 +263,19 @@ public class AdminSettingsResource {
                 .filter(e -> !isIsSetKey(e.getKey()))                                      // read-only
                 .filter(e -> !SECRETS.contains(e.getKey()) || !e.getValue().isBlank())     // пустой секрет — не трогаем
                 .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        // Сравниваем с формой до записи. Проверка снимка внутри транзакции
+        // отдельно защищает от изменений между этим чтением и записью.
+        List<String> access = List.of(UserAccess.DISABLED, UserAccess.ALL, UserAccess.KEY);
+        if (access.stream().anyMatch(updates::containsKey)) {
+            for (String key : access) {
+                if (!saved.getOrDefault(key, defaultFor(key, saved)).equals(body.get("expected." + key))) {
+                    boolean disabled = "true".equals(saved.getOrDefault(UserAccess.DISABLED, defaultFor(UserAccess.DISABLED, saved)));
+                    String mode = disabled ? "выключено" : "true".equals(saved.get(UserAccess.ALL)) ? "все" : "выбранные";
+                    return Response.status(409).entity(Map.of("error",
+                            "Настройки доступа устарели. Текущий режим — " + mode + ". Обновите страницу.")).build();
+                }
+            }
+        }
         if (contexts != null) {
             return ProjectContextResource.saveWithSettings(adminSettingsService, contexts, ifMatch, saved, updates);
         }
@@ -295,6 +311,10 @@ public class AdminSettingsResource {
                     return UserSettingsResource.badRequest(prefix + "заполните шаблон без текста комментария");
                 }
             }
+        }
+        // Даже если во время отключения ни один узел не запускал планировщик.
+        if ("false".equals(updates.get(UserAccess.DISABLED)) && "true".equals(saved.get(UserAccess.DISABLED))) {
+            updates.put(ru.my.impl.TaskDigestJob.COVERAGE_START, Long.toString(System.currentTimeMillis()));
         }
         if (!service.setAllIfUnchanged(validationKeys(saved), updates)) {
             return Response.status(409).entity(Map.of("error", "Настройки изменились. Обновите страницу и повторите сохранение.")).build();

@@ -26,8 +26,8 @@ async function checkOk(resp) {
   throw new Error(message || resp.statusText || 'Ошибка запроса');
 }
 
-async function request(path, { method = 'GET', data, headers, signal } = {}) {
-  return checkOk(await fetch(`${apiBase()}${path}`, {
+async function request(path, { method = 'GET', data, headers, signal, expected = 200 } = {}) {
+  const response = await checkOk(await fetch(`${apiBase()}${path}`, {
     method,
     credentials: 'same-origin',
     signal,
@@ -36,6 +36,11 @@ async function request(path, { method = 'GET', data, headers, signal } = {}) {
         : { ...mutationHeaders, ...headers },
     body: data === undefined ? undefined : JSON.stringify(data),
   }));
+  if (response.status !== expected || (expected === 200 &&
+      !/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type') || ''))) {
+    throw new Error('Неожиданный ответ Jira. Проверьте сессию перед повтором.');
+  }
+  return response;
 }
 
 async function getJson(path, signal) {
@@ -47,7 +52,7 @@ export function getUserSettings(signal) {
 }
 
 export async function saveUserSettings(data) {
-  await request('/user/settings', { method: 'PUT', data });
+  await request('/user/settings', { expected: 204, method: 'PUT', data });
 }
 
 export function getDelegation(signal) {
@@ -55,11 +60,11 @@ export function getDelegation(signal) {
 }
 
 export async function saveDelegation(data) {
-  await request('/user/delegation', { method: 'PUT', data });
+  await request('/user/delegation', { expected: 204, method: 'PUT', data });
 }
 
 export async function removeDelegation() {
-  await request('/user/delegation', { method: 'DELETE' });
+  await request('/user/delegation', { expected: 204, method: 'DELETE' });
 }
 
 // Пикеры пропускают HTTP-ошибки, но сетевые ошибки и отмена запроса доходят до вызывающего.
@@ -81,7 +86,7 @@ export function getAdminSettings(signal) {
 }
 
 export async function saveAdminSettings(data) {
-  await request('/admin/settings', { method: 'PUT', data });
+  await request('/admin/settings', { expected: 204, method: 'PUT', data });
 }
 
 // Контекстам нужен Response: вместе с телом читаем ETag для защиты от перезаписи.
@@ -118,12 +123,16 @@ export function getFailedNotifications(beforeId, signal, queue = false) {
 }
 
 export async function retryFailedNotification(id) {
-  await request(`/admin/failed-notifications/${encodeURIComponent(id)}/retry`, { method: 'POST' });
+  await request(`/admin/failed-notifications/${encodeURIComponent(id)}/retry`, { expected: 202, method: 'POST' });
 }
 
 export async function discardFailedNotification(id) {
-  await request(`/admin/failed-notifications/${encodeURIComponent(id)}/discard`, { method: 'POST' });
+  await request(`/admin/failed-notifications/${encodeURIComponent(id)}/discard`, { expected: 204, method: 'POST' });
 }
+export function getDigestHistory(ruleId, signal) {
+  return getJson('/admin/digest-history/' + encodeURIComponent(ruleId), signal);
+}
+
 export function getIntakeDiagnostics(signal) {
   return getJson('/admin/intake-diagnostics', signal);
 }

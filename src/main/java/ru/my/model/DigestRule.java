@@ -10,6 +10,9 @@ import java.util.function.Predicate;
 
 /** Отдельное правило рассылки в контексте проектов. Если число месяца и день недели равны нулю, запуск ежедневный. */
 public final class DigestRule {
+    /** У старых правил ID воспроизводится до первого сохранения новой версией. */
+    @JsonProperty public String id;
+    @JsonProperty public long activeFrom;
     @JsonProperty public String name = "";
     @JsonProperty public boolean enabled;
     @JsonProperty public int day;
@@ -86,10 +89,15 @@ public final class DigestRule {
     /** До первого сохранения переводим прежние настройки FS-4 и FS-5 в правила. */
     public static List<DigestRule> rules(ProjectContext context, Predicate<NotificationAction> active) {
         List<DigestRule> result = new ArrayList<>(context.digests());
+        for (int i = 0; i < result.size(); i++) {
+            var rule = result.get(i);
+            if (rule.id == null || rule.id.isBlank()) rule.id = legacyId(context.id(), "index-" + i);
+        }
         for (var action : List.of(NotificationAction.DAILY_REMINDER, NotificationAction.MONTHLY_SUMMARY)) {
             var old = context.action(action);
             if (old == null) continue;
             var rule = new DigestRule();
+            rule.id = legacyId(context.id(), action.key());
             rule.name = action.title();
             rule.enabled = old.isEnabled() && active.test(action);
             rule.missingComment = action == NotificationAction.DAILY_REMINDER;
@@ -106,6 +114,11 @@ public final class DigestRule {
             result.add(rule);
         }
         return result;
+    }
+
+    private static String legacyId(String context, String key) {
+        return java.util.UUID.nameUUIDFromBytes((context + ":" + key)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
     private static String migrate(String template) {

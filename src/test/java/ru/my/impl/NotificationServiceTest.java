@@ -1414,6 +1414,41 @@ public class NotificationServiceTest {
 
 
     @Test
+    public void editedCommentDropsOldTextAndRemovedMention() {
+        enableAction(NotificationAction.MENTION, "Текст: {comment}");
+        when(adminSettingsService.get(ActionTemplates.templateKeyNoText(NotificationAction.MENTION,
+                NotificationChannel.MATTERMOST), "")).thenReturn("Без текста: {comment}");
+        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
+        Comment comment = mock(Comment.class);
+        when(commentManager.getCommentById(7L)).thenReturn(comment);
+        when(commentPermissionManager.hasBrowsePermission(watcher, comment)).thenReturn(true);
+        when(comment.getBody()).thenReturn("[~bob]", "[~alice] [~bob]");
+        var scope = new CommentScope(7L, false, "[~alice] секрет");
+        for (int i = 0; i < 2; i++) {
+            service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher),
+                    Map.of("comment", "секрет"), List.of(), scope);
+            if (i == 0) org.mockito.Mockito.verifyNoInteractions(sender);
+        }
+        verify(sender).send(watcher, "Без текста: ");
+    }
+
+    @Test
+    public void failedMentionReservesRecipientWithoutConfirmingDelivery() {
+        enableAction(NotificationAction.MENTION, "msg");
+        setupStandardWatcher(List.of("*"), List.of(NotificationChannel.MATTERMOST));
+        org.mockito.Mockito.doThrow(new IllegalStateException("network")).when(sender).send(eq(watcher), anyString());
+        var failure = assertThrows(ru.my.model.NotificationDeliveryException.class, () ->
+                service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of()));
+        assertEquals(List.of(watcher), failure.getReservedRecipients());
+        assertTrue(failure.getNotifiedRecipients().isEmpty());
+    }
+
+    @Test
+    public void missingOsgiServiceIsNotAnExplicitDenial() {
+        assertThrows(IllegalStateException.class, () -> new JsmAccess().canRead(watcher, mock(Comment.class), false));
+    }
+
+    @Test
     public void disableEveryoneOverridesSelectedUsersAndMandatoryDelivery() {
         enableAction(NotificationAction.MENTION, "hello");
         when(adminSettingsService.get(UserAccess.DISABLED, "false")).thenReturn("true");

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, CATEGORY_LABELS, hintStyle } from './adminData';
+import { contextProjects, PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, CATEGORY_LABELS, hintStyle } from './adminData';
 
 const MAX_SUGGESTIONS = 20;
 
@@ -130,15 +130,17 @@ function ItemPicker({ id, items, selected, labels, onAdd, onRemove, placeholder,
 // Карточка одного контекста: имя, состав (категории, SD-проекты, остальные через
 // пикер) и удаление. У встроенного контекста «Остальные проекты» состава нет —
 // в него попадает всё, что не попало в явные контексты.
-function ContextCard({ context, projects, labels, onChange, onRemove }) {
+function ContextCard({ context, contexts, projects, labels, onChange, onRemove }) {
   const categories = PAGE_DATA.categories || [];
   const chosenCategories = context.categories || [];
   const selected = context.projects || [];
 
   // проект, попавший в контекст через категорию, отмечен, но снимается только категорией —
   // иначе галка возвращалась бы сама и это выглядело бы сбоем
+  const effective = new Set(contextProjects(context, contexts));
+  const overrides = projects.filter(p => p.category && chosenCategories.includes(p.category) && !effective.has(p.value));
   const viaCategory = new Set(projects
-    .filter(p => p.category && chosenCategories.includes(p.category))
+    .filter(p => effective.has(p.value) && !selected.includes(p.value) && p.category && chosenCategories.includes(p.category))
     .map(p => p.value));
 
   const sdProjects = projects.filter(p => p.serviceDesk);
@@ -197,7 +199,9 @@ function ContextCard({ context, projects, labels, onChange, onRemove }) {
           />
         )}
         <div style={hintStyle}>
-          Проект, добавленный в выбранную категорию позже, попадёт в контекст автоматически.
+          Явное назначение проекта имеет приоритет над категорией.
+          {overrides.map(p => <div key={p.value}>{p.label} — назначен явно в «{
+            contexts.find(c => c.projects?.includes(p.value))?.name || 'Новый контекст'}»</div>)}
         </div>
       </div>
 
@@ -276,8 +280,7 @@ export default function ContextsTab({ contexts, setContexts }) {
   return (
     <>
       <div style={{ ...hintStyle, marginBottom: 12 }}>
-        Контекст объединяет проекты с общими настройками действий. Проект и категория входят ровно в один контекст. Тексты уведомлений общие
-        на инстанс и задаются на вкладке «Действия».
+        Контекст объединяет проекты с общими настройками действий. Проект и категория входят ровно в один контекст. Тексты уведомлений относятся к выбранному контексту и задаются на вкладке «Действия».
       </div>
 
       {explicit.length === 0 && (
@@ -289,6 +292,7 @@ export default function ContextsTab({ contexts, setContexts }) {
       {contexts.map(context => (
         <ContextCard
           key={context.id}
+          contexts={contexts}
           context={context}
           projects={PAGE_DATA.projects}
           labels={PROJECT_LABELS}

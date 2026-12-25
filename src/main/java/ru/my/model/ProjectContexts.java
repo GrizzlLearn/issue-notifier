@@ -159,9 +159,23 @@ public final class ProjectContexts {
         return new ProjectContext(id, str(raw.get("name")),
                 stringSet(raw.get("projects")), stringSet(raw.get("categories")),
                 actions(raw.get("actions")), statusMap(raw.get("closedStatuses")), stringMap(raw.get("templates")),
-                raw.get("digests") instanceof List<?> list
-                        ? list.stream().map(item -> MAPPER.convertValue(item, DigestRule.class)).toList() : List.of(),
+                digestRules(raw),
                 Boolean.TRUE.equals(raw.get("separateJsm")), Boolean.TRUE.equals(raw.get("selfAssignment")));
+    }
+
+    private static List<DigestRule> digestRules(Map<?, ?> raw) {
+        if (!(raw.get("digests") instanceof List<?> list)) return List.of();
+        List<DigestRule> rules = new ArrayList<>();
+        for (Object item : list) {
+            var rule = MAPPER.convertValue(item, DigestRule.class);
+            if (raw.get("digestIdentity") instanceof List<?> ids && rules.size() < ids.size()
+                    && ids.get(rules.size()) instanceof Map<?, ?> identity) {
+                rule.id = str(identity.get("id"));
+                if (identity.get("activeFrom") instanceof Number time) rule.activeFrom = time.longValue();
+            }
+            rules.add(rule);
+        }
+        return rules;
     }
 
     private static Map<String, String> stringMap(Object raw) {
@@ -231,7 +245,20 @@ public final class ProjectContexts {
         raw.put("id", context.id());
         if (context.separateJsm()) raw.put("separateJsm", true);
         if (context.selfAssignment()) raw.put("selfAssignment", true);
-        if (!context.digests().isEmpty()) raw.put("digests", context.digests());
+        // Старые узлы строго десериализуют DigestRule. Метаданные сохраняем рядом
+        // с массивом правил в том же атомарном снимке, чтобы старый Jackson их пропускал.
+        if (!context.digests().isEmpty()) {
+            List<Object> rules = new ArrayList<>();
+            List<Object> identities = new ArrayList<>();
+            for (var rule : context.digests()) {
+                com.fasterxml.jackson.databind.node.ObjectNode data = MAPPER.valueToTree(rule);
+                data.remove(List.of("id", "activeFrom"));
+                rules.add(data);
+                identities.add(Map.of("id", str(rule.id), "activeFrom", rule.activeFrom));
+            }
+            raw.put("digests", rules);
+            raw.put("digestIdentity", identities);
+        }
         if (context.templates() != null) raw.put("templates", context.templates());
         raw.put("name", context.name());
         raw.put("projects", new ArrayList<>(context.projects()));

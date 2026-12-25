@@ -34,7 +34,7 @@ public class JsmAccess {
             return Api.canRead(user, comment, internal);
         } catch (RuntimeException | LinkageError e) {
             log.debug("JSM не подтвердил доступ к комментарию {}: {}", comment.getId(), e.getClass().getSimpleName());
-            return false;
+            throw new IllegalStateException("Не удалось проверить доступ JSM", e);
         }
     }
 
@@ -57,8 +57,14 @@ public class JsmAccess {
     private static final class Api {
         private static boolean canRead(ApplicationUser user, Comment comment, boolean internal) {
             return withService(ServiceDeskCommentService.class, service -> {
-                var visible = service.getServiceDeskCommentById(user, comment.getId());
-                return visible.isPublic() != internal;
+                try {
+                    var visible = service.getServiceDeskCommentById(user, comment.getId());
+                    return visible.isPublic() != internal;
+                } catch (com.atlassian.servicedesk.api.ForbiddenException
+                         | com.atlassian.servicedesk.api.AuthorizationException
+                         | com.atlassian.servicedesk.api.NoSuchEntityException denied) {
+                    return false;
+                }
             });
         }
 

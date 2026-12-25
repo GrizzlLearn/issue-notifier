@@ -38,6 +38,8 @@ import static org.mockito.Mockito.*;
 import static ru.my.model.NotificationAction.*;
 
 public class TaskDigestJobTest {
+    private final AdminSettingsService settings = mock(AdminSettingsService.class);
+    private java.time.Duration delay = java.time.Duration.ZERO;
     private final Instant now = Instant.parse("2026-12-01T07:00:00Z");
     private final ApplicationUser user = mock(ApplicationUser.class);
     private final CommentManager comments = mock(CommentManager.class);
@@ -45,6 +47,13 @@ public class TaskDigestJobTest {
     private final PermissionManager permissions = mock(PermissionManager.class);
     private final SearchService search = mock(SearchService.class);
     private final JqlQueryParser parser = mock(JqlQueryParser.class);
+
+    private static DigestJournal.Progress progress() {
+        var ao = mock(com.atlassian.activeobjects.external.ActiveObjects.class);
+        when(ao.find(eq(ru.my.ao.DigestPartEntity.class), any(net.java.ao.Query.class)))
+                .thenReturn(new ru.my.ao.DigestPartEntity[0]);
+        return new DigestJournal.Progress(ao, "test");
+    }
 
     private Comment comment(String key, long age) {
         Comment comment = mock(Comment.class);
@@ -66,6 +75,7 @@ public class TaskDigestJobTest {
         Issue issue = mock(Issue.class);
         when(issue.getProjectId()).thenReturn(123L);
         when(issue.getKey()).thenReturn(key);
+        when(issue.getId()).thenReturn(Long.parseLong(key.substring(4)));
         when(issue.getStatusId()).thenReturn("11");
         when(issue.getSummary()).thenReturn("Тема");
         when(permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)).thenReturn(visible);
@@ -77,7 +87,6 @@ public class TaskDigestJobTest {
     }
 
     private void run(NotificationAction action, List<Issue> issues, boolean moved, DigestRule custom) throws Exception {
-        var settings = mock(AdminSettingsService.class);
         var projects = mock(ProjectManager.class);
         var project = mock(Project.class);
         var properties = mock(ApplicationProperties.class);
@@ -98,12 +107,42 @@ public class TaskDigestJobTest {
         var saved = ProjectContextDto.from(context).toModel();
         when(settings.get(ProjectContexts.KEY, "")).thenReturn(ProjectContexts.format(
                 moved ? List.of(other, saved) : List.of(saved)));
-        when(request.getStartTime()).thenReturn(Date.from(now));
+        when(settings.get(TaskDigestJob.COVERAGE_START, "")).thenReturn(Long.toString(now.minusSeconds(60).toEpochMilli()));
+        when(request.getStartTime()).thenReturn(Date.from(now.plus(delay)));
         var zones = mock(TimeZoneManager.class);
         when(zones.getDefaultTimezone()).thenReturn(java.util.TimeZone.getTimeZone("Europe/Moscow"));
         when(search.searchOverrideSecurity(isNull(), any(), any())).thenReturn(new SearchResults<>(issues, issues.size(), 0, 200));
-        new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings, delivery, projects, null, null)
+        DigestJournal journal = mock(DigestJournal.class);
+        when(journal.lock()).thenReturn(new java.util.concurrent.locks.ReentrantLock());
+        when(journal.begin(anyString(), any(), any())).thenReturn(new DigestJournal.Claim(mock(ru.my.ao.DigestRunEntity.class), false));
+        var progress = progress();
+        when(journal.progress(any())).thenReturn(progress);
+        new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings, delivery, projects, null, null, journal)
                 .runJob(request);
+    }
+
+    @Test
+    public void threeMissedDaysProduceOneQueryAndOneDigest() throws Exception {
+        delay = java.time.Duration.ofDays(2).plusHours(5);
+        var task = issue("ABC-1", true);
+        when(task.getAssignee()).thenReturn(user);
+        run(DAILY_REMINDER, List.of(task), false);
+        verify(search).searchOverrideSecurity(isNull(), any(), any());
+        verify(delivery).send(any(), eq(user), eq(Map.of(1L, "ABC-1 Тема — https://jira/browse/ABC-1")), any());
+        verifyNoMoreInteractions(delivery);
+    }
+
+    @Test
+    public void delayedLaunchRechecksCurrentPermissions() throws Exception {
+        delay = java.time.Duration.ofMinutes(121);
+        var visible = issue("ABC-1", true);
+        var hidden = issue("ABC-2", false);
+        when(visible.getReporter()).thenReturn(user);
+        when(hidden.getReporter()).thenReturn(user);
+        run(MONTHLY_SUMMARY, List.of(visible, hidden), false);
+        verify(delivery).send(any(), eq(user),
+                eq(Map.of(1L, "ABC-1 Тема — https://jira/servicedesk/customer/portal/42/ABC-1")), any());
+        verifyNoMoreInteractions(delivery);
     }
 
     @Test
@@ -115,8 +154,9 @@ public class TaskDigestJobTest {
         when(comments.getComments(issues.get(0))).thenReturn(List.of(own));
         when(comments.getComments(issues.get(1))).thenReturn(List.of(other));
         run(DAILY_REMINDER, issues, false);
-        verify(delivery).send(any(), eq(user), eq(List.of(
-                "ABC-2 Тема — https://jira/browse/ABC-2", "ABC-3 Тема — https://jira/browse/ABC-3")));
+        verify(delivery).send(any(), eq(user), eq(Map.of(
+                2L, "ABC-2 Тема — https://jira/browse/ABC-2", 3L, "ABC-3 Тема — https://jira/browse/ABC-3")), any());
+        verify(settings).set(eq(TaskDigestJob.LAST_RESULT), contains("правил 1, ошибок 0"));
         verifyNoMoreInteractions(delivery);
     }
 
@@ -127,7 +167,7 @@ public class TaskDigestJobTest {
         run(MONTHLY_SUMMARY, List.of(issue), false);
         verify(parser).parseQuery("project = 123 AND status IN (11) AND reporter IS NOT EMPTY ORDER BY key ASC");
         verify(delivery).send(any(), eq(user),
-                eq(List.of("ABC-8 Тема — https://jira/servicedesk/customer/portal/42/ABC-8")));
+                eq(Map.of(8L, "ABC-8 Тема — https://jira/servicedesk/customer/portal/42/ABC-8")), any());
         verifyNoInteractions(comments);
     }
 
@@ -154,7 +194,13 @@ public class TaskDigestJobTest {
         var service = new TaskDigestDelivery(admin, users, new NotificationSenderRegistry(List.of(sender)));
         String first = "a".repeat(3000);
         String second = "<b>" + "x".repeat(1500);
-        assertEquals(0, service.send(rule, user, List.of(first, second)));
+        when(user.isActive()).thenReturn(true);
+        when(user.getKey()).thenReturn("a");
+        when(admin.get(UserAccess.ALL, "false")).thenReturn("true");
+        var rows = new java.util.LinkedHashMap<Long, String>();
+        rows.put(1L, first);
+        rows.put(2L, second);
+        assertEquals(0, service.send(rule, user, rows, progress()));
         verify(sender).send(user, MONTHLY_SUMMARY.title(), "A&amp;B\n" + first);
         verify(sender).send(user, MONTHLY_SUMMARY.title(), "A&amp;B\n&lt;b&gt;" + "x".repeat(1500));
     }
@@ -186,7 +232,7 @@ public class TaskDigestJobTest {
         custom.templates = Map.of("EMAIL", "{list_of_tasks}");
         run(DAILY_REMINDER, List.of(first, second), false, custom);
         verify(delivery).send(argThat(rule -> rule.name.equals("Проверка")), eq(user),
-                eq(List.of("ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2")));
+                eq(Map.of(2L, "ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2")), any());
         verifyNoMoreInteractions(delivery);
     }
 
@@ -211,11 +257,11 @@ public class TaskDigestJobTest {
         rule.statuses = Map.of("ABC", Set.of("11"));
         rule.portalIds = Map.of("ABC", "57");
         run(DAILY_REMINDER, List.of(first, second, third), false, rule);
-        verify(delivery).send(any(), eq(user), eq(List.of(
-                "ABC-1 Тема — https://jira/servicedesk/customer/portal/57/ABC-1",
-                "ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2",
-                "ABC-3 Тема — https://jira/browse/ABC-3")));
-        verify(delivery).send(any(), eq(colleague), eq(List.of("ABC-1 Тема — https://jira/browse/ABC-1")));
+        verify(delivery).send(any(), eq(user), eq(Map.of(
+                1L, "ABC-1 Тема — https://jira/servicedesk/customer/portal/57/ABC-1",
+                2L, "ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2",
+                3L, "ABC-3 Тема — https://jira/browse/ABC-3")), any());
+        verify(delivery).send(any(), eq(colleague), eq(Map.of(1L, "ABC-1 Тема — https://jira/browse/ABC-1")), any());
         verifyNoMoreInteractions(delivery);
     }
 }

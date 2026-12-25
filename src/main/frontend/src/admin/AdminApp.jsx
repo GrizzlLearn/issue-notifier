@@ -57,7 +57,7 @@ function templateErrors(values, context) {
 // Перед отправкой убираем read-only .isSet ключи и пустые секреты
 // (пустое значение секрета означает «не менять», см. AdminSettingsResource).
 function buildPayload(values, saved) {
-  return Object.fromEntries(
+  const changes = Object.fromEntries(
     Object.entries(values).filter(([key, val]) => {
       if (key.endsWith('.isSet')) return false;
       // При первой установке выключенный режим ещё не записан в БД.
@@ -69,6 +69,12 @@ function buildPayload(values, saved) {
       return saved[key] !== val;
     })
   );
+  // Проверяем всю группу даже при правке одного поля в старой вкладке.
+  const access = ['access.disabled', 'access.all', 'access.userKeys'];
+  if (access.some(key => key in changes)) {
+    access.forEach(key => { changes['expected.' + key] = saved[key]; });
+  }
+  return changes;
 }
 
 export default function AdminApp() {
@@ -90,10 +96,13 @@ export default function AdminApp() {
   const [savedContexts, setSavedContexts] = useState('');
   const [contextsEtag, setContextsEtag] = useState(null);
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([getAdminSettings(controller.signal), getContexts(controller.signal)])
       .then(([data, ctx]) => {
+        if (controller.signal.aborted) return;
+        if (!ctx.etag || !Array.isArray(ctx.contexts)) throw new Error('Не удалось получить версию контекстов');
         setValues(data);
         setSaved(data);
         setContexts(ctx.contexts);
@@ -108,11 +117,11 @@ export default function AdminApp() {
       controller.abort();
       clearTimeout(successTimerRef.current);
     };
-  }, []);
+  }, [attempt]);
 
   const payload = buildPayload(values, saved);
   const contextsDirty = JSON.stringify(contexts) !== savedContexts;
-  const dirty = Object.keys(payload).length > 0 || contextsDirty;
+  const dirty = !!contextsEtag && (Object.keys(payload).length > 0 || contextsDirty);
   const errors = Object.fromEntries(contexts.map(c => [c.id, templateErrors(values, c)]));
   const templateMessages = contexts.flatMap(c => Object.values(errors[c.id]).map(message =>
     (c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name || 'Новый контекст') + ' — ' + message));
@@ -217,6 +226,12 @@ export default function AdminApp() {
   }
 
   if (loading) return <div className="in-loading">Загрузка…</div>;
+
+  if (!contextsEtag) return <div role="alert">{error}
+    <button type="button" className="aui-button" onClick={() => {
+      setLoading(true); setError(null); setAttempt(n => n + 1);
+    }}>Повторить загрузку</button>
+  </div>;
 
   // порядок совпадает со сценарием настройки: подключить канал, отметить
   // проекты, включить действия

@@ -57,10 +57,15 @@ public class TelegramNotificationSender implements NotificationSender {
     private String chatId(ApplicationUser recipient) {
         String chatId = userSettingsService.getSettings(recipient).getTelegramChatId();
         if (chatId == null || chatId.isBlank()) {
-            throw new IllegalStateException("У " + recipient.getDisplayName()
+            throw new MissingChatId("У " + recipient.getDisplayName()
                     + " не указан Telegram Chat ID в настройках уведомлений");
         }
-        return chatId;
+        return chatId.trim();
+    }
+
+    /** Повтор до исправления профиля не поможет. */
+    public static final class MissingChatId extends IllegalStateException {
+        public MissingChatId(String message) { super(message); }
     }
 
     @Override

@@ -37,14 +37,14 @@ export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDisca
                 ? <span className="aui-lozenge aui-lozenge-moved">Ожидает повтора</span>
                 : <span className="aui-lozenge aui-lozenge-current">В очереди</span>}</td>
             <td>{item.attempts}</td>
-            <td>{item.quarantinedAt != null ? 'Карантин: автоматический повтор остановлен' : time(item.nextAttemptAt)}</td>
+            <td>{item.retryPending ? 'Ручной повтор запланирован' : item.quarantinedAt != null ? 'Карантин: автоматический повтор остановлен' : time(item.nextAttemptAt)}</td>
             <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
               {item.lastFailedAt && <div className="description">{time(item.lastFailedAt)}</div>}
               {item.error || '—'}
             </td>
             <td>
               {(item.quarantinedAt == null || item.retryableQuarantine) && (
-                <button type="button" className="aui-button" disabled={!onRetry || retrying != null || !item.issueId}
+                <button type="button" className="aui-button" disabled={item.retryPending || !onRetry || retrying != null || !item.issueId}
                         onClick={() => onRetry(item.id)}>{retrying === item.id ? 'Запуск…' : 'Отправить сейчас'}</button>
               )}
               {item.quarantinedAt != null && (
@@ -106,7 +106,7 @@ export default function FailedNotificationsTab() {
     setRetrying(id); setError(null); setMessage(null);
     try {
       await retryFailedNotification(id);
-      setMessage(`Задание №${id} передано обработчику. После успешной обработки оно исчезнет из очереди.`);
+      setMessage(`Задание №${id} запланировано на повтор. После успешной обработки оно исчезнет из очереди.`);
       setRefresh(value => value + 1);
     } catch (e) {
       setError(e.message);

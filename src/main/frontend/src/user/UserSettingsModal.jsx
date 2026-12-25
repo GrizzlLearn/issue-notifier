@@ -141,7 +141,9 @@ function useSaveSettings(settings, onSaved, saving, setSaving) {
     setSaving(true);
     setError(null);
     try {
-      await saveUserSettings(settings);
+      const normalized = { ...settings, telegramChatId: (settings.telegramChatId || '').trim() };
+      await saveUserSettings(normalized);
+      // Сравниваем с формой на момент отправки, включая пробелы до нормализации.
       onSaved(settings);
       showSuccess();
     } catch (e) {
@@ -183,7 +185,7 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
   // конфигурации, при которых не придёт ничего — админ-страница предупреждает так же
   const required = ch => ch.id === settings.requiredChannel;
   const noChannels = !visibleChannels.some(ch => required(ch) || channels.includes(ch.id));
-  const telegramWithoutChatId = channels.includes('TELEGRAM') && chatId === '';
+  const telegramWithoutChatId = channels.includes('TELEGRAM') && enabledChannels.includes('TELEGRAM') && chatId === '';
 
   function toggleChannel(id) {
     onChange(toggleDeliveryChannel(settings, id));
@@ -191,8 +193,8 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
 
   const handleSave = () => save(chatIdInvalid
     ? 'Telegram Chat ID — это число, его присылает бот в ответ на /start.'
-    : telegramWithoutChatId && settings.requiredChannel === 'TELEGRAM'
-      ? 'Для обязательного канала Telegram укажите Chat ID.' : null);
+    : telegramWithoutChatId
+      ? 'Для получения уведомлений в Telegram укажите Chat ID.' : null);
 
   return (
     <div>
@@ -255,7 +257,7 @@ function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving,
             value={settings.telegramChatId || ''}
             onChange={e => onChange({ ...settings, telegramChatId: e.target.value })}
             placeholder="123456789"
-            aria-invalid={chatIdInvalid}
+            aria-invalid={chatIdInvalid || telegramWithoutChatId}
             style={{ width: '100%' }}
           />
           {chatIdInvalid && (
@@ -396,6 +398,9 @@ function DelegationTab({ delegation, delegateItems, onSaved, onDirtyChange }) {
     try {
       await saveDelegation({ toUserKeys, activeUntil: activeUntil || null });
       const updated = await getDelegation();
+      const items = await resolveItems(updated.toUserKeys || [], resolveUser);
+      setPickerItems(items);
+      setPickerKey(k => k + 1);
       onSaved(updated);
       showSuccess();
     } catch (e) {
@@ -430,8 +435,11 @@ function DelegationTab({ delegation, delegateItems, onSaved, onDirtyChange }) {
         <label className="label" htmlFor="in-delegate">
           Получатели (не больше {MAX_DELEGATES})
         </label>
-        <AjsMultiSelect key={pickerKey} id="in-delegate" initialItems={pickerItems} url={`${apiBase()}/users`}
-                        ariaLabel="Получатели делегирования" onChange={setToUserKeys} />
+        {/* AJS создаёт собственное поле ввода, disabled на select недостаточно. */}
+        <div key={pickerKey} inert={saving ? '' : undefined}>
+          <AjsMultiSelect id="in-delegate" initialItems={pickerItems} url={`${apiBase()}/users`}
+                        ariaLabel="Получатели делегирования" onChange={keys => { if (!saving) setToUserKeys(keys); }} />
+        </div>
         {toUserKeys.length > MAX_DELEGATES && (
           <div className="aui-message aui-message-warning" style={{ marginTop: 8 }}>
             Выбрано {toUserKeys.length}: сохранить можно не больше {MAX_DELEGATES} получателей.
@@ -442,7 +450,7 @@ function DelegationTab({ delegation, delegateItems, onSaved, onDirtyChange }) {
       <div className="field-group">
         <label className="label" htmlFor="in-until">Активно до (необязательно)</label>
         <input
-          id="in-until"
+          id="in-until" disabled={saving}
           className="text"
           type="date"
           value={activeUntil}
@@ -570,14 +578,16 @@ export default function UserSettingsModal({ onClose }) {
     if (e.key !== 'Tab' || !dialogRef.current) return;
     const focusable = [...dialogRef.current.querySelectorAll(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
-      .filter(el => el.offsetParent !== null);
-    if (focusable.length === 0) return;
+      .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]')
+        && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    if (!focusable.length) { e.preventDefault(); dialogRef.current.focus(); return; }
+    const outside = !focusable.includes(document.activeElement);
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (!e.shiftKey && document.activeElement === last) {
+    if (!e.shiftKey && (outside || document.activeElement === last)) {
       e.preventDefault();
       first.focus();
-    } else if (e.shiftKey && document.activeElement === first) {
+    } else if (e.shiftKey && (outside || document.activeElement === first)) {
       e.preventDefault();
       last.focus();
     }

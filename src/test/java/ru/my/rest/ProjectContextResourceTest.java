@@ -39,6 +39,33 @@ public class ProjectContextResourceTest {
     private final MockApplicationUser admin = new MockApplicationUser("admin");
     private final MockApplicationUser regular = new MockApplicationUser("jdoe");
 
+    @Test
+    public void identitySurvivesReorderButCopiesAndReactivationStartNow() {
+        var original = new ru.my.model.DigestRule();
+        original.id = "stable";
+        original.activeFrom = 10;
+        var copy = new ru.my.model.DigestRule();
+        copy.id = original.id;
+        var retained = new ru.my.model.DigestRule();
+        retained.id = original.id;
+        retained.name = "renamed";
+        var rules = List.of(retained, copy);
+        ProjectContextResource.assignRuleIds(rules, new java.util.HashMap<>(Map.of("stable", original)), 20);
+        assertEquals("stable", retained.id);
+        assertEquals(10, retained.activeFrom);
+        assertTrue(!copy.id.equals(retained.id));
+        assertEquals(20, copy.activeFrom);
+        var context = new ProjectContext("default", "", java.util.Set.of(), java.util.Set.of(),
+                Map.of(), Map.of(), Map.of(), List.of(copy, retained));
+        var parsed = ProjectContexts.parse(ProjectContexts.format(List.of(context))).get(0).digests();
+        assertEquals("stable", parsed.get(1).id);
+        assertEquals(copy.id, parsed.get(0).id);
+        parsed.get(1).enabled = true;
+        ProjectContextResource.assignRuleIds(parsed, new java.util.HashMap<>(Map.of("stable", original, copy.id, copy)), 30);
+        assertEquals(30, parsed.get(1).activeFrom);
+        assertEquals(20, parsed.get(0).activeFrom);
+    }
+
     @Before
     public void setUp() {
         resource = new ProjectContextResource(authContext, globalPermissionManager, adminSettingsService);

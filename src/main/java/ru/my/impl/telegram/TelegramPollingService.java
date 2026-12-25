@@ -97,19 +97,18 @@ public class TelegramPollingService implements JobRunner {
     @Nullable
     @Override
     public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
-        pollOnce();
-        return JobRunnerResponse.success();
+        return pollOnce() ? JobRunnerResponse.success() : JobRunnerResponse.failed("Ошибка опроса Telegram");
     }
 
-    void pollOnce() {
+    boolean pollOnce() {
         // канал выключен администратором — бот не отвечает и на /start
         if (!adminSettings.isChannelEnabled(NotificationChannel.TELEGRAM)) {
             log.debug("Опрос Telegram пропущен — канал выключен администратором");
-            return;
+            return true;
         }
         try {
             String token = adminSettings.get(ChannelKeys.TELEGRAM_BOT_TOKEN, "");
-            if (token.isBlank()) return;
+            if (token.isBlank()) return true;
             String botId = token.split(":", 2)[0];
             if (!botId.matches("[0-9]+")) {
                 throw new TelegramClient.TelegramException("Некорректный идентификатор Telegram-бота");
@@ -159,8 +158,10 @@ public class TelegramPollingService implements JobRunner {
                 adminSettings.set(offsetKey, String.valueOf(nextOffset));
                 log.debug("Опрос Telegram: offset {} → {}", offset, nextOffset);
             }
+            return true;
         } catch (Exception e) {
-            log.warn("Ошибка опроса Telegram getUpdates: {}", e.getMessage());
+            log.warn("Ошибка опроса Telegram getUpdates: {}", e.getClass().getSimpleName());
+            return false;
         }
     }
 

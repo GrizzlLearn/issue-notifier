@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { getDigestHistory } from '../api';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, contextProjects, hintStyle, selectedProjectStatuses } from './adminData';
 import { RecipientsField, ProjectStatusesField, RecipientLinks, portalSources } from './RecipientFields';
 import { examples } from './TemplateHelp';
@@ -107,11 +108,51 @@ function RuleEditor({ rule, patch, selected, values, remove, copy }) {
   );
 }
 
+const outcomes = {
+  DONE: 'Завершено', RETRY: 'Ожидает повтора', FAILED: 'Попытки исчерпаны',
+  RUNNING: 'Выполняется', SUPERSEDED: 'Объединено с более поздним запуском',
+};
+
+function DigestHistory({ ruleId }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    getDigestHistory(ruleId, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setRows(data); })
+      .catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [ruleId, refresh]);
+  return <details>
+    <summary>История запусков за 30 дней</summary>
+    <button type="button" className="aui-button" onClick={() => setRefresh(n => n + 1)}>Обновить</button>
+    {error ? <p role="alert">{error}</p> : !rows ? <p>Загрузка…</p> : !rows.length ? <p>Запусков пока нет.</p> :
+      <table className="aui">
+        <caption>Время в часовом поясе браузера</caption>
+        <thead><tr><th>По расписанию</th><th>Последняя попытка</th><th>Попыток</th><th>Результат</th><th>Ошибок</th></tr></thead>
+        <tbody>{rows.map(item => <tr key={item.scheduled}>
+          <td>{new Date(item.scheduled).toLocaleString()}</td>
+          <td>{item.attempts ? new Date(item.started).toLocaleString() : '—'}</td>
+          <td>{item.attempts}</td><td>{outcomes[item.status] || item.status}</td><td>{item.errors}</td>
+        </tr>)}</tbody>
+      </table>}
+  </details>;
+}
+
 export default function DigestsTab({ contexts, setContexts, values }) {
   const [contextId, setContextId] = useState(contexts[0]?.id);
   const [open, setOpen] = useState(null);
-  const context = contexts.find(c => c.id === contextId) || contexts[0];
-  if (!context) return null;
+  const context = contexts.find(c => c.id === contextId);
+  if (!context) return <label>Выберите контекст после изменения списка проектов
+    <select value="" onChange={e => { setOpen(null); setContextId(e.target.value); }}>
+      <option disabled value="">Выберите контекст</option>
+      {contexts.map(c => <option key={c.id} value={c.id}>
+        {c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name}
+      </option>)}
+    </select>
+  </label>;
   const rules = context.digests || [];
   const selected = contextProjects(context, contexts);
   function update(digests) {
@@ -125,6 +166,8 @@ export default function DigestsTab({ contexts, setContexts, values }) {
     <fieldset className="in-section">
       <legend>Рассылки по расписанию</legend>
       <p>Каждое правило формирует отдельный персональный список. Получатель видит только доступные ему задачи. Делегирование не применяется.</p>
+      <p>После восстановления Jira плагин отправит одну актуальную сводку по каждому правилу с пропущенными запусками. При ошибке предусмотрено до шести попыток.</p>
+      <p>Последний запуск правил на момент загрузки страницы — {values['digest.lastResult'] || 'нет данных'}.</p>
       <div style={row}>
         <label>Контекст проектов <select className="select" value={context.id}
           onChange={e => { setContextId(e.target.value); setOpen(null); }}>
@@ -145,9 +188,10 @@ export default function DigestsTab({ contexts, setContexts, values }) {
             <span>{scheduleLabel(rule)} в {rule.time}</span>
             <span className={'in-action-state' + (rule.enabled ? ' in-on' : '')}>{rule.enabled ? 'включена' : 'выключена'}</span>
           </summary>
+          {open === index && rule.id && <DigestHistory key={rule.id} ruleId={rule.id} />}
           {open === index && <RuleEditor rule={rule} selected={selected} values={values}
             patch={patch => update(rules.map((item, i) => i === index ? { ...item, ...patch } : item))}
-            copy={() => add({ ...rule, name: rule.name + ' (копия)', enabled: false })}
+            copy={() => add({ ...rule, id: undefined, activeFrom: undefined, name: rule.name + ' (копия)', enabled: false })}
             remove={() => {
               if (window.confirm('Удалить рассылку «' + rule.name + '»?')) {
                 update(rules.filter((_, i) => i !== index));

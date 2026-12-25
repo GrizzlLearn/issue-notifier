@@ -141,8 +141,12 @@ public class UserSettingsResource {
             return Response.status(Response.Status.CONFLICT).entity(Map.of("error",
                     "Администратор изменил обязательный канал. Откройте настройки заново.")).build();
         }
-        if (required == NotificationChannel.TELEGRAM && (chatId == null || chatId.isBlank())) {
-            return badRequest("Для обязательного канала Telegram укажите Chat ID");
+        if (chatId != null) dto.setTelegramChatId(chatId.trim());
+        boolean optionalTelegram = dto.isEnabled() && dto.getChannels() != null
+                && dto.getChannels().contains(NotificationChannel.TELEGRAM.name())
+                && adminSettingsService.isChannelEnabled(NotificationChannel.TELEGRAM);
+        if ((required == NotificationChannel.TELEGRAM || optionalTelegram) && (chatId == null || chatId.isBlank())) {
+            return badRequest("Для получения уведомлений в Telegram укажите Chat ID");
         }
         // Обязательная подписка вычисляется при доставке. Не превращаем её в личную
         // при сохранении других настроек, иначе после смены канала останутся лишние рассылки.

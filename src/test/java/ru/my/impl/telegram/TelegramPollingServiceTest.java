@@ -138,7 +138,9 @@ public class TelegramPollingServiceTest {
     public void swallowsExceptionFromClient() {
         when(client.getUpdates(0, TOKEN)).thenThrow(new TelegramClient.TelegramException("network error"));
 
-        service.pollOnce(); // не должен бросать исключение
+        org.junit.Assert.assertFalse(service.pollOnce());
+        org.junit.Assert.assertEquals(com.atlassian.scheduler.status.RunOutcome.FAILED,
+                service.runJob(mock(com.atlassian.scheduler.JobRunnerRequest.class)).getRunOutcome());
     }
 
     @Test

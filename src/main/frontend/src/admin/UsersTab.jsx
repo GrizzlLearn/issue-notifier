@@ -137,7 +137,9 @@ export default function UsersTab({ values, setValue }) {
   }
 
   const term = filter.trim().toLowerCase();
-  const selected = useMemo(() => [...keys].map(key => profiles.get(key))
+  const selected = useMemo(() => [...keys].map(key => profiles.get(key) || {
+    value: key, label: profiles.has(key) ? 'Профиль недоступен' : 'Профиль не загружен', username: key,
+  })
     .filter(user => user && (!term || (user.label + ' ' + user.username).toLowerCase().includes(term))),
   [keys, profiles, term]);
   const available = results.filter(user => !keys.has(user.value));

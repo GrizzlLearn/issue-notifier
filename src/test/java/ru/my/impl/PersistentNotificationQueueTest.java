@@ -42,6 +42,9 @@ public class PersistentNotificationQueueTest {
         doAnswer(call -> { ((Runnable) call.getArgument(0)).run(); return null; }).when(executor).execute(any());
         when(locks.getLockForName(anyString())).thenReturn(lock);
         when(lock.tryLock()).thenReturn(true);
+        var pending = new java.util.concurrent.atomic.AtomicReference<Date>();
+        when(row.getRetryRequestedAt()).thenAnswer(call -> pending.get());
+        doAnswer(call -> { pending.set(call.getArgument(0)); return null; }).when(row).setRetryRequestedAt(any());
         when(row.getID()).thenReturn(1);
         when(row.getPayload()).thenReturn("event");
         when(row.getAvailableAt()).thenReturn(new Date(0));
@@ -346,7 +349,7 @@ public class PersistentNotificationQueueTest {
         when(row.getAttempts()).thenReturn(1, 2);
         queue.retryNow(1, job -> true);
         verifyNoInteractions(handler);
-        verify(row, never()).save();
+        verify(row).save();
     }
 
     @Test
@@ -356,10 +359,11 @@ public class PersistentNotificationQueueTest {
         when(lock.tryLock()).thenReturn(true);
         assertEquals(PersistentNotificationQueue.RetryResult.NOT_FOUND, queue.retryNow(1, job -> false));
         doThrow(new RejectedExecutionException()).when(executor).execute(any());
+        assertEquals(PersistentNotificationQueue.RetryResult.SCHEDULED, queue.retryNow(1, job -> true));
         assertEquals(PersistentNotificationQueue.RetryResult.BUSY, queue.retryNow(1, job -> true));
         when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[0]);
         assertEquals(PersistentNotificationQueue.RetryResult.NOT_FOUND, queue.retryNow(1, job -> true));
-        verify(row, never()).save();
+        verify(row).save();
         verifyNoInteractions(handler);
     }
 
@@ -499,6 +503,38 @@ public class PersistentNotificationQueueTest {
         queue.runJob(request);
         verify(row).setAttempts(9);
         verify(row, never()).setQuarantinedAt(any());
+    }
+
+    @Test
+    public void acceptedQuarantineRetrySurvivesLockContentionAndRestart() {
+        when(row.getAttempts()).thenReturn(10);
+        when(row.getQuarantinedAt()).thenReturn(new Date());
+        String payload = new ru.my.model.QueuedIssueEvent(1L, null, 2L, false, null, null, false,
+                new ru.my.model.DiffResult(java.util.List.of())).encode();
+        when(row.getPayload()).thenReturn(payload);
+        when(lock.tryLock()).thenReturn(true, false, true);
+        assertEquals(PersistentNotificationQueue.RetryResult.SCHEDULED, queue.retryNow(1, job -> true));
+        verifyNoInteractions(handler);
+        assertNotNull(row.getRetryRequestedAt());
+        queue.stop();
+        queue = new PersistentNotificationQueue(ao, scheduler, locks, delegates);
+        queue.start(handler);
+        queue.runJob(request);
+        verify(handler).accept(eq(payload), any());
+        verify(ao).delete(row);
+    }
+
+    @Test
+    public void missingChatIdStopsAutomaticRetriesUnlessAnotherChannelFailed() {
+        var missing = new ru.my.impl.telegram.TelegramNotificationSender.MissingChatId("private");
+        var failure = new IllegalStateException("delivery");
+        failure.addSuppressed(missing);
+        doThrow(failure).when(handler).accept(anyString(), any());
+        queue.runJob(request);
+        verify(row).setQuarantinedAt(any(Date.class));
+        verify(row).setLastError(contains("Telegram Chat ID"));
+        failure.addSuppressed(new IllegalStateException("network"));
+        assertFalse(ru.my.impl.util.NotificationErrors.onlyMissingChatId(failure));
     }
 
     @Test

@@ -19,9 +19,21 @@ public final class CommentScope {
     private final Long commentId;
     private final boolean serviceDeskInternal;
 
+    private final String eventBody;
+
     public CommentScope(Long commentId, boolean serviceDeskInternal) {
+        this(commentId, serviceDeskInternal, null);
+    }
+
+    /** Исходная версия нужна только для сверки с текущим текстом перед доставкой. */
+    public CommentScope(Long commentId, boolean serviceDeskInternal, String eventBody) {
+        this.eventBody = eventBody;
         this.commentId = commentId;
         this.serviceDeskInternal = serviceDeskInternal;
+    }
+
+    public boolean changedSinceEvent(String currentBody) {
+        return eventBody != null && !eventBody.equals(currentBody);
     }
 
     /** id комментария или {@code null}, если событие не про комментарий. */

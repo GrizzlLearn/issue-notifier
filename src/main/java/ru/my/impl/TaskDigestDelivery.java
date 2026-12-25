@@ -33,7 +33,8 @@ public class TaskDigestDelivery {
     }
 
     /** Возвращает число неудачных отправок, независимо обрабатывая каждый канал. */
-    int send(DigestRule rule, ApplicationUser user, List<String> rows) {
+    int send(DigestRule rule, ApplicationUser user, Map<Long, String> rows, DigestJournal.Progress progress) {
+        if (!UserAccess.allows(admin, user)) return 0;
         var settings = users.getSettings(user);
         var channels = EnumSet.noneOf(NotificationChannel.class);
         if (settings.isEnabled()) channels.addAll(settings.getChannels());
@@ -49,7 +50,7 @@ public class TaskDigestDelivery {
                 String body = rule.templates.getOrDefault(channel.name(), "");
                 if (body.isBlank()) continue;
                 String subject = rule.subject;
-                values.put("list_of_tasks", String.join("\n", rows));
+                values.put("list_of_tasks", "");
                 String title = subject.isBlank() ? rule.name
                         : ActionTemplates.renderPlain(subject, values).replaceAll("\\R", " ");
                 int limit = switch (channel) {
@@ -58,17 +59,21 @@ public class TaskDigestDelivery {
                     case MATTERMOST -> 16000;
                 };
                 var sender = senders.byChannel().get(channel);
-                values.put("list_of_tasks", "");
                 int fixed = ActionTemplates.render(body, values, channel).length();
                 int repeats = body.split("\\{list_of_tasks}", -1).length - 1;
                 int available = (limit - fixed) / Math.max(1, repeats);
                 StringBuilder list = new StringBuilder();
                 int used = 0;
-                for (String row : rows) {
+                List<Long> ids = new java.util.ArrayList<>();
+                for (var entry : rows.entrySet()) {
+                    if (progress.delivered(user.getKey(), channel, entry.getKey())) continue;
+                    String row = entry.getValue();
                     int length = ActionTemplates.render("{row}", Map.of("row", row), channel).length();
                     if (length > available) throw new IllegalArgumentException("Шаблон и задача превышают лимит канала");
                     if (!list.isEmpty() && used + 1 + length > available) {
                         sender.send(user, title, render(channel, body, values, list));
+                        progress.confirm(user.getKey(), channel, List.copyOf(ids));
+                        ids.clear();
                         list.setLength(0);
                         used = 0;
                     }
@@ -76,10 +81,14 @@ public class TaskDigestDelivery {
                         list.append('\n');
                         used++;
                     }
+                    ids.add(entry.getKey());
                     list.append(row);
                     used += length;
                 }
-                if (!list.isEmpty()) sender.send(user, title, render(channel, body, values, list));
+                if (!list.isEmpty()) {
+                    sender.send(user, title, render(channel, body, values, list));
+                    progress.confirm(user.getKey(), channel, List.copyOf(ids));
+                }
             } catch (RuntimeException e) {
                 errors++;
                 log.warn("{}: ошибка отправки через {}: {}", rule.name, channel, NotificationErrors.summarize(e));

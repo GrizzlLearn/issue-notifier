@@ -114,7 +114,8 @@ public class PersistentNotificationQueue implements JobRunner {
         if (stopped || handler == null || nowMillis < current.nextMillis()) return JobRunnerResponse.success();
         try {
             NotificationJobEntity[] ready = ao.find(NotificationJobEntity.class,
-                    Query.select().where("AVAILABLE_AT <= ? AND QUARANTINED_AT IS NULL", new Date()).order("ID ASC").limit(16));
+                    Query.select().where("(AVAILABLE_AT <= ? AND QUARANTINED_AT IS NULL) OR RETRY_REQUESTED_AT IS NOT NULL",
+                            new Date()).order("ID ASC").limit(16));
             if (ready.length == 0) {
                 int delay = Math.min(10, current.delaySeconds() * 2);
                 poll.compareAndSet(current, new Poll(nowMillis + delay * 1000L, delay));
@@ -154,7 +155,7 @@ public class PersistentNotificationQueue implements JobRunner {
 
     /** Из карантина допускается только ручная попытка с читаемым журналом. */
     public static boolean retryableQuarantine(NotificationJobEntity row) {
-        if (row.getQuarantinedAt() == null || row.getAttempts() < MAX_FAILURES) return false;
+        if (row.getQuarantinedAt() == null) return false;
         try {
             new DeliveryProgress(row.getDeliveredRaw(), ignored -> {});
             return ru.my.model.QueuedIssueEvent.decode(row.getPayload()).issueId() != null;
@@ -175,16 +176,25 @@ public class PersistentNotificationQueue implements JobRunner {
                     || (rows[0].getQuarantinedAt() != null && !retryableQuarantine(rows[0]))) {
                 return RetryResult.NOT_FOUND;
             }
-            attempts = rows[0].getAttempts();
+            NotificationJobEntity row = rows[0];
+            if (row.getRetryRequestedAt() != null) return RetryResult.BUSY;
+            attempts = row.getAttempts();
+            // До HTTP 202 фиксируем запрос под той же блокировкой, что и обработку.
+            ao.executeInTransaction(() -> {
+                row.setRetryRequestedAt(new Date());
+                row.save();
+                return null;
+            });
+            wake();
         } finally {
             lock.unlock();
         }
         try {
             workers.execute(() -> process(id, attempts));
-            return RetryResult.SCHEDULED;
         } catch (RejectedExecutionException busy) {
-            return RetryResult.BUSY;
+            // Следующий опрос подберёт заявку, в том числе после перезапуска узла.
         }
+        return RetryResult.SCHEDULED;
     }
 
     private Lock jobLock(int id) {
@@ -200,11 +210,12 @@ public class PersistentNotificationQueue implements JobRunner {
                     Query.select().where("ID = ?", id));
             if (rows.length == 0) return;
             NotificationJobEntity row = rows[0];
-            if (row.getQuarantinedAt() != null && (manualAttempts == null || !retryableQuarantine(row))) return;
-            // Если планировщик уже успел выполнить попытку, не повторяем её по старому запросу.
-            if (manualAttempts == null ? row.getAvailableAt().after(new Date()) : row.getAttempts() != manualAttempts) return;
+            boolean manual = row.getRetryRequestedAt() != null;
+            if (manualAttempts != null && (!manual || row.getAttempts() != manualAttempts)) return;
+            if (row.getQuarantinedAt() != null && (!manual || !retryableQuarantine(row))) return;
+            if (!manual && row.getAvailableAt().after(new Date())) return;
             // Задания из версий без ограничения повторов могут уже исчерпать лимит.
-            if (manualAttempts == null && row.getAttempts() >= MAX_FAILURES) {
+            if (!manual && row.getAttempts() >= MAX_FAILURES) {
                 ao.executeInTransaction(() -> {
                     row.setQuarantinedAt(new Date());
                     row.save();
@@ -241,11 +252,13 @@ public class PersistentNotificationQueue implements JobRunner {
                 if (stopped || Thread.currentThread().isInterrupted()) return;
                 int attempts = row.getAttempts() == Integer.MAX_VALUE ? Integer.MAX_VALUE : row.getAttempts() + 1;
                 boolean corrupt = e instanceof ru.my.model.CorruptQueuedDataException;
-                boolean quarantine = corrupt || attempts >= MAX_FAILURES;
+                boolean quarantine = corrupt || attempts >= MAX_FAILURES || row.getQuarantinedAt() != null
+                        || NotificationErrors.onlyMissingChatId(e);
                 String reason = corrupt ? "Некорректные сохранённые данные: событие помещено в карантин"
                         : NotificationErrors.summarize(e);
                 long delaySeconds = Math.min(300, 1L << Math.min(9, attempts));
                 ao.executeInTransaction(() -> {
+                    if (manual) row.setRetryRequestedAt(null);
                     if (quarantine) row.setQuarantinedAt(new Date());
                     row.setAttempts(attempts);
                     row.setLastError(reason);

@@ -12,7 +12,8 @@ async function main() {
   const signal = new AbortController().signal;
   const api = { window: {}, fetch: async (url, options) => {
     calls.push({ url, options });
-    return { ok: true, json: async () => ({ items: [], nextBeforeId: null }) };
+    return { ok: true, status: url.endsWith('/retry') ? 202 : url.endsWith('/discard') ? 204 : 200,
+      headers: { get: () => 'application/json' }, json: async () => ({ items: [], nextBeforeId: null }) };
   } };
   vm.createContext(api);
   vm.runInContext(fs.readFileSync(path.join(frontend, 'src/api.js'), 'utf8').replace(/export /g, ''), api);

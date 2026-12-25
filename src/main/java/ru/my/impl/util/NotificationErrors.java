@@ -61,7 +61,26 @@ public final class NotificationErrors {
         for (Throwable suppressed : error.getSuppressed()) collect(suppressed, context, details, visited);
     }
 
+    /** При смешанных сбоях другие каналы должны получить свои автоматические повторы. */
+    public static boolean onlyMissingChatId(Throwable failure) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        var pending = new java.util.ArrayDeque<Throwable>();
+        pending.push(failure);
+        while (!pending.isEmpty()) {
+            Throwable error = pending.pop();
+            if (!visited.add(error) || visited.size() > 1000) return false;
+            if (error.getCause() != null) pending.push(error.getCause());
+            for (Throwable extra : error.getSuppressed()) pending.push(extra);
+            if (error.getCause() == null && error.getSuppressed().length == 0
+                    && !(error instanceof ru.my.impl.telegram.TelegramNotificationSender.MissingChatId)) return false;
+        }
+        return true;
+    }
+
     private static String reason(Throwable error) {
+        if (error instanceof ru.my.impl.telegram.TelegramNotificationSender.MissingChatId) {
+            return "Укажите Telegram Chat ID в личных настройках получателя и повторите отправку";
+        }
         String message = error.getMessage();
         if (error instanceof TelegramClient.TelegramException || error instanceof MattermostClient.MattermostException) {
             var status = STATUS.matcher(message == null ? "" : message);

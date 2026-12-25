@@ -39,6 +39,11 @@ public interface NotificationJobEntity extends Entity {
     Date getQuarantinedAt();
     void setQuarantinedAt(Date value);
 
+    /** Непустое значение означает принятый, ещё не завершённый ручной повтор. */
+    @Indexed
+    Date getRetryRequestedAt();
+    void setRetryRequestedAt(Date value);
+
     int getAttempts();
     void setAttempts(int attempts);
 }

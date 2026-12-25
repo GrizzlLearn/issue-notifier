@@ -75,6 +75,26 @@ public class UserSettingsResourceTest {
     }
 
     @Test
+    public void optionalTelegramRequiresTrimmedIdOnlyWhenActive() {
+        when(authContext.getLoggedInUser()).thenReturn(user);
+        when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("EMAIL");
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.EMAIL)).thenReturn(true);
+        when(adminSettingsService.isChannelEnabled(NotificationChannel.TELEGRAM)).thenReturn(true);
+        when(userSettingsService.getSettings(user)).thenReturn(UserSettings.defaultSettings());
+        UserSettingsDto dto = (UserSettingsDto) resource.get().getEntity();
+        dto.setChannels(List.of("EMAIL", "TELEGRAM"));
+        dto.setTelegramChatId("  ");
+        dto.setEnabled(true);
+        assertEquals(400, resource.save(dto).getStatus());
+        dto.setEnabled(false);
+        assertEquals(204, resource.save(dto).getStatus());
+        dto.setEnabled(true);
+        dto.setTelegramChatId(" 1234 ");
+        assertEquals(204, resource.save(dto).getStatus());
+        verify(userSettingsService).saveSettings(eq(user), argThat(s -> "1234".equals(s.getTelegramChatId())));
+    }
+
+    @Test
     public void mandatoryTelegramCannotBeDisabledByClearingChatId() {
         when(authContext.getLoggedInUser()).thenReturn(user);
         when(adminSettingsService.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("TELEGRAM");

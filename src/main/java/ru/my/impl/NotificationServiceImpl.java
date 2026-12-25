@@ -271,6 +271,16 @@ public class NotificationServiceImpl implements NotificationService {
             return List.of();
         }
 
+        // При повторе не рассылаем старый текст и не добавляем адресатов из новой редакции.
+        String currentBody = comment == null ? null : comment.getBody();
+        boolean changed = comment != null && scope.changedSinceEvent(currentBody);
+        if (changed && action.isMention()) {
+            List<String> current = ru.my.impl.util.MentionParser.parse(currentBody);
+            base = base.stream().filter(user -> user != null &&
+                    current.stream().anyMatch(login -> login.equalsIgnoreCase(user.getName()))).toList();
+            if (base.isEmpty()) return List.of();
+        }
+        List<ApplicationUser> reserved = new ArrayList<>();
         // Поля автора берём из Jira и для прямых вызовов сервиса через OSGi.
         placeholders = new LinkedHashMap<>(placeholders);
         ApplicationUser commentAuthor = comment == null ? null : comment.getAuthorApplicationUser();
@@ -282,7 +292,7 @@ public class NotificationServiceImpl implements NotificationService {
         }
 
         // Ограничение могло появиться, пока событие ждало в очереди.
-        boolean textAllowed = placeholders.containsKey("comment") && textMode != CommentTextMode.HIDDEN
+        boolean textAllowed = !changed && placeholders.containsKey("comment") && textMode != CommentTextMode.HIDDEN
                 && (comment == null || !CommentVisibility.isRestrictedByLevel(comment));
 
         // Пользовательский фильтр проектов здесь не применяется: он относится
@@ -297,11 +307,10 @@ public class NotificationServiceImpl implements NotificationService {
             if (excludedKeys.contains(r.user().getKey())) {
                 continue;
             }
-            // Для JSM проверяем доступ именно к комментарию, в том числе при прямом упоминании.
-            if (comment != null && JsmAccess.isServiceDesk(issue)
-                    && !jsm.canRead(r.user(), comment, scope.isServiceDeskInternal())) continue;
-            // сбой у одного получателя не должен обрывать рассылку остальным
+            // Техническая ошибка JSM оставляет доставку на повтор только для этого адресата.
             try {
+                if (comment != null && JsmAccess.isServiceDesk(issue)
+                        && !jsm.canRead(r.user(), comment, scope.isServiceDeskInternal())) continue;
                 // в режиме SHOWN личная настройка не спрашивается: текст получают все
                 boolean withText = !r.linkOnly() && textAllowed
                         && (textMode == CommentTextMode.SHOWN || !r.settings().isCommentTextHidden());
@@ -315,6 +324,7 @@ public class NotificationServiceImpl implements NotificationService {
                     continue;
                 }
                 boolean sent = false;
+                int before = failures.size();
                 // Set защищает от двойной отправки при дублях в List<NotificationChannel>
                 for (NotificationChannel channel : r.channels()) {
                     checkInterrupted();
@@ -325,10 +335,13 @@ public class NotificationServiceImpl implements NotificationService {
                                 action, login(r.user()), channel);
                     }
                 }
+                // sendAction добавляет ошибку только для применимого шаблона и канала.
+                if (sent || failures.size() > before) reserved.add(r.user());
                 if (sent) {
                     notified.add(r.user());
                 }
             } catch (Exception e) {
+                reserved.add(r.user());
                 log.warn("Задача {}: уведомление о действии {} для {} не отправлено: {}",
                         issue.getKey(), action, login(r.user()), NotificationErrors.summarize(e));
                 failures.add(NotificationErrors.context(action.title() + "; получатель " + login(r.user()), e));
@@ -336,7 +349,7 @@ public class NotificationServiceImpl implements NotificationService {
         }
         logAction(action, "Задача {}: {}, кандидатов {}, уведомлено {}, ошибок {}", issue.getKey(), action,
                 base.size(), notified.size(), failures.size());
-        requireDelivered(failures, notified);
+        if (!failures.isEmpty()) throw new NotificationDeliveryException(failures, notified, reserved);
         return List.copyOf(notified);
     }
 

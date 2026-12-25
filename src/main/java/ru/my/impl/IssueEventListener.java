@@ -251,7 +251,7 @@ public class IssueEventListener {
                 : internal ? NotificationAction.INTERNAL_MENTION : NotificationAction.EXTERNAL_MENTION;
         NotificationAction added = !split ? NotificationAction.COMMENT_ADDED
                 : internal ? NotificationAction.INTERNAL_COMMENT : NotificationAction.EXTERNAL_COMMENT;
-        CommentScope scope = new CommentScope(commentId, internal);
+        CommentScope scope = new CommentScope(commentId, internal, event.commentBody());
         Map<String, ApplicationUser> users = new LinkedHashMap<>();
         Map<String, String> values = placeholders(issue);
         if (!event.restrictedByLevel()) {
@@ -387,7 +387,7 @@ public class IssueEventListener {
             action.run();
         } catch (Exception e) {
             if (notified != null && e instanceof NotificationDeliveryException partial) {
-                notified.addAll(partial.getNotifiedRecipients());
+                notified.addAll(partial.getReservedRecipients());
             }
             log.warn("Задача {}: шаг «{}» не выполнен", issue.getKey(), what, e);
             failures.add(e);

@@ -7,6 +7,7 @@ import com.atlassian.jira.user.ApplicationUser;
 import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
 import ru.my.api.AdminSettingsService;
 import ru.my.model.NotificationAction;
+import ru.my.model.DigestRule;
 import ru.my.model.ProjectContext;
 import ru.my.model.ActionTemplates;
 import ru.my.model.ProjectContexts;
@@ -150,6 +151,16 @@ public class ProjectContextResource {
             }
             if (dto.digests != null && dto.digests.stream().anyMatch(java.util.Objects::isNull))
                 return UserSettingsResource.badRequest("Пустое правило рассылки");
+            if (dto.digests != null) {
+                var old = ProjectContexts.byId(existing, dto.getId());
+                Map<String, DigestRule> previousRules = new java.util.HashMap<>();
+                if (old != null) {
+                    for (var rule : DigestRule.rules(old, action -> "true".equals(snapshot.get("features." + action.key())))) {
+                        previousRules.put(rule.id, rule);
+                    }
+                }
+                assignRuleIds(dto.digests, previousRules, System.currentTimeMillis());
+            }
             ProjectContext context = dto.toModel();
             if (context.isDefault()) {
                 if (defaultContext != null) {
@@ -265,6 +276,17 @@ public class ProjectContextResource {
         return new ProjectContext(id, context.name(), context.projects(), context.categories(),
                 actions, context.closedStatuses(), context.templates(), context.digests(),
                 context.separateJsm(), context.selfAssignment());
+    }
+
+    /** Новое, скопированное или заново включённое правило не должно догонять прошлые запуски. */
+    static void assignRuleIds(List<DigestRule> rules, Map<String, DigestRule> previous, long now) {
+        for (var rule : rules) {
+            var old = rule.id == null ? null : previous.remove(rule.id);
+            rule.id = old == null ? UUID.randomUUID().toString() : old.id;
+            boolean unchanged = old != null && old.enabled == rule.enabled && old.day == rule.day
+                    && old.weekday == rule.weekday && java.util.Objects.equals(old.time, rule.time);
+            rule.activeFrom = unchanged ? old.activeFrom : now;
+        }
     }
 
     private static EntityTag etag(String raw) {

@@ -760,6 +760,20 @@ public class AdminSettingsResourceTest {
     }
 
     @Test
+    public void staleUserListCannotReenableAccessEvenWithCombinedContextSave() {
+        when(authContext.getLoggedInUser()).thenReturn(admin);
+        doReturn(Map.of(UserAccess.DISABLED, "true", UserAccess.ALL, "false", UserAccess.KEY, "alice"))
+                .when(adminSettingsService).snapshot();
+        var request = new AdminSettingsResource.Configuration();
+        request.contexts = List.of();
+        request.settings = Map.of(UserAccess.DISABLED, "false", UserAccess.KEY, "alice\nbob",
+                "expected.access.all", "false", "expected.access.disabled", "false", "expected.access.userKeys", "alice");
+        assertEquals(409, resource.set(request.settings).getStatus());
+        assertEquals(409, resource.configure(request, "current").getStatus());
+        verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
+    }
+
+    @Test
     public void firstInstallIsOffButExistingAccessIsPreserved() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         doReturn(Map.of(), Map.of(UserAccess.ALL, "true"), Map.of(UserAccess.KEY, "jdoe"))
@@ -767,7 +781,11 @@ public class AdminSettingsResourceTest {
         assertEquals("true", ((Map<?, ?>) resource.get().getEntity()).get(UserAccess.DISABLED));
         assertEquals("false", ((Map<?, ?>) resource.get().getEntity()).get(UserAccess.DISABLED));
         assertEquals("false", ((Map<?, ?>) resource.get().getEntity()).get(UserAccess.DISABLED));
-        assertEquals(204, resource.set(Map.of(UserAccess.DISABLED, "true")).getStatus());
+        assertEquals(409, resource.set(Map.of(UserAccess.DISABLED, "true")).getStatus());
+        assertEquals(409, resource.set(Map.of(UserAccess.KEY, "alice", "expected.access.all", "false",
+                "expected.access.disabled", "true", "expected.access.userKeys", "")).getStatus());
+        assertEquals(204, resource.set(Map.of(UserAccess.DISABLED, "true", "expected.access.all", "false",
+                "expected.access.disabled", "false", "expected.access.userKeys", "jdoe")).getStatus());
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), eq(Map.of(UserAccess.DISABLED, "true")));
         assertEquals(400, resource.set(Map.of(UserAccess.DISABLED, "invalid")).getStatus());
     }

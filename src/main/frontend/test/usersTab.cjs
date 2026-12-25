@@ -68,3 +68,9 @@ assert.equal(values['access.disabled'], 'false');
 assert.equal(mode('all').checked, true);
 for (const key of Object.keys(values)) delete values[key];
 assert.equal(mode('off').checked, true);
+
+values['access.userKeys'] = 'missing-user';
+assert.match(markup(), /Профиль не загружен/);
+assert.match(markup(), /missing-user/);
+columns()[0].props.onMove(columns()[0].props.users[0]);
+assert.equal(values['access.userKeys'], '');

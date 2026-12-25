@@ -14,6 +14,8 @@
         <entity>ru.my.ao.NotificationDelegationEntity</entity>
         <entity>ru.my.ao.AdminSettingsEntity</entity>
         <entity>ru.my.ao.NotificationJobEntity</entity>
+        <entity>ru.my.ao.DigestRunEntity</entity>
+        <entity>ru.my.ao.DigestPartEntity</entity>
     </ao>
 
     <!-- REST API плагина -->
