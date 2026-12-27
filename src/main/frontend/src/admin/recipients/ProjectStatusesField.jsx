@@ -1,21 +1,24 @@
 import React, { useState } from 'react';
-import { PAGE_DATA, hintStyle, selectedProjectStatuses } from './adminData';
+import { PAGE_DATA, hintStyle, selectedProjectStatuses } from '../adminData';
 
 // Закрывающие статусы задаются отдельно для каждого выбранного проекта:
 // в разных workflow закрытие называется по-разному. Строка проекта — кнопка:
 // раскрывается список статусов, выбранные видны чипами и без раскрытия.
-export function ProjectStatusesField({ labels, selected, statuses, disabled, map, onChange, digest, portals, setPortal }) {
+export default function ProjectStatusesField({ labels, selected, statuses, disabled, map, onChange, digest, portals, setPortal }) {
   const [openProject, setOpenProject] = useState(digest && selected.length === 1 ? selected[0] : null);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   // Общий справочник даёт названия статусов. Допустимые ID берём из рабочих
   // процессов открытого проекта, даже если в контексте несколько проектов.
+  // Общий справочник содержит статусы всех проектов. Сначала ограничиваем его
+  // рабочим процессом открытого проекта и только затем ищем по названию.
   const allowed = new Set(PAGE_DATA.projectStatuses?.[openProject] || []);
   const projectStatuses = statuses.filter(s => allowed.has(s.value));
   const visibleStatuses = projectStatuses.filter(s => s.label.toLowerCase().includes(query));
   const count = selected.filter(key => selectedProjectStatuses(key, map).length).length;
   const statusNames = Object.fromEntries(statuses.map(s => [s.value, s.label]));
 
+  // Один статус может встречаться в нескольких проектах. Меняем только список открытого проекта.
   function toggleStatus(projectKey, statusId, checked) {
     const current = selectedProjectStatuses(projectKey, map);
     const next = checked ? [...current, statusId] : current.filter(id => id !== statusId);
@@ -124,127 +127,3 @@ export function ProjectStatusesField({ labels, selected, statuses, disabled, map
     </div>
   );
 }
-
-// Значения совпадают с константами IssueRecipients на бэкенде.
-const BUILT_IN_RECIPIENTS = [
-  ['reporter', 'Автор задачи'],
-  ['creator', 'Создатель задачи'],
-  ['assignee', 'Исполнитель'],
-  ['watchers', 'Наблюдатели'],
-];
-
-// Значение «ни одного получателя»: пустая настройка на бэкенде означает
-// наблюдателей (так действие работало до появления выбора), поэтому снятые
-// галки сохраняются отдельным значением — см. IssueRecipients.NONE.
-const NO_RECIPIENTS = 'none';
-
-// Выбранные получатели действия; пустая настройка — наблюдатели, как на бэкенде.
-export function selectedRecipients(raw) {
-  const chosen = (raw || '').split(',').filter(Boolean);
-  if (chosen.length === 0) {
-    return ['watchers'];
-  }
-  return chosen.filter(v => v !== NO_RECIPIENTS);
-}
-
-// Для старых правил общий флаг задаёт начальное значение всех выбранных источников.
-export function portalSources(rule) {
-  return selectedRecipients(rule.recipients).filter(source =>
-    rule.portalRecipients == null ? rule.portal : rule.portalRecipients.includes(source));
-}
-
-export function RecipientLinks({ rule, patch }) {
-  const sources = selectedRecipients(rule.recipients);
-  if (!sources.length) return null;
-  const portals = portalSources(rule);
-  const names = new Map(BUILT_IN_RECIPIENTS);
-  for (const field of PAGE_DATA.userFields || []) {
-    names.set(field.value, field.label + ' · ID ' + field.value.replace(/^customfield_/, ''));
-  }
-  // Сохраняем тип ссылки для поля или роли. Конкретные пользователи станут
-  // известны только при обработке задач на сервере.
-  function change(source, portal) {
-    patch({ portalRecipients: sources.filter(key => key === source ? portal : portals.includes(key)) });
-  }
-  return (
-    <div className="field-group" style={{ marginBottom: 12 }}>
-      <div className="label">Ссылки для получателей</div>
-      {sources.map(source => (
-        <label key={source} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
-          <span style={{ width: 240 }}>{names.get(source) || source}</span>
-          <select className="select" value={portals.includes(source) ? 'portal' : 'jira'}
-            onChange={e => change(source, e.target.value === 'portal')}>
-            <option value="jira">Задача в Jira</option>
-            <option value="portal">Заявка на портале JSM</option>
-          </select>
-        </label>
-      ))}
-      {portals.length > 0 && portals.length < sources.length && (
-        <div style={hintStyle}>Если получатель указан в нескольких полях, задача попадёт в список один раз со ссылкой на портал.</div>
-      )}
-    </div>
-  );
-}
-
-// Кому уходит уведомление: встроенные поля задачи плюс кастомные user picker-поля.
-export function RecipientsField({ raw, disabled, onChange, projects }) {
-  // Без ограничения по проектам показываем все поля. Явно переданный пустой
-  // список оставляет только глобальные поля.
-  const scope = projects && new Set(projects);
-  const userFields = (PAGE_DATA.userFields || []).filter(field =>
-    !scope || field.global || field.projects?.some(key => scope.has(key)));
-  const selected = selectedRecipients(raw);
-
-  function toggle(value, checked) {
-    const next = checked ? [...selected, value] : selected.filter(v => v !== value);
-    onChange((next.length ? next : [NO_RECIPIENTS]).join(','));
-  }
-
-  return (
-    <div className="field-group" style={{ marginBottom: 12 }}>
-      <div className="label">Кому отправлять</div>
-
-      <div className="in-check-grid">
-        {BUILT_IN_RECIPIENTS.map(([value, label]) => (
-          <label key={value} className="in-check">
-            <input
-              type="checkbox"
-              checked={selected.includes(value)}
-              disabled={disabled}
-              onChange={e => toggle(value, e.target.checked)}
-            />
-            <span>{label}</span>
-          </label>
-        ))}
-      </div>
-
-      <div style={{ marginTop: 8 }}>
-        <div style={{ fontWeight: 600, marginBottom: 4 }}>Поля с пользователями</div>
-        {userFields.length === 0 && <div style={hintStyle}>Нет доступных полей с пользователями.</div>}
-        <div className="in-check-grid">
-          {userFields.map(field => (
-            <label key={field.value} className="in-check">
-              <input
-                type="checkbox"
-                checked={selected.includes(field.value)}
-                disabled={disabled}
-                onChange={e => toggle(field.value, e.target.checked)}
-              />
-              <span>
-                {field.label}{' '}
-                <span className="in-field-id" title={field.value}>ID {field.value.replace(/^customfield_/, '')}</span>
-                <span className="in-check-note"> · {field.scope}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      <div style={hintStyle}>
-        Поле без значения в конкретной задаче получателя не даёт —
-        выбирать поля отдельно на каждый тип задачи не нужно.
-      </div>
-    </div>
-  );
-}
-

@@ -4,6 +4,8 @@ import { findUsers, userProfiles } from '../api';
 const PAGE = 20;
 const ROW_HEIGHT = 68;
 
+// Высота списка соответствует всем пользователям, но в разметке держим только
+// небольшой участок вокруг текущей позиции прокрутки.
 function UserColumn({ selected, users, query, onQuery, onMove, status, more, atLimit, onMore }) {
   const [scroll, setScroll] = useState(0);
   // Ограничиваем число строк в DOM при длинном списке выбранных пользователей.
@@ -52,6 +54,8 @@ function UserColumn({ selected, users, query, onQuery, onMove, status, more, atL
   );
 }
 
+// Список доступа хранит ключи. Для показа имён отдельно загружаем профили выбранных
+// пользователей и результаты поиска кандидатов.
 export default function UsersTab({ values, setValue }) {
   const all = values['access.all'] === 'true';
   const list = values['access.userKeys'] || '';
@@ -85,6 +89,8 @@ export default function UsersTab({ values, setValue }) {
     // Загружаем их профили отдельно и только для ещё неизвестных ключей.
     const missing = list.split('\n').filter(key => key && !profiles.has(key));
     setError(missing.length ? 'Загрузка…' : '');
+    // Имена уже выбранных пользователей запрашиваем порциями, чтобы длинный список
+    // ключей не превращался в один большой адрес запроса.
     async function load() {
       while (missing.length && !controller.signal.aborted) {
         const batch = missing.splice(0, 30);
@@ -112,6 +118,8 @@ export default function UsersTab({ values, setValue }) {
         const page = await findUsers(query.trim(), offset, controller.signal);
         if (controller.signal.aborted) return;
         setResults(previous => {
+          // При новом поиске начинаем список заново. При подгрузке объединяем страницы
+          // по ключу Jira, чтобы один пользователь не появился дважды.
           const merged = new Map((offset ? previous : []).map(user => [user.value, user]));
           page.items.forEach(user => merged.set(user.value, user));
           return [...merged.values()];
@@ -126,6 +134,8 @@ export default function UsersTab({ values, setValue }) {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, offset, mode, retry]);
 
+  // При добавлении запоминаем найденный профиль. Имя останется в правой колонке,
+  // даже когда следующий поиск заменит результаты в левой.
   function move(user) {
     const next = new Set(keys);
     if (next.has(user.value)) next.delete(user.value);

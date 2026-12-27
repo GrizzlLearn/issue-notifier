@@ -33,9 +33,13 @@ function inline(text, openDiagram) {
   return parts;
 }
 
+// Читаем README по строкам. Для таблиц и списков сразу забираем весь блок,
+// чтобы следующая итерация начиналась с первого ещё не разобранного абзаца.
 function documentBlocks(readme, openDiagram) {
   const lines = readme.split(/\r?\n/);
   const blocks = [];
+  // Строим оглавление и содержимое за один проход, чтобы ссылки вели к тем же
+  // заголовкам, которые пользователь видит в тексте.
   const sections = [];
   const format = text => inline(text, openDiagram);
   let i = 0;
@@ -79,6 +83,7 @@ function documentBlocks(readme, openDiagram) {
   return { sections, blocks };
 }
 
+// Связываем оглавление с разделами документа, а миниатюру схемы — с диалогом для просмотра в полном размере.
 export function Documentation({ readme }) {
   const dialog = useRef(null);
   const { sections, blocks } = documentBlocks(readme, () => dialog.current.showModal());
@@ -97,6 +102,7 @@ export function Documentation({ readme }) {
   );
 }
 
+// При повторном открытии вкладки берём уже загруженный README из памяти страницы.
 export default function AboutTab() {
   const [readme, setReadme] = useState(cachedReadme);
   const [failed, setFailed] = useState(false);
@@ -104,6 +110,7 @@ export default function AboutTab() {
   useEffect(() => {
     if (readme || failed) return undefined;
     const controller = new AbortController();
+    // В кеш должен попасть только проверенный текст документации из ресурсов установленного плагина.
     async function load() {
       // После истечения сессии Jira может вернуть страницу входа с кодом 200.
       // Не сохраняем её в кеше документации.

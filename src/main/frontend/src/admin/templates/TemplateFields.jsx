@@ -1,6 +1,6 @@
 import React from 'react';
+import { hintStyle } from '../adminData';
 import TemplateHelp, { placeholderText } from './TemplateHelp';
-import { hintStyle } from './adminData';
 
 const titles = { MATTERMOST: 'Mattermost', TELEGRAM: 'Telegram', EMAIL: 'Email (тело письма — разметка HTML)' };
 
@@ -23,9 +23,13 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
       {channels.map(ch => {
         const title = titles[ch.channel] || ch.channel;
         const required = values['delivery.requiredChannel'] === ch.channel;
+        // Все варианты текста используют один редактор. По ключу находим значение и ошибку
+        // именно этого поля, даже если у канала есть ещё тема и вариант без цитаты.
         function field(key, label, rows) {
           // Один ключ шаблона встречается в нескольких контекстах. Префикс связывает
           // подпись с полем именно в этой форме.
+          // Один шаблон может отображаться в нескольких контекстах на одной странице.
+          // Префикс связывает подпись с полем именно в этой форме.
           const id = prefix + '-' + key;
           const props = {
             id, value: values[key] || '', readOnly,

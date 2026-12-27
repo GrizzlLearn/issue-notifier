@@ -1,0 +1,34 @@
+import React from 'react';
+import { SECTIONS } from './sections';
+import ChannelCard from './ChannelCard';
+import TelegramCoverage from './TelegramCoverage';
+
+/** Настраивает доступные каналы и обязательный канал доставки. */
+export default function ChannelsTab({ values, setValue, checks, setChecks }) {
+  // Список обязательных каналов зависит от ещё не сохранённых переключателей.
+  // Если прежний канал выключили, показываем приглашение выбрать другой.
+  const enabled = SECTIONS.filter(s => values[s.channel.toLowerCase() + '.enabled'] === 'true');
+  const required = values['delivery.requiredChannel'] || '';
+  return (
+    <div className="in-channels">
+      <div className="in-channel">
+        <div className="in-channel-details">
+          <label className="label" htmlFor="in-required-channel">Обязательный канал доставки</label>
+          <select className="select" id="in-required-channel" disabled={!enabled.length}
+                  value={enabled.some(s => s.channel === required) ? required : ''}
+                  onChange={e => setValue('delivery.requiredChannel', e.target.value)}>
+            <option value="" disabled>{enabled.length ? 'Выберите канал' : 'Сначала включите канал'}</option>
+            {enabled.map(s => <option key={s.channel} value={s.channel}>{s.title}</option>)}
+          </select>
+          <p className="description">Пользователи с доступом к плагину не смогут отключить этот канал.
+            Остальные каналы они выбирают сами.</p>
+          {required === 'TELEGRAM' && values['access.disabled'] !== 'true' && <TelegramCoverage all={values['access.all']} keys={values['access.userKeys']} />}
+        </div>
+      </div>
+      {SECTIONS.map(section => (
+        <ChannelCard key={section.channel} section={section} values={values} setValue={setValue}
+                     check={checks[section.channel]} setChecks={setChecks} />
+      ))}
+    </div>
+  );
+}

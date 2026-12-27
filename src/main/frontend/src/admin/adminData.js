@@ -24,6 +24,8 @@ export const PROJECT_LABELS = Object.fromEntries(PAGE_DATA.projects.map(p => [p.
 export const CATEGORY_LABELS = Object.fromEntries((PAGE_DATA.categories || []).map(c => [c.value, c.label]));
 
 
+// Упоминания доступны всегда. Для раздельных комментариев действует настройка контекста,
+// для остальных событий — общие переключатели. Рассылки редактируются отдельно.
 export function visibleActions(values, context) {
   return (PAGE_DATA.actions || []).filter(action => {
     if (action.jsmComment) return Boolean(context?.separateJsm);
@@ -32,7 +34,8 @@ export function visibleActions(values, context) {
   });
 }
 
-// Ранее выбранный статус может исчезнуть из опубликованного workflow.
+// После смены рабочего процесса в сохранённом правиле могут остаться старые статусы.
+// Учитываем только те, которые сейчас доступны в конкретном проекте.
 export function selectedProjectStatuses(key, map) {
   const available = PAGE_DATA.projectStatuses?.[key] || [];
   return (map[key] || []).filter(id => available.includes(id));

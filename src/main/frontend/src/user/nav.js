@@ -38,6 +38,8 @@ function openSettings() {
   // Каждый вызов имеет свой таймер. Запоздалый callback не открывает второе окно.
   let finished = false;
   const timer = setTimeout(fail, 15000);
+  // Ответ загрузчика и таймер могут прийти в любом порядке. Только первый
+  // завершает попытку, иначе после ошибки окно могло бы открыться само.
   function finish() {
     if (finished) return false;
     finished = true;
@@ -45,6 +47,7 @@ function openSettings() {
     loading = false;
     return true;
   }
+  // Если интерфейс Jira ещё не готов показать уведомление, используем сообщение браузера.
   function fail() {
     if (!finish()) return;
     const message = 'Не удалось загрузить настройки уведомлений. Нажмите ещё раз.';

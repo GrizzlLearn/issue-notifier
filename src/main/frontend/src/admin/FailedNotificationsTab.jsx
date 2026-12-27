@@ -3,6 +3,8 @@ import { getFailedNotifications, retryFailedNotification, discardFailedNotificat
 
 const time = value => value == null ? '—' : new Date(value).toLocaleString('ru-RU');
 
+// Пустая страница ещё не означает, что очередь закончилась. Если сервер вернул
+// границу следующей страницы, пользователь может продолжить просмотр.
 export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDiscard, retrying, allJobs = false }) {
   if (items.length === 0 && allJobs) return <p>{nextBeforeId == null
     ? 'Нет доступных заданий в очереди.' : 'На этой странице нет доступных заданий.'}</p>;
@@ -59,6 +61,8 @@ export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDisca
   );
 }
 
+// Одна таблица обслуживает два режима просмотра — всю очередь и только ошибки.
+// Для каждого запроса важны режим, граница страницы и видимость вкладки браузера.
 export default function FailedNotificationsTab() {
   const [visible, setVisible] = useState(() => !document.hidden);
   useEffect(() => {
@@ -80,6 +84,8 @@ export default function FailedNotificationsTab() {
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(null);
   const [message, setMessage] = useState(null);
+  // Храним границы посещённых страниц. Новые записи в начале очереди сдвигают
+  // номера строк, поэтому при возврате ориентируемся на идентификаторы.
   const beforeId = pages[pages.length - 1];
 
   useEffect(() => {
@@ -102,6 +108,7 @@ export default function FailedNotificationsTab() {
     return () => clearTimeout(timer);
   }, [loading, error, retrying, beforeId, data, visible]);
 
+  // Сервер подтверждает постановку в очередь. Фактический результат станет виден при обновлении списка.
   async function retry(id) {
     setRetrying(id); setError(null); setMessage(null);
     try {
@@ -115,6 +122,7 @@ export default function FailedNotificationsTab() {
     }
   }
 
+  // Удаление прекращает попытки доставки. До подтверждения оставляем список и сообщения без изменений.
   async function discard(id) {
     if (!window.confirm('Удалить событие из карантина? Неотправленные уведомления будут потеряны.')) return;
     setRetrying(id); setError(null); setMessage(null);
@@ -126,6 +134,7 @@ export default function FailedNotificationsTab() {
     finally { setRetrying(null); }
   }
 
+  // Возвращаемся к началу очереди и сбрасываем историю переходов по старым страницам.
   function refreshNewest() {
     setLoading(true);
     setError(null);

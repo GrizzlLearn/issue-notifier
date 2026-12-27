@@ -3,8 +3,8 @@ import ReactDOM from 'react-dom';
 import { canOpenSettings } from '../api';
 import UserSettingsModal from './UserSettingsModal';
 
-// Бандл подтягивается по клику из загрузчика (см. nav.js), поэтому патч ссылки
-// и обработчик клика живут там, а здесь остаётся только сам диалог.
+// Обработчик в nav.js загружает этот модуль при первом нажатии на ссылку.
+// Здесь создаём контейнер и регистрируем функцию открытия диалога.
 
 // Идемпотентное монтирование — безопасно при двойном вызове скрипта
 let root = document.getElementById('issue-notifier-user-root');
@@ -14,6 +14,8 @@ if (!root) {
   document.body.appendChild(root);
 }
 
+// Размонтирование освобождает обработчики диалога и отменяет загрузку данных.
+// Контейнер остаётся на странице Jira для следующего открытия.
 function close() {
   ReactDOM.unmountComponentAtNode(root);
 }

@@ -18,6 +18,8 @@ export default function AjsMultiSelect({ id, initialItems, url, onChange, ariaLa
   onChangeRef.current = onChange;
 
   useEffect(() => {
+    // Jira загружает модуль асинхронно. Если диалог успели закрыть, поздний ответ
+    // не должен создавать виджет для уже удалённого элемента.
     let cancelled = false;
 
     window.require(
@@ -25,6 +27,8 @@ export default function AjsMultiSelect({ id, initialItems, url, onChange, ariaLa
       (MultiSelect, GroupDescriptor, ItemDescriptor, jQuery) => {
         if (cancelled || !selectRef.current) return;
 
+        // После каждого изменения читаем весь выбор из исходного списка. Так одинаково
+        // обрабатываются добавление, удаление отдельного значения и очистка поля.
         function handleChange() {
           const keys = Array.from(selectRef.current.options)
             .filter(o => o.selected)

@@ -3,8 +3,10 @@ import ReactDOM from 'react-dom';
 import AdminApp from './AdminApp';
 
 import { PAGE_DATA } from './adminData';
-import { TemplateGuide } from './TemplateHelp';
+import { TemplateGuide } from './templates/TemplateHelp';
 
+// Административная страница и справка используют одну точку входа. Монтируем
+// ровно один экран в контейнер, подготовленный сервером.
 const root = document.getElementById('issue-notifier-admin-root');
 if (root) {
   // Примеры можно открыть по прямой ссылке. Ищем ключ только среди шаблонов,

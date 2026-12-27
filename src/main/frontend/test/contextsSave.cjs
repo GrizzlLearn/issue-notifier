@@ -29,10 +29,9 @@ async function main() {
   await assert.rejects(api.saveContexts([], '"v1"'), /другим администратором/);
 
   const app = read('admin/AdminApp.jsx');
-  const validation = { visibleActions: () => [{ key: 'mention', title: 'Mention', placeholders: [],
-    channels: [{ channel: 'EMAIL', templateKey: 'main', templateKeyNoText: 'short' }] }] };
-  vm.runInNewContext(app.slice(app.indexOf('function templateErrors('), app.indexOf('function buildPayload(')), validation);
-  vm.runInNewContext(app.slice(app.indexOf('function buildPayload('), app.indexOf('export default function AdminApp')), validation);
+  const actions = [{ key: 'mention', title: 'Mention', placeholders: [],
+    channels: [{ channel: 'EMAIL', templateKey: 'main', templateKeyNoText: 'short' }] }];
+  const validation = require('./helpers/loadFrontend.cjs')({ ISSUE_NOTIFIER_DATA: { actions, projects: [] } })('admin/settingsPayload');
   const fresh = { 'access.disabled': 'true', 'access.all': 'false', 'access.userKeys': '' };
   const draft = { ...fresh, 'access.userKeys': 'alice' };
   assert.equal(validation.buildPayload(draft, fresh)['access.disabled'], 'true');

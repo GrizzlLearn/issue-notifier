@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getAdminSettings, saveAdminSettings, getContexts, saveContexts } from '../api';
-import { DEFAULT_CONTEXT, visibleActions } from './adminData';
-import ChannelsTab, { SECTIONS } from './ChannelsTab';
+import { DEFAULT_CONTEXT } from './adminData';
+import { SECTIONS } from './channels/sections';
+import ChannelsTab from './channels/ChannelsTab';
+import { templateErrors, buildPayload } from './settingsPayload';
 import TestingTab from './TestingTab';
 import DiagnosticsTab from './DiagnosticsTab';
 
-const ContextsTab = React.lazy(() => import(/* webpackChunkName: "admin-contexts" */ './ContextsTab'));
-const DigestsTab = React.lazy(() => import(/* webpackChunkName: "admin-actions" */ './DigestsTab'));
-const ActionsTab = React.lazy(() => import(/* webpackChunkName: "admin-actions" */ './ActionsTab'));
+const ContextsTab = React.lazy(() => import(/* webpackChunkName: "admin-contexts" */ './contexts/ContextsTab'));
+const DigestsTab = React.lazy(() => import(/* webpackChunkName: "admin-actions" */ './digests/DigestsTab'));
+const ActionsTab = React.lazy(() => import(/* webpackChunkName: "admin-actions" */ './actions/ActionsTab'));
 const AboutTab = React.lazy(() => import(/* webpackChunkName: "admin-about" */ './AboutTab'));
 const UsersTab = React.lazy(() => import(/* webpackChunkName: "admin-users" */ './UsersTab'));
 const FailedNotificationsTab = React.lazy(() => import(/* webpackChunkName: "admin-queue" */ './FailedNotificationsTab'));
@@ -25,58 +27,7 @@ class TabBoundary extends React.Component {
   }
 }
 
-// Проверяем шаблоны до отправки: сервер отвечает 400 с именем ключа вроде
-// action.closed.template.mattermost, а поле при этом может быть на другой вкладке.
-function templateErrors(values, context) {
-  const templates = context.templates || {};
-  const errors = {};
-  visibleActions(values, context).forEach(action => {
-    (action.channels || []).forEach(ch => {
-      if (ch.channel === values['delivery.requiredChannel']
-          && context.actions?.[action.key]?.enabled) {
-        const label = action.title + ' · ' + ch.channel;
-        if (!(templates[ch.templateKey] || '').trim()) errors[ch.templateKey] = label + ' — заполните основной шаблон';
-        if (ch.templateKeyNoText && !(templates[ch.templateKeyNoText] || '').trim()) {
-          errors[ch.templateKeyNoText] = label + ' — заполните шаблон без текста комментария';
-        }
-      }
-      [ch.templateKey, ch.templateKeyNoText, ch.subjectKey].filter(Boolean).forEach(key => {
-        const unknown = [...new Set([...(templates[key] || '').matchAll(
-          /\{(author|assignee|reporter|recipient)}\.?\{(displayName|email|username)}|\{(\w+(?:\.\w+)?)}/g
-        )].map(m => m[1] ? m[1] + '.' + m[2] : m[3]))]
-          .filter(name => !action.placeholders.includes(name));
-        if (unknown.length) {
-          errors[key] = 'Неизвестные плейсхолдеры: ' + unknown.map(n => '{' + n + '}').join(', ');
-        }
-      });
-    });
-  });
-  return errors;
-}
-
-// Перед отправкой убираем read-only .isSet ключи и пустые секреты
-// (пустое значение секрета означает «не менять», см. AdminSettingsResource).
-function buildPayload(values, saved) {
-  const changes = Object.fromEntries(
-    Object.entries(values).filter(([key, val]) => {
-      if (key.endsWith('.isSet')) return false;
-      // При первой установке выключенный режим ещё не записан в БД.
-      // Сохранение списка само по себе не должно открыть доступ.
-      if (key === 'access.disabled' && values['access.userKeys'] !== saved['access.userKeys']) return true;
-      if ((key + '.isSet') in values && !val) return false;
-      // ключ, которого админ не касался, не отправляем: иначе параллельная
-      // правка другого администратора затиралась бы этим снимком
-      return saved[key] !== val;
-    })
-  );
-  // Проверяем всю группу даже при правке одного поля в старой вкладке.
-  const access = ['access.disabled', 'access.all', 'access.userKeys'];
-  if (access.some(key => key in changes)) {
-    access.forEach(key => { changes['expected.' + key] = saved[key]; });
-  }
-  return changes;
-}
-
+/** Хранит общий черновик настроек и координирует сохранение вкладок. */
 export default function AdminApp() {
   const [values, setValues] = useState({});
   const [tab, setTab] = useState('channels');
@@ -120,6 +71,8 @@ export default function AdminApp() {
   }, [attempt]);
 
   const payload = buildPayload(values, saved);
+  // Обычные настройки отправляем по изменённым ключам. Контексты сохраняем целиком,
+  // поэтому учитываем и вложенные правки, например смену получателя рассылки.
   const contextsDirty = JSON.stringify(contexts) !== savedContexts;
   const dirty = !!contextsEtag && (Object.keys(payload).length > 0 || contextsDirty);
   const errors = Object.fromEntries(contexts.map(c => [c.id, templateErrors(values, c)]));
@@ -129,11 +82,14 @@ export default function AdminApp() {
   // Форма длинная, уход по F5 или меню Jira унёс бы её молча
   useEffect(() => {
     if (!dirty) return undefined;
+    // Текст предупреждения об уходе выбирает браузер. Для совместимости используем оба способа отмены перехода.
     function warn(e) { e.preventDefault(); e.returnValue = ''; }
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  // Сохранение относится сразу ко всем вкладкам. До первого запроса проверяем весь черновик
+  // и открываем вкладку с ошибкой шаблона, даже если пользователь редактировал другую.
   async function handleSave() {
     if (templateMessages.length > 0) {
       setTab('actions');
@@ -200,6 +156,8 @@ export default function AdminApp() {
     }
   }
 
+  // После изменения параметров доставки прежняя проверка канала уже ничего не гарантирует.
+  // Первый включённый канал становится обязательным, пока администратор не выбрал другой.
   function setValue(key, val) {
     const affected = SECTIONS.find(section =>
       section.fields.some(field => field.type !== 'checkbox' && field.key === key)
@@ -216,6 +174,8 @@ export default function AdminApp() {
     });
   }
 
+  // Возвращаем обе части формы к последнему сохранению. Результаты проверок могли
+  // относиться к отменённым правкам, поэтому их тоже сбрасываем.
   function handleCancel() {
     setValues(saved);
     setContexts(JSON.parse(savedContexts));

@@ -1,0 +1,74 @@
+import React, { useState } from 'react';
+import { DEFAULT_CONTEXT, contextProjects } from '../adminData';
+import DigestHistory from './DigestHistory';
+import RuleEditor from './RuleEditor';
+import { scheduleLabel, createRule } from './rules';
+
+const row = { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', margin: '12px 0' };
+
+/** Управляет правилами рассылок в выбранном контексте. */
+export default function DigestsTab({ contexts, setContexts, values }) {
+  const [contextId, setContextId] = useState(contexts[0]?.id);
+  const [open, setOpen] = useState(null);
+  const context = contexts.find(c => c.id === contextId);
+  if (!context) return <label>Выберите контекст после изменения списка проектов
+    <select value="" onChange={e => { setOpen(null); setContextId(e.target.value); }}>
+      <option disabled value="">Выберите контекст</option>
+      {contexts.map(c => <option key={c.id} value={c.id}>
+        {c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name}
+      </option>)}
+    </select>
+  </label>;
+  const rules = context.digests || [];
+  const selected = contextProjects(context, contexts);
+  // Правила принадлежат конкретному контексту. Записываем их в общий черновик,
+  // чтобы переключение проектов до сохранения не сбрасывало изменения.
+  function update(digests) {
+    setContexts(contexts.map(c => c === context ? { ...c, digests } : c));
+  }
+  // Новое правило дописываем в конец. Его индекс равен длине списка до добавления.
+  function add(rule) {
+    update([...rules, rule]);
+    setOpen(rules.length);
+  }
+  return (
+    <fieldset className="in-section">
+      <legend>Рассылки по расписанию</legend>
+      <p>Каждое правило формирует отдельный персональный список. Получатель видит только доступные ему задачи. Делегирование не применяется.</p>
+      <p>После восстановления Jira плагин отправит одну актуальную сводку по каждому правилу с пропущенными запусками. При ошибке предусмотрено до шести попыток.</p>
+      <p>Последний запуск правил на момент загрузки страницы — {values['digest.lastResult'] || 'нет данных'}.</p>
+      <div style={row}>
+        <label>Контекст проектов <select className="select" value={context.id}
+          onChange={e => { setContextId(e.target.value); setOpen(null); }}>
+          {contexts.map(c => <option key={c.id} value={c.id}>
+            {c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name} ({c.digests?.length || 0})
+          </option>)}
+        </select></label>
+        <button type="button" className="aui-button aui-button-primary" onClick={() => add(createRule())}>+ Новая рассылка</button>
+        <span>Из примера</span>
+        <button type="button" className="aui-button" onClick={() => add(createRule('dailyReminder'))}>Напоминание исполнителям</button>
+        <button type="button" className="aui-button" onClick={() => add(createRule('monthlySummary'))}>Сводка авторам</button>
+      </div>
+      {!rules.length && <p>В этом контексте пока нет рассылок. Создайте правило с нуля или выберите пример.</p>}
+      {rules.map((rule, index) => (
+        <details key={context.id + index} className="in-action" open={open === index}>
+          <summary className="in-action-head" onClick={e => { e.preventDefault(); setOpen(open === index ? null : index); }}>
+            <span className="in-action-title">{rule.name || 'Без названия'}</span>
+            <span>{scheduleLabel(rule)} в {rule.time}</span>
+            <span className={'in-action-state' + (rule.enabled ? ' in-on' : '')}>{rule.enabled ? 'включена' : 'выключена'}</span>
+          </summary>
+          {open === index && rule.id && <DigestHistory key={rule.id} ruleId={rule.id} />}
+          {open === index && <RuleEditor rule={rule} selected={selected} values={values}
+            patch={patch => update(rules.map((item, i) => i === index ? { ...item, ...patch } : item))}
+            copy={() => add({ ...rule, id: undefined, activeFrom: undefined, name: rule.name + ' (копия)', enabled: false })}
+            remove={() => {
+              if (window.confirm('Удалить рассылку «' + rule.name + '»?')) {
+                update(rules.filter((_, i) => i !== index));
+                setOpen(null);
+              }
+            }} />}
+        </details>
+      ))}
+    </fieldset>
+  );
+}

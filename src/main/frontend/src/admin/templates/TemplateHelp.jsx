@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState, useRef } from 'react';
 
 const names = { EMAIL: 'Email', TELEGRAM: 'Telegram', MATTERMOST: 'Mattermost' };
 const descriptions = {
@@ -44,6 +44,8 @@ export function examples(action, ch) {
     if (ch.subjectKey) result.unshift([ch.subjectKey, 'Тема письма', title]);
     return result;
   }
+  // Для внешних комментариев в примерах ведём клиента на портал. У него может
+  // не быть доступа к обычной странице задачи в Jira.
   const external = ['externalMention', 'externalComment'].includes(action.key);
   const issueUrl = external ? '{portalUrl}' : '{issueUrl}';
   const link = markdown ? `[{issueKey}](${issueUrl})` : `<a href="${issueUrl}">{issueKey}</a>`;
@@ -76,9 +78,12 @@ export function examples(action, ch) {
   return blocks;
 }
 
+// В отдельной справке пример можно скопировать. При открытии из редактора
+// родитель также может передать обработчик вставки текста в нужное поле.
 function Example({ title, text, insert }) {
   const code = useRef(null);
   const [notice, setNotice] = useState('');
+  // Если браузер запретил запись в буфер, выделяем текст для ручного копирования.
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -107,6 +112,8 @@ function Example({ title, text, insert }) {
   );
 }
 
+// Для рассылок показываем несколько вариантов одного шаблона. Для событий
+// набор примеров зависит от действия и доступных полей канала.
 export function TemplateGuide({ action, ch, values, setValue }) {
   const digest = action.key === 'monthlySummary' || action.key === 'dailyReminder';
   const blocks = digest ? [
@@ -141,6 +148,8 @@ export function TemplateGuide({ action, ch, values, setValue }) {
   );
 }
 
+// Один и тот же пример доступен в диалоге и по прямой ссылке. В ссылку
+// включаем только ключ шаблона, без текущего содержимого формы.
 export default function TemplateHelp(props) {
   const dialog = useRef(null);
   const [visible, setVisible] = useState(false);
@@ -148,6 +157,8 @@ export default function TemplateHelp(props) {
   url.hash = '';
   url.search = '';
   url.searchParams.set('templateHelp', props.ch.templateKey);
+  // Во время составного ввода Escape обрабатывает клавиатура. В остальных случаях
+  // закрываем только справку, чтобы событие не дошло до родительского окна.
   function handleKeyDown(e) {
     if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
     e.preventDefault();

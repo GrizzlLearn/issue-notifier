@@ -1,5 +1,7 @@
 import React from 'react';
 
+// Окружение определяет, какие преобразования имён доступны при поиске адресата.
+// Те же параметры используются при пробной отправке в Mattermost.
 export default function TestingTab({ values, setValue }) {
   // Тестовые флажки действуют только на стенде. Если окружение ещё не задано,
   // показываем форму в режиме продакшена.
@@ -7,6 +9,8 @@ export default function TestingTab({ values, setValue }) {
   const strip = values['testing.stripPrefix'] === 'true';
   const prefix = values['testing.prefix'] || 'stg';
 
+  // При переключении на рабочее окружение скрываем отметки стенда, сохраняя
+  // их в черновике на случай обратного переключения.
   function option(key, label) {
     return (
       <label className="in-check">

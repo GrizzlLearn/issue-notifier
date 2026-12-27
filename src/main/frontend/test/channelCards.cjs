@@ -1,16 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const vm = require('node:vm');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { transformFileSync } = require('@babel/core');
-
-const { code } = transformFileSync(require.resolve('../src/admin/ChannelsTab.jsx'), { cwd: require('node:path').resolve(__dirname, '..') });
-const components = {};
-vm.runInNewContext(code, {
-  exports: components,
-  require: name => name === 'react' ? React : {},
-});
+const components = require('./helpers/loadFrontend.cjs')()('admin/channels/ChannelsTab');
 
 function render(checks = {}) {
   return renderToStaticMarkup(React.createElement(components.default, {

@@ -1,12 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const source = fs.readFileSync(path.join(__dirname, '../src/user/UserSettingsModal.jsx'), 'utf8');
-const api = {};
-vm.runInNewContext(source.slice(source.indexOf('function activeChannels('), source.indexOf('function SettingsTab(')), api);
+const api = require('./helpers/loadFrontend.cjs')()('user/utils/deliveryChannels');
 
 test('removing the last optional channel keeps Mattermost selected', () => {
   const settings = { requiredChannel: 'MATTERMOST', channels: ['MATTERMOST', 'EMAIL'] };

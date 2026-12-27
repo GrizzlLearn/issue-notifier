@@ -5,7 +5,7 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const { transformFileSync } = require('@babel/core');
 
-const { code } = transformFileSync(require.resolve('../src/admin/TemplateHelp.jsx'), {
+const { code } = transformFileSync(require.resolve('../src/admin/templates/TemplateHelp.jsx'), {
   cwd: require('node:path').resolve(__dirname, '..'),
 });
 const api = {};
