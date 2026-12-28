@@ -743,3 +743,18 @@
     .in-user-columns { grid-template-columns: minmax(0, 1fr); }
     .in-user-scroll { height: 240px; }
 }
+
+.in-template-dialog.in-copy { width: min(940px, 94vw); padding-bottom: 0; }
+.in-copy fieldset { border: 0; padding: 0; margin: 16px 0; }
+.in-copy legend { font-weight: 600; margin-bottom: 6px; }
+.in-copy label { display: inline-block; margin: 4px 16px 4px 0; }
+.in-copy select { display: block; width: 100%; margin-top: 4px; }
+.in-copy-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; margin-top: 10px; }
+.in-copy-pair > * { min-width: 0; }
+.in-copy-pair > div { background: #f4f5f7; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.in-copy-row { padding: 14px 0; border-top: 1px solid #dfe1e6; }
+.in-copy-row ins { background: #abf5d1; color: #064; text-decoration: none; }
+.in-copy-row del { background: #ffebe6; color: #ae2a19; }
+.in-copy-warning { color: #974f0c; }
+.in-copy-footer { position: sticky; bottom: 0; background: white; padding: 14px 0; border-top: 1px solid #dfe1e6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.in-copy-footer span { margin-right: auto; }

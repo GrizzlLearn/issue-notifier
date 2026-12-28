@@ -1,5 +1,6 @@
 import React from 'react';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, hintStyle, contextProjects, visibleActions } from '../adminData';
+import CopyTemplates from '../templates/CopyTemplates';
 import ActionsPanel from './ActionsPanel';
 import { contextAction } from './contextAction';
 import IssueChangesSection from './IssueChangesSection';
@@ -82,9 +83,10 @@ export default function ActionsTab({ values, setValue, contexts, setContexts, er
         <legend>Действия по контекстам</legend>
         <div style={{ ...hintStyle, marginBottom: 12 }}>
           Каждый контекст настраивается отдельно. Состав контекстов — на вкладке
-          «Контекст проектов».
+          «Контексты проектов».
         </div>
 
+        <CopyTemplates contexts={contexts} setContexts={setContexts} />
         {contexts.map(context => {
           const actions = visibleActions(values, context);
           const enabled = enabledActionTitles(context, actions);
