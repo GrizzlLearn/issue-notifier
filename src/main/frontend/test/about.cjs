@@ -16,6 +16,7 @@ vm.runInNewContext(code, {
   fetch() { throw new Error('Запрос до монтирования вкладки'); },
   require(name) {
     if (name === 'react') return React;
+    if (name === '../shared/dialogEscape') return require('./helpers/loadFrontend.cjs')()('shared/dialogEscape');
     return path.basename(name) + '?v=1234';
   },
 });

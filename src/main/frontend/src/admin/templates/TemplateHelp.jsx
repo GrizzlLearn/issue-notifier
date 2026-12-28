@@ -1,3 +1,4 @@
+import { closeNativeDialog } from '../../shared/dialogEscape';
 import React, { useState, useRef } from 'react';
 
 const names = { EMAIL: 'Email', TELEGRAM: 'Telegram', MATTERMOST: 'Mattermost' };
@@ -157,15 +158,6 @@ export default function TemplateHelp(props) {
   url.hash = '';
   url.search = '';
   url.searchParams.set('templateHelp', props.ch.templateKey);
-  // Во время составного ввода Escape обрабатывает клавиатура. В остальных случаях
-  // закрываем только справку, чтобы событие не дошло до родительского окна.
-  function handleKeyDown(e) {
-    if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.currentTarget.close();
-  }
-
   // Обычный клик открывает диалог. Для открытия в новой вкладке и браузеров
   // без showModal сохраняем стандартное поведение ссылки.
   function open(e) {
@@ -178,7 +170,7 @@ export default function TemplateHelp(props) {
     <>
       <a className="aui-button" href={url.href} target="_blank" rel="noopener noreferrer" onClick={open}
          aria-haspopup="dialog">Примеры</a>
-      <dialog className="in-template-dialog" ref={dialog} onKeyDown={handleKeyDown}
+      <dialog className="in-template-dialog" ref={dialog} onKeyDown={closeNativeDialog}
               onClose={() => setVisible(false)} aria-label="Примеры шаблонов">
         {visible && <TemplateGuide {...props} />}
         <div className="in-example-row">

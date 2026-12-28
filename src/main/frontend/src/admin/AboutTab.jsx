@@ -1,3 +1,4 @@
+import { closeNativeDialog } from '../shared/dialogEscape';
 import React, { useEffect, useRef, useState } from 'react';
 import readmeFile from '../../../../../README.md';
 import diagramFile from '../../../../../notification-flow.svg';
@@ -94,7 +95,7 @@ export function Documentation({ readme }) {
         {sections.map(title => <a key={title} href={'#' + anchor(title)}>{title}</a>)}
       </nav>
       <article>{blocks}</article>
-      <dialog ref={dialog} aria-label="Схема работы плагина">
+      <dialog ref={dialog} onKeyDown={closeNativeDialog} aria-label="Схема работы плагина">
         <button type="button" className="aui-button" onClick={() => dialog.current.close()}>Закрыть</button>
         <img src={diagram} alt="Схема работы плагина" />
       </dialog>

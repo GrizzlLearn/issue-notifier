@@ -1,3 +1,4 @@
+import { handleDialogEscape } from '../shared/dialogEscape';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getUserSettings, getDelegation, resolveProject, resolveUser } from '../api';
 import { resolveItems } from './utils/resolveItems';
@@ -74,20 +75,21 @@ export default function UserSettingsModal({ onClose }) {
     onClose();
   }, [isDirty, onClose]);
 
-  // Обрабатываем Escape на уровне документа, если событие ещё не обработано внутри диалога.
+  // При смене вкладки или блокировке поля браузер может вернуть фокус на body.
   useEffect(() => {
-    // Если фокус внутри поля выбора Jira, оставляем Escape его обработчику.
-    function handleKeyDown(e) {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.activeElement?.closest?.('.jira-multi-select')) return;
-      handleClose();
+    function handlePageKey(e) {
+      if (e.target === document.body || e.target === document.documentElement) handleDialogEscape(e, handleClose);
     }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handlePageKey);
+    return () => document.removeEventListener('keydown', handlePageKey);
   }, [handleClose]);
 
   // Tab не должен уводить фокус на страницу под модалкой
   function handleDialogKeyDown(e) {
+    if (e.key === 'Escape') {
+      handleDialogEscape(e, handleClose);
+      return;
+    }
     if (e.key !== 'Tab' || !dialogRef.current) return;
     const focusable = [...dialogRef.current.querySelectorAll(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]

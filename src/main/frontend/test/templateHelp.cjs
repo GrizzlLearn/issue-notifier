@@ -8,8 +8,9 @@ const { transformFileSync } = require('@babel/core');
 const { code } = transformFileSync(require.resolve('../src/admin/templates/TemplateHelp.jsx'), {
   cwd: require('node:path').resolve(__dirname, '..'),
 });
+const escape = require('./helpers/loadFrontend.cjs')()('shared/dialogEscape');
 const api = {};
-vm.runInNewContext(code, { exports: api, require });
+vm.runInNewContext(code, { exports: api, require: name => name === 'react' ? React : escape });
 
 for (const [key, extra] of Object.entries({
   externalMention: 'comment', internalMention: 'comment', externalComment: 'comment', internalComment: 'comment',
@@ -52,7 +53,7 @@ test('Escape closes only the examples dialog and consumes the shortcut', () => {
   const component = {};
   const react = { ...React, useRef: () => ({ current: null }), useState: () => [false, () => {}] };
   vm.runInNewContext(code, {
-    exports: component, require: () => react, URL,
+    exports: component, require: name => name === 'react' ? react : escape, URL,
     window: { location: { href: 'https://jira.example.org/admin' } },
   });
   const tree = component.default({ ch: { templateKey: 'main' } });

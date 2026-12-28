@@ -1,3 +1,4 @@
+import { closeNativeDialog } from '../../shared/dialogEscape';
 import React, { useRef, useState } from 'react';
 import { DEFAULT_CONTEXT } from '../adminData';
 import { applyCopy, compareText, copyPlan, templateActions } from './templateCopy';
@@ -117,7 +118,7 @@ export default function CopyTemplates({ contexts, setContexts, values }) {
     <button type="button" className="aui-button" disabled={contexts.length < 2} aria-haspopup="dialog"
       onClick={() => { setMessage(''); setOpen(true); }}>Копировать шаблоны</button>
     <span role="status"> {contexts.length < 2 ? 'Для копирования нужны два контекста.' : message}</span>
-    <dialog ref={dialog} className="in-template-dialog in-copy" aria-labelledby="in-copy-title" onClose={() => setOpen(false)}>
+    <dialog ref={dialog} onKeyDown={closeNativeDialog} className="in-template-dialog in-copy" aria-labelledby="in-copy-title" onClose={() => setOpen(false)}>
       {open && <CopyForm values={values} contexts={contexts} apply={apply} close={close} />}
     </dialog>
   </div>;
