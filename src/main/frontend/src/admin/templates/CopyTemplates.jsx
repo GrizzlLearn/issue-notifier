@@ -25,12 +25,13 @@ function Preview({ row, checked, onChange }) {
   );
 }
 
-function CopyForm({ contexts, apply, close }) {
+export function CopyForm({ contexts, values, apply, close }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [all, setAll] = useState(true);
   const [actions, setActions] = useState([]);
-  const [selected, setSelected] = useState(channels);
+  const [selected, setSelected] = useState(() => channels.filter(ch =>
+    ch === values['delivery.requiredChannel'] && values[ch.toLowerCase() + '.enabled'] === 'true'));
   const [overwrite, setOverwrite] = useState(false);
   const [excluded, setExcluded] = useState([]);
   const source = contexts.find(c => c.id === from);
@@ -99,7 +100,7 @@ function CopyForm({ contexts, apply, close }) {
   </>;
 }
 
-export default function CopyTemplates({ contexts, setContexts }) {
+export default function CopyTemplates({ contexts, setContexts, values }) {
   const dialog = useRef(null);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
@@ -117,7 +118,7 @@ export default function CopyTemplates({ contexts, setContexts }) {
       onClick={() => { setMessage(''); setOpen(true); }}>Копировать шаблоны</button>
     <span role="status"> {contexts.length < 2 ? 'Для копирования нужны два контекста.' : message}</span>
     <dialog ref={dialog} className="in-template-dialog in-copy" aria-labelledby="in-copy-title" onClose={() => setOpen(false)}>
-      {open && <CopyForm contexts={contexts} apply={apply} close={close} />}
+      {open && <CopyForm values={values} contexts={contexts} apply={apply} close={close} />}
     </dialog>
   </div>;
 }

@@ -63,3 +63,16 @@ test('Одна кнопка для всех контекстов, недосту
   assert.equal(render([source, target]).match(/Копировать шаблоны/g).length, 1);
   assert.doesNotMatch(render([source, target]), /disabled/);
 });
+
+test('При открытии отмечен только действующий обязательный канал из черновика', () => {
+  const { CopyForm } = load('admin/templates/CopyTemplates');
+  function checked(required, enabled = 'true') {
+    const values = { 'delivery.requiredChannel': required, 'email.enabled': 'true', 'telegram.enabled': enabled };
+    const html = renderToStaticMarkup(React.createElement(CopyForm, { contexts: [source, target], values }));
+    return [...html.matchAll(/<input type="checkbox"[^>]*checked=""[^>]*> ([^<]+)/g)].map(m => m[1]);
+  }
+  assert.deepEqual(checked('EMAIL'), ['Email']);
+  assert.deepEqual(checked('TELEGRAM'), ['Telegram']);
+  assert.deepEqual(checked('TELEGRAM', 'false'), []);
+  assert.deepEqual(checked(''), []);
+});

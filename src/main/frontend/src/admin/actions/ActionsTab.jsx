@@ -86,7 +86,7 @@ export default function ActionsTab({ values, setValue, contexts, setContexts, er
           «Контексты проектов».
         </div>
 
-        <CopyTemplates contexts={contexts} setContexts={setContexts} />
+        <CopyTemplates values={values} contexts={contexts} setContexts={setContexts} />
         {contexts.map(context => {
           const actions = visibleActions(values, context);
           const enabled = enabledActionTitles(context, actions);
