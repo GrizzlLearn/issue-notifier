@@ -34,7 +34,12 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
           };
           return (
             <>
-              <label className="label" htmlFor={id}>{label}</label>
+              <div className="in-example-row in-template-label">
+                <label className="label" htmlFor={id}>{label}</label>
+                {key === (ch.subjectKey || ch.templateKey) && (
+                  <TemplateHelp action={action} ch={ch} values={values} setValue={readOnly ? null : setValue} />
+                )}
+              </div>
               {rows ? <textarea {...props} className="textarea" rows={rows} /> : (
                 <input {...props} className="text" type="text" placeholder={ch.subjectDefault}
                        aria-label="Тема письма" style={{ width: '100%', marginBottom: 6 }} />
@@ -49,14 +54,12 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
         const status = invalid ? 'Проверьте поля' : filled === keys.length ? 'Настроен'
           : filled ? 'Настроен частично' : required ? 'Не заполнен' : 'Отправка отключена';
         return (
-          <details key={ch.templateKey} className="field-group" style={{ marginBottom: 12 }}
+          <details key={ch.templateKey} className="field-group in-template-channel"
                    open={Boolean(required || invalid || channels.length === 1)}>
-            <summary style={{ cursor: 'pointer' }}>
-              <strong>{title}</strong>{required && ' (обязательный канал)'} · {status}
+            <summary>
+              <span><strong>{title}</strong>{required && ' (обязательный канал)'}</span>
+              <span className="in-template-status">{status}</span>
             </summary>
-            <div className="in-example-row">
-              <TemplateHelp action={action} ch={ch} values={values} setValue={readOnly ? null : setValue} />
-            </div>
             {ch.subjectKey && (
               <>
                 {field(ch.subjectKey, 'Тема письма')}

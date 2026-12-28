@@ -53,7 +53,6 @@ export default function ProjectStatusesField({ labels, selected, statuses, disab
                 disabled={disabled}
                 onClick={() => { setOpenProject(open ? null : key); setSearch(''); }}
               >
-                <span className="in-chevron">▶</span>
                 <span className="in-status-name">{labels[key] || key}</span>
                 <span className="in-status-summary">
                   {chosen.length > 0

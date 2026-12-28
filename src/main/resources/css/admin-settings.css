@@ -9,39 +9,59 @@
     margin-bottom: 6px;
 }
 
-/* Строка проекта — кнопка на всю ширину, чтобы было видно, что она кликабельна */
-.in-status-row {
+/* Единое оформление раскрывающихся секций. Состояние задаётся самим
+   details или кнопкой, управляющей отдельной панелью. */
+.in-admin-wrap :is(details > summary, button[aria-expanded]) {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    box-sizing: border-box;
     width: 100%;
-    padding: 8px 12px;
-    background: #fff;
+    gap: 10px;
+    padding: 10px 12px;
     border: 0;
-    border-bottom: 1px solid #f0f1f3;
+    border-radius: 4px;
+    background: #f4f5f7;
+    color: #172b4d;
     font: inherit;
+    font-weight: 600;
     text-align: left;
+    list-style: none;
     cursor: pointer;
 }
 
-.in-status-row:last-child {
-    border-bottom: 0;
+.in-admin-wrap details > summary::-webkit-details-marker { display: none; }
+
+.in-admin-wrap :is(details > summary, button[aria-expanded])::before {
+    content: "";
+    box-sizing: border-box;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
 }
 
-.in-status-row:hover,
-.in-status-row[aria-expanded="true"] {
-    background: #f4f5f7;
+.in-admin-wrap :is(details[open] > summary, button[aria-expanded="true"])::before {
+    transform: translateY(-2px) rotate(45deg);
 }
 
-.in-chevron {
+.in-admin-wrap :is(details > summary, button[aria-expanded]:enabled):hover {
+    background: #ebecf0;
+}
+
+.in-admin-wrap :is(details > summary, button[aria-expanded]):focus-visible {
+    outline: 2px solid #0052cc;
+    outline-offset: -2px;
+}
+
+.in-admin-wrap button[aria-expanded]:disabled {
     color: #6b778c;
-    font-size: 10px;
-    transition: transform .15s ease;
+    cursor: not-allowed;
 }
 
-.in-status-row[aria-expanded="true"] .in-chevron {
-    transform: rotate(90deg);
-}
+.in-admin-wrap .in-status-row:not(:last-child) { border-bottom: 1px solid #dfe1e6; }
 
 .in-status-name {
     font-weight: 600;
@@ -50,6 +70,7 @@
 
 /* Середина строки: чипы выбранных статусов или подсказка про поведение по умолчанию */
 .in-status-summary {
+    font-weight: normal;
     flex: 1 1 auto;
     min-width: 0;
     color: #6b778c;
@@ -211,30 +232,19 @@
     margin-bottom: 12px;
 }
 
-.in-action-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    font-weight: 600;
-    color: #172b4d;
-    cursor: pointer;
-}
-
-.in-action-head:hover { background: #f4f5f7; }
-
-.in-action[open] > .in-action-head {
+.in-admin-wrap :is(.in-action, .in-context)[open] > summary {
     border-bottom: 1px solid #dfe1e6;
-    margin-bottom: 4px;
+    border-radius: 4px 4px 0 0;
 }
 
-/* Маркер рисует браузер; ::marker есть не везде, поэтому не прячем его,
-   а только не даём ему растянуть строку */
-.in-action-head::marker { color: #5e6c84; }
+.in-action[open] > .in-action-head { margin-bottom: 4px; }
 
-.in-action-title { margin-right: auto; }
+.in-action-title,
+.in-context-title { margin-right: auto; }
 
+.in-context-state,
+.in-context-scope,
+.in-template-status,
 .in-action-state,
 .in-action-scope,
 .in-action-warn {
@@ -244,16 +254,20 @@
     border-radius: 3px;
 }
 
+.in-context-state,
+.in-template-status,
 .in-action-state {
     color: #5e6c84;
-    background: #f4f5f7;
+    background: #fff;
 }
 
+.in-context-state.in-on,
 .in-action-state.in-on {
     color: #006644;
     background: #e3fcef;
 }
 
+.in-context-scope,
 .in-action-scope { color: #5e6c84; }
 
 .in-action-warn {
@@ -279,50 +293,6 @@
     border-radius: 4px;
     margin-bottom: 12px;
     background: #fff;
-}
-
-.in-context-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    font-weight: 600;
-    color: #172b4d;
-    cursor: pointer;
-    background: #f4f5f7;
-    border-radius: 4px;
-}
-
-.in-context-head:hover { background: #ebecf0; }
-
-.in-context[open] > .in-context-head {
-    border-bottom: 1px solid #dfe1e6;
-    border-radius: 4px 4px 0 0;
-}
-
-.in-context-head::marker { color: #5e6c84; }
-
-.in-context-title { margin-right: auto; }
-
-.in-context-scope,
-.in-context-state {
-    font-size: 11px;
-    font-weight: normal;
-    padding: 2px 8px;
-    border-radius: 3px;
-}
-
-.in-context-scope { color: #5e6c84; }
-
-.in-context-state {
-    color: #5e6c84;
-    background: #fff;
-}
-
-.in-context-state.in-on {
-    color: #006644;
-    background: #e3fcef;
 }
 
 .in-context-body { padding: 12px 16px; }
@@ -374,8 +344,7 @@
 .in-channel-status .in-check-ok { background: #dffcf0; color: #216e4e; }
 .in-channel-status .in-check-failed { background: #ffeceb; color: #ae2e24; }
 
-.in-channel button.in-channel-switch,
-.in-channel button.in-channel-expand {
+.in-channel button.in-channel-switch {
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -388,12 +357,7 @@
     cursor: pointer;
 }
 
-.in-channel button.in-channel-expand {
-    color: #0052cc;
-    margin-top: 8px;
-}
-
-.in-channel-expand:hover { text-decoration: underline; }
+.in-channel button.in-channel-expand { margin-top: 8px; }
 
 .in-channel-switch::after {
     content: "";
@@ -603,6 +567,16 @@
 }
 
 .in-example-row > :first-child { margin-right: auto; }
+
+.in-template-channel { margin: 8px 0 12px; }
+.in-template-status { margin-left: auto; text-align: right; }
+.in-template-label { align-items: center; margin: 8px 0 6px; }
+.in-admin-wrap .in-template-label > label.label { margin-bottom: 0; }
+
+/* Блокировка снимается и при закрытии по Esc, и при размонтировании окна. */
+html:has(.in-admin-wrap dialog[open]),
+body:has(.in-admin-wrap dialog[open]) { overflow: hidden; }
+.in-admin-wrap dialog { overscroll-behavior: contain; }
 
 .in-template-dialog {
     box-sizing: border-box;

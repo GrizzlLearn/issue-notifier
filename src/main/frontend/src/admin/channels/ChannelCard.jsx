@@ -54,7 +54,6 @@ export default function ChannelCard({ section, values, setValue, check, setCheck
       </div>
       <button type="button" className="in-channel-expand" aria-expanded={open}
               aria-controls={'in-details-' + channel} onClick={() => setOpen(!open)}>
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
         {channel === 'EMAIL' ? 'Проверка отправки' : 'Настройки и проверка'}
       </button>
       <div id={'in-details-' + channel} hidden={!open} className="in-channel-details">

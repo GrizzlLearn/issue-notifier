@@ -111,6 +111,10 @@ const digestHtml = renderToStaticMarkup(React.createElement(shared.default, {
 }));
 assert.equal(digestHtml.match(/<textarea/g).length, 2);
 assert.equal(digestHtml.match(/>Примеры</g).length, 2);
+assert.match(digestHtml, /<summary>.*?Mattermost.*?in-template-status.*?Настроен.*?<\/summary>/);
+for (const label of ['Шаблон сообщения', 'Тема письма']) {
+  assert.ok(digestHtml.includes(label + '</label><a class="aui-button"'), label);
+}
 assert.match(digestHtml, /Первый текст/);
 assert.match(digestHtml, /Второй текст/);
 assert.match(digestHtml, /Тема сводки/);
