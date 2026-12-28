@@ -66,9 +66,11 @@ public class TaskDigestJobTest {
 
     @Test
     public void onlyOwnCommentsInWindowCount() {
-        assertTrue(TaskDigestJob.hasRecentComment(List.of(comment("a", 86400)), "a", now));
+        assertTrue(TaskDigestJob.hasRecentComment(List.of(comment("a", 86400)), "a", now, 24));
+        assertTrue(TaskDigestJob.hasRecentComment(List.of(comment("a", 36 * 3600)), "a", now, 48));
+        assertFalse(TaskDigestJob.hasRecentComment(List.of(comment("a", 13 * 3600)), "a", now, 12));
         assertFalse(TaskDigestJob.hasRecentComment(
-                List.of(comment("b", 20), comment("a", 86401), comment("a", -1)), "a", now));
+                List.of(comment("b", 20), comment("a", 86401), comment("a", -1)), "a", now, 24));
     }
 
     private Issue issue(String key, boolean visible) {
@@ -216,7 +218,7 @@ public class TaskDigestJobTest {
             when(issue.getReporter()).thenReturn(user);
             when(issue.getCreator()).thenReturn(user);
         }
-        var own = comment("b", 30);
+        var own = comment("b", 36 * 3600);
         var reporterComment = comment("a", 30);
         when(comments.getComments(first)).thenReturn(List.of(own));
         when(comments.getComments(second)).thenReturn(List.of(reporterComment));
@@ -225,6 +227,7 @@ public class TaskDigestJobTest {
         custom.day = 1;
         custom.enabled = true;
         custom.missingComment = true;
+        custom.commentHours = 48;
         custom.portal = true;
         custom.recipients = "reporter,creator";
         custom.statuses = Map.of("ABC", Set.of("11"));

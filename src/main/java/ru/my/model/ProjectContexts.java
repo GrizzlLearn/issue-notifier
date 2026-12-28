@@ -172,6 +172,7 @@ public final class ProjectContexts {
                     && ids.get(rules.size()) instanceof Map<?, ?> identity) {
                 rule.id = str(identity.get("id"));
                 if (identity.get("activeFrom") instanceof Number time) rule.activeFrom = time.longValue();
+                if (identity.get("commentHours") instanceof Number hours) rule.commentHours = hours.intValue();
             }
             rules.add(rule);
         }
@@ -252,9 +253,10 @@ public final class ProjectContexts {
             List<Object> identities = new ArrayList<>();
             for (var rule : context.digests()) {
                 com.fasterxml.jackson.databind.node.ObjectNode data = MAPPER.valueToTree(rule);
-                data.remove(List.of("id", "activeFrom"));
+                data.remove(List.of("id", "activeFrom", "commentHours"));
                 rules.add(data);
-                identities.add(Map.of("id", str(rule.id), "activeFrom", rule.activeFrom));
+                identities.add(Map.of("id", str(rule.id), "activeFrom", rule.activeFrom,
+                        "commentHours", rule.commentHours));
             }
             raw.put("digests", rules);
             raw.put("digestIdentity", identities);

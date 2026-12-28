@@ -1,5 +1,5 @@
 import React from 'react';
-import { PAGE_DATA, PROJECT_LABELS, hintStyle, selectedProjectStatuses } from '../adminData';
+import { PAGE_DATA, PROJECT_LABELS, hintStyle, validCommentHours, selectedProjectStatuses } from '../adminData';
 import ProjectStatusesField from '../recipients/ProjectStatusesField';
 import { portalSources } from '../recipients/recipientUtils';
 import RecipientLinks from '../recipients/RecipientLinks';
@@ -62,18 +62,36 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
         <label>Время Jira <input type="time" required value={rule.time} onChange={e => patch({ time: e.target.value })} /></label>
         {rule.day > 28 && <span style={hintStyle}>В месяце без этого числа запуск пропускается.</span>}
       </div>
-      <div style={row}>
-        <label>Какие задачи включать <select className="select" value={rule.missingComment ? 'missing' : 'all'}
-          onChange={e => patch({ missingComment: e.target.value === 'missing' })}>
-          <option value="all">Все в выбранных статусах</option>
-          <option value="missing">Без комментария исполнителя за 24 часа</option>
-        </select></label>
-      </div>
-      {rule.missingComment && <p>Проверяются публичные и внутренние комментарии текущего исполнителя. Задачи без исполнителя пропускаются.</p>}
       {needsPortal && <p>Укажите ID портала в строке каждого выбранного проекта.</p>}
       <ProjectStatusesField digest selected={selected} labels={PROJECT_LABELS} statuses={PAGE_DATA.statuses}
         map={rule.statuses} onChange={statuses => patch({ statuses })} portals={needsPortal ? rule.portalIds : null}
         setPortal={(key, id) => patch({ portalIds: { ...rule.portalIds, [key]: id } })} />
+      <fieldset style={{ border: 0, padding: 0, margin: '12px 0' }}>
+        <legend><strong>Дополнительные условия</strong></legend>
+        <div style={row}>
+          <label className="in-check">
+            <input type="checkbox" checked={Boolean(rule.missingComment)}
+              onChange={e => patch({ missingComment: e.target.checked,
+                commentHours: validCommentHours(rule.commentHours) ? rule.commentHours ?? 24 : 24 })} />
+            Только задачи без комментария исполнителя
+          </label>
+          {rule.missingComment && (
+            <label>Период проверки, ч{' '}
+              <input className="text" type="number" min="1" step="1" required style={{ width: 90 }}
+                value={rule.commentHours ?? 24} aria-invalid={!validCommentHours(rule.commentHours)}
+                onChange={e => patch({ commentHours: e.target.value === '' ? '' : Number(e.target.value) })} />
+            </label>
+          )}
+        </div>
+        {rule.missingComment && !validCommentHours(rule.commentHours) && (
+          <div className="in-field-error">Укажите положительное целое число часов.</div>
+        )}
+        <div style={hintStyle}>
+          {rule.missingComment
+            ? 'Среди задач в выбранных статусах проверяются публичные и внутренние комментарии текущего исполнителя за указанный период. Задачи без исполнителя пропускаются.'
+            : 'В рассылку попадут все доступные получателю задачи в выбранных статусах.'}
+        </div>
+      </fieldset>
       <RecipientsField raw={rule.recipients} projects={activeProjects.length ? activeProjects : selected}
         onChange={recipients => patch({ recipients, portalRecipients: portalSources({ ...rule, recipients }) })} />
       <RecipientLinks rule={rule} patch={patch} />

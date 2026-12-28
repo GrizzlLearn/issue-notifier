@@ -1,6 +1,7 @@
 package ru.my.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,10 +38,18 @@ public final class DigestRule {
     }
 
     @JsonProperty public boolean missingComment;
+    /** Правила без периода сохраняют прежнее окно проверки. */
+    @JsonProperty public int commentHours = 24;
     @JsonProperty public Map<String, Set<String>> statuses = Map.of();
     @JsonProperty public Map<String, String> portalIds = Map.of();
     @JsonProperty public Map<String, String> templates = Map.of();
     @JsonProperty public String subject = "";
+
+    // При прямом PUT Jackson по умолчанию отбрасывает дробную часть при чтении int.
+    @JsonSetter("commentHours")
+    public void setCommentHours(double hours) {
+        commentHours = hours == (int) hours ? (int) hours : 0;
+    }
 
     public boolean due(ZonedDateTime now) {
         return enabled && (weekday == 0 || weekday == now.getDayOfWeek().getValue())
@@ -51,6 +60,7 @@ public final class DigestRule {
     /** Проверяет правило до сохранения, в том числе при смене обязательного канала. */
     public String error(NotificationChannel required) {
         if (name == null || name.isBlank()) return "Укажите название рассылки";
+        if (commentHours < 1) return "Укажите положительное целое число часов для проверки комментариев";
         if (weekday < 0 || weekday > 7 || (weekday != 0 && day != 0))
             return "Выберите либо день недели, либо число месяца";
         if (day < 0 || day > 31 || time == null || !time.matches("([01][0-9]|2[0-3]):[0-5][0-9]"))

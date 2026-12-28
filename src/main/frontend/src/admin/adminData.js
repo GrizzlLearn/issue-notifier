@@ -46,3 +46,8 @@ export function baseTemplateAction(action) {
   if (!action.jsmComment) return null;
   return PAGE_DATA.actions.find(item => item.key === (action.mention ? 'mention' : 'commentAdded'));
 }
+
+// Старые правила без поля периода используют прежнее окно проверки.
+export function validCommentHours(hours = 24) {
+  return Number.isInteger(hours) && hours > 0 && hours <= 2147483647;
+}

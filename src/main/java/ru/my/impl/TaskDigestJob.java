@@ -280,7 +280,7 @@ public class TaskDigestJob implements JobRunner {
                 try {
                     if (rule.missingComment) {
                         var assignee = issue.getAssignee();
-                        if (assignee == null || hasRecentComment(comments.getComments(issue), assignee.getKey(), now)) continue;
+                        if (assignee == null || hasRecentComment(comments.getComments(issue), assignee.getKey(), now, rule.commentHours)) continue;
                     }
                     String prefix = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ") + " — ";
                     // Один пользователь может быть автором и исполнителем. Портал имеет приоритет в рамках задачи.
@@ -311,8 +311,8 @@ public class TaskDigestJob implements JobRunner {
     }
 
     /** Считаем время создания собственного комментария, включая внутренние заметки. */
-    static boolean hasRecentComment(List<Comment> comments, String userKey, Instant now) {
-        Instant from = now.minus(Duration.ofHours(24));
+    static boolean hasRecentComment(List<Comment> comments, String userKey, Instant now, int hours) {
+        Instant from = now.minus(Duration.ofHours(hours));
         for (Comment comment : comments) {
             ApplicationUser author = comment.getAuthorApplicationUser();
             if (author == null || !userKey.equals(author.getKey())) continue;

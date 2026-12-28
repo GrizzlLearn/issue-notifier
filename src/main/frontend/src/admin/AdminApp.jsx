@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getAdminSettings, saveAdminSettings, getContexts, saveContexts } from '../api';
-import { DEFAULT_CONTEXT } from './adminData';
+import { DEFAULT_CONTEXT, validCommentHours } from './adminData';
 import { SECTIONS } from './channels/sections';
 import ChannelsTab from './channels/ChannelsTab';
 import { templateErrors, buildPayload } from './settingsPayload';
@@ -106,6 +106,15 @@ export default function AdminApp() {
       setTab('projects');
       setError('У контекста не задано название — вкладка «Контексты проектов».');
       return;
+    }
+    for (const context of contextsToSave) {
+      const invalid = context.digests?.find(rule => !validCommentHours(rule.commentHours));
+      if (invalid) {
+        setTab('digests');
+        const name = context.id === DEFAULT_CONTEXT ? 'Остальные проекты' : context.name;
+        setError(`${name} / ${invalid.name || 'Рассылка'} — укажите положительное целое число часов.`);
+        return;
+      }
     }
     const required = values['delivery.requiredChannel'];
     const enabled = SECTIONS.filter(s => values[s.channel.toLowerCase() + '.enabled'] === 'true');

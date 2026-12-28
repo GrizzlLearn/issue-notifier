@@ -15,6 +15,33 @@ import static org.junit.Assert.assertTrue;
 public class ProjectContextsTest {
 
     @Test
+    public void fractionalCommentHoursAreNotRoundedByJackson() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var rule = mapper.readValue("{\"name\":\"Test\",\"commentHours\":1.5}", DigestRule.class);
+        assertTrue(rule.error(NotificationChannel.EMAIL).contains("часов"));
+        rule.commentHours = 12;
+        assertEquals(12, mapper.readTree(mapper.writeValueAsString(rule)).get("commentHours").asInt());
+    }
+
+    @Test
+    public void digestCommentHoursRoundTripAndLegacyDefault() {
+        var rule = new DigestRule();
+        rule.name = "Напоминание";
+        rule.missingComment = true;
+        rule.enabled = true;
+        rule.commentHours = 0;
+        assertTrue(rule.error(NotificationChannel.EMAIL).contains("часов"));
+        rule.commentHours = 37;
+        assertEquals("Выберите проекты и статусы", rule.error(NotificationChannel.EMAIL));
+        var context = new ProjectContext("a1", "Test", Set.of("A"), Set.of(), Map.of(), Map.of(),
+                Map.of(), List.of(rule));
+        String raw = ProjectContexts.format(List.of(context));
+        assertEquals(37, ProjectContexts.parse(raw).get(0).digests().get(0).commentHours);
+        String legacy = "[{\"id\":\"a1\",\"digests\":[{\"missingComment\":true}]}]";
+        assertEquals(24, ProjectContexts.parse(legacy).get(0).digests().get(0).commentHours);
+    }
+
+    @Test
     public void jsmInheritsOnlyTemplatesWithinContextAfterRoundTrip() {
         for (NotificationAction action : NotificationAction.values()) {
             if (!action.isJsmComment()) continue;
