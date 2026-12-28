@@ -72,7 +72,7 @@ public class DigestJournalTest {
         var busy = mock(DigestJournal.class);
         when(busy.lock()).thenReturn(lock);
         when(lock.tryLock()).thenReturn(false);
-        var job = new TaskDigestJob(null, null, null, null, null, null, null, null, null, null, null, null, busy);
+        var job = new TaskDigestJob(null, null, null, null, null, null, null, null, null, null, null, null, busy, null);
         var request = mock(com.atlassian.scheduler.JobRunnerRequest.class);
         job.runJob(request);
         verifyNoInteractions(request);

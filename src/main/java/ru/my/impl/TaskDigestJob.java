@@ -7,6 +7,7 @@ import com.atlassian.jira.issue.comments.CommentManager;
 import com.atlassian.jira.jql.parser.JqlQueryParser;
 import com.atlassian.jira.permission.ProjectPermissions;
 import com.atlassian.jira.security.PermissionManager;
+import com.atlassian.jira.project.Project;
 import com.atlassian.jira.project.ProjectManager;
 import ru.my.model.DigestRule;
 import com.atlassian.jira.issue.CustomFieldManager;
@@ -73,6 +74,7 @@ public class TaskDigestJob implements JobRunner {
     private final AdminSettingsService settings;
     private final DigestJournal journal;
     private final TaskDigestDelivery delivery;
+    private final JsmAccess jsm;
 
     @Inject
     public TaskDigestJob(@ComponentImport SchedulerService scheduler, @ComponentImport TimeZoneManager zones,
@@ -81,7 +83,8 @@ public class TaskDigestJob implements JobRunner {
                          @ComponentImport ApplicationProperties properties, AdminSettingsService settings,
                          TaskDigestDelivery delivery, @ComponentImport ProjectManager projects,
                          @ComponentImport WatcherManager watchers, @ComponentImport CustomFieldManager fields,
-                         DigestJournal journal) {
+                         DigestJournal journal, JsmAccess jsm) {
+        this.jsm = jsm;
         this.journal = journal;
         this.watchers = watchers;
         this.fields = fields;
@@ -215,7 +218,7 @@ public class TaskDigestJob implements JobRunner {
         return result;
     }
 
-    private record RecipientLink(ApplicationUser user, String url) {}
+    private record RecipientLink(ApplicationUser user, boolean portal) {}
     private record Digest(ApplicationUser user, Map<Long, String> rows) {}
 
     private int collect(JobRunnerRequest request, DigestRule rule, ProjectContext context,
@@ -232,8 +235,7 @@ public class TaskDigestJob implements JobRunner {
                 var category = project.getProjectCategoryObject();
                 // Проект мог перейти в другой контекст после сохранения настроек.
                 if (ProjectContexts.resolve(contexts, key, category == null ? null : category.getId()) != context) continue;
-                errors += collectProject(request, rule, project.getId(), entry.getValue(),
-                        rule.portalIds.get(key), digests);
+                errors += collectProject(request, rule, project, entry.getValue(), digests);
             } catch (Exception e) {
                 errors++;
                 log.warn("{}: ошибка проекта {}: {}", rule.name, key, NotificationErrors.summarize(e));
@@ -253,12 +255,12 @@ public class TaskDigestJob implements JobRunner {
         return errors;
     }
 
-    private int collectProject(JobRunnerRequest request, DigestRule rule, Long projectId,
-                               Set<String> statuses, String portalId, Map<String, Digest> digests) throws Exception {
+    private int collectProject(JobRunnerRequest request, DigestRule rule, Project project,
+                               Set<String> statuses, Map<String, Digest> digests) throws Exception {
+        Long projectId = project.getId();
         if (rule.recipients == null || rule.recipients.isBlank()) return 0;
-        if (statuses.isEmpty() || statuses.stream().anyMatch(id -> !id.matches("[0-9]+"))
-                || (rule.needsPortal() && (portalId == null || !portalId.matches("[1-9][0-9]*")))) {
-            throw new IllegalArgumentException("Проверьте статусы и ID портала");
+        if (statuses.isEmpty() || statuses.stream().anyMatch(id -> !id.matches("[0-9]+"))) {
+            throw new IllegalArgumentException("Проверьте статусы");
         }
         String filter = "project = " + projectId + " AND status IN (" + String.join(",", statuses) + ")";
         if (rule.missingComment) filter += " AND assignee IS NOT EMPTY";
@@ -267,7 +269,8 @@ public class TaskDigestJob implements JobRunner {
         var query = parser.parseQuery(filter);
         String baseUrl = properties.getBaseUrl(UrlMode.CANONICAL);
         String jiraUrl = baseUrl + "/browse/";
-        String portalUrl = baseUrl + "/servicedesk/customer/portal/" + portalId + "/";
+        // Только на время обработки этого проекта. У разных получателей доступ к порталу различается.
+        Map<String, String> portalLinks = new LinkedHashMap<>();
         String[] sources = rule.recipients.split(",");
         Instant now = request.getStartTime().toInstant();
         int errors = 0;
@@ -289,7 +292,7 @@ public class TaskDigestJob implements JobRunner {
                         boolean portal = rule.usesPortal(source);
                         for (ApplicationUser user : IssueRecipients.resolve(source, issue, watchers, fields)) {
                             if (portal || !links.containsKey(user.getKey())) {
-                                links.put(user.getKey(), new RecipientLink(user, portal ? portalUrl : jiraUrl));
+                                links.put(user.getKey(), new RecipientLink(user, portal));
                             }
                         }
                     }
@@ -297,8 +300,15 @@ public class TaskDigestJob implements JobRunner {
                         ApplicationUser user = link.user();
                         if (!UserAccess.allows(settings, user)
                                 || !permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)) continue;
+                        String url = jiraUrl;
+                        if (link.portal()) {
+                            url = portalLinks.computeIfAbsent(user.getKey(), ignored -> {
+                                String prefixUrl = jsm.portalPrefix(user, project, baseUrl);
+                                return prefixUrl == null ? jiraUrl : prefixUrl;
+                            });
+                        }
                         digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new LinkedHashMap<>()))
-                                .rows.put(issue.getId(), prefix + link.url() + issue.getKey());
+                                .rows.put(issue.getId(), prefix + url + issue.getKey());
                     }
                 } catch (RuntimeException e) {
                     errors++;

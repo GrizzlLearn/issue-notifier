@@ -39,18 +39,22 @@ public class JsmAccess {
     }
 
     String portalUrl(ApplicationUser user, Issue issue, String jiraUrl) {
-        Project project = issue.getProjectObject();
-        if (jiraUrl == null || project == null || !isServiceDeskProject(project)) return jiraUrl;
+        int path = jiraUrl == null ? -1 : jiraUrl.lastIndexOf("/browse/");
+        if (path < 0) return jiraUrl;
+        String prefix = portalPrefix(user, issue.getProjectObject(), jiraUrl.substring(0, path));
+        return prefix == null ? jiraUrl : prefix + issue.getKey();
+    }
+
+    /** Адрес портала зависит от проекта и доступности JSM для получателя. */
+    String portalPrefix(ApplicationUser user, Project project, String baseUrl) {
+        if (project == null || !isServiceDeskProject(project)) return null;
         try {
             int id = Api.portalId(user, project);
-            int path = jiraUrl.lastIndexOf("/browse/");
-            if (id > 0 && path >= 0) {
-                return jiraUrl.substring(0, path) + "/servicedesk/customer/portal/" + id + "/" + issue.getKey();
-            }
+            if (id > 0) return baseUrl + "/servicedesk/customer/portal/" + id + "/";
         } catch (RuntimeException | LinkageError e) {
-            log.debug("Портал для {} недоступен: {}", issue.getKey(), e.getClass().getSimpleName());
+            log.debug("Портал проекта {} недоступен: {}", project.getKey(), e.getClass().getSimpleName());
         }
-        return jiraUrl;
+        return null;
     }
 
     /** Типы из необязательных пакетов связываются только при обращении к JSM. */

@@ -29,6 +29,6 @@ export function createRule(preset) {
     name: action?.title || 'Новая рассылка', enabled: false, day: monthly ? 1 : 0, weekday: 0, time: '10:00',
     recipients: monthly ? 'reporter' : 'assignee', portalRecipients: monthly ? ['reporter'] : [], missingComment: preset === 'dailyReminder',
     commentHours: 24,
-    statuses: {}, portalIds: {}, templates, subject: '',
+    statuses: {}, templates, subject: '',
   };
 }

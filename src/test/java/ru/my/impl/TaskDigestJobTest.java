@@ -46,6 +46,8 @@ public class TaskDigestJobTest {
     private final TaskDigestDelivery delivery = mock(TaskDigestDelivery.class);
     private final PermissionManager permissions = mock(PermissionManager.class);
     private final SearchService search = mock(SearchService.class);
+    private final JsmAccess jsm = spy(new JsmAccess());
+    private final Project project = mock(Project.class);
     private final JqlQueryParser parser = mock(JqlQueryParser.class);
 
     private static DigestJournal.Progress progress() {
@@ -90,7 +92,11 @@ public class TaskDigestJobTest {
 
     private void run(NotificationAction action, List<Issue> issues, boolean moved, DigestRule custom) throws Exception {
         var projects = mock(ProjectManager.class);
-        var project = mock(Project.class);
+        var software = mock(Project.class);
+        when(projects.getProjectByCurrentKey("DEV")).thenReturn(software);
+        when(software.getId()).thenReturn(456L);
+        doReturn("https://jira/servicedesk/customer/portal/98/").when(jsm)
+                .portalPrefix(user, project, "https://jira");
         var properties = mock(ApplicationProperties.class);
         var request = mock(JobRunnerRequest.class);
         when(projects.getProjectByCurrentKey("ABC")).thenReturn(project);
@@ -119,7 +125,7 @@ public class TaskDigestJobTest {
         when(journal.begin(anyString(), any(), any())).thenReturn(new DigestJournal.Claim(mock(ru.my.ao.DigestRunEntity.class), false));
         var progress = progress();
         when(journal.progress(any())).thenReturn(progress);
-        new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings, delivery, projects, null, null, journal)
+        new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings, delivery, projects, null, null, journal, jsm)
                 .runJob(request);
     }
 
@@ -143,7 +149,7 @@ public class TaskDigestJobTest {
         when(hidden.getReporter()).thenReturn(user);
         run(MONTHLY_SUMMARY, List.of(visible, hidden), false);
         verify(delivery).send(any(), eq(user),
-                eq(Map.of(1L, "ABC-1 Тема — https://jira/servicedesk/customer/portal/42/ABC-1")), any());
+                eq(Map.of(1L, "ABC-1 Тема — https://jira/servicedesk/customer/portal/98/ABC-1")), any());
         verifyNoMoreInteractions(delivery);
     }
 
@@ -163,14 +169,32 @@ public class TaskDigestJobTest {
     }
 
     @Test
-    public void monthlyUsesReporterAndConfiguredPortalWithoutDateFilter() throws Exception {
+    public void monthlyUsesReporterAndResolvedPortalWithoutDateFilter() throws Exception {
         Issue issue = issue("ABC-8", true);
         when(issue.getReporter()).thenReturn(user);
         run(MONTHLY_SUMMARY, List.of(issue), false);
         verify(parser).parseQuery("project = 123 AND status IN (11) AND reporter IS NOT EMPTY ORDER BY key ASC");
         verify(delivery).send(any(), eq(user),
-                eq(Map.of(8L, "ABC-8 Тема — https://jira/servicedesk/customer/portal/42/ABC-8")), any());
+                eq(Map.of(8L, "ABC-8 Тема — https://jira/servicedesk/customer/portal/98/ABC-8")), any());
         verifyNoInteractions(comments);
+    }
+
+    @Test
+    public void mixedProjectsResolveLinksIndependentlyWithoutManualPortalIds() throws Exception {
+        var service = issue("ABC-1", true);
+        var software = issue("DEV-2", true);
+        when(software.getProjectId()).thenReturn(456L);
+        when(service.getReporter()).thenReturn(user);
+        when(software.getReporter()).thenReturn(user);
+        var rule = new DigestRule();
+        rule.enabled = true;
+        rule.recipients = "reporter";
+        rule.portalRecipients = Set.of("reporter");
+        rule.statuses = Map.of("ABC", Set.of("11"), "DEV", Set.of("11"));
+        run(MONTHLY_SUMMARY, List.of(service, software), false, rule);
+        verify(delivery).send(any(), eq(user), eq(Map.of(
+                1L, "ABC-1 Тема — https://jira/servicedesk/customer/portal/98/ABC-1",
+                2L, "DEV-2 Тема — https://jira/browse/DEV-2")), any());
     }
 
     @Test
@@ -235,7 +259,7 @@ public class TaskDigestJobTest {
         custom.templates = Map.of("EMAIL", "{list_of_tasks}");
         run(DAILY_REMINDER, List.of(first, second), false, custom);
         verify(delivery).send(argThat(rule -> rule.name.equals("Проверка")), eq(user),
-                eq(Map.of(2L, "ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2")), any());
+                eq(Map.of(2L, "ABC-2 Тема — https://jira/servicedesk/customer/portal/98/ABC-2")), any());
         verifyNoMoreInteractions(delivery);
     }
 
@@ -261,9 +285,10 @@ public class TaskDigestJobTest {
         rule.portalIds = Map.of("ABC", "57");
         run(DAILY_REMINDER, List.of(first, second, third), false, rule);
         verify(delivery).send(any(), eq(user), eq(Map.of(
-                1L, "ABC-1 Тема — https://jira/servicedesk/customer/portal/57/ABC-1",
-                2L, "ABC-2 Тема — https://jira/servicedesk/customer/portal/57/ABC-2",
+                1L, "ABC-1 Тема — https://jira/servicedesk/customer/portal/98/ABC-1",
+                2L, "ABC-2 Тема — https://jira/servicedesk/customer/portal/98/ABC-2",
                 3L, "ABC-3 Тема — https://jira/browse/ABC-3")), any());
+        verify(jsm, times(1)).portalPrefix(user, project, "https://jira");
         verify(delivery).send(any(), eq(colleague), eq(Map.of(1L, "ABC-1 Тема — https://jira/browse/ABC-1")), any());
         verifyNoMoreInteractions(delivery);
     }

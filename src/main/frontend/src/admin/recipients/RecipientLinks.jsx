@@ -3,9 +3,14 @@ import { PAGE_DATA, hintStyle } from '../adminData';
 import { BUILT_IN_RECIPIENTS, selectedRecipients, portalSources } from './recipientUtils';
 
 /** Задаёт тип ссылки для каждого источника получателей рассылки. */
-export default function RecipientLinks({ rule, patch }) {
+export default function RecipientLinks({ rule, patch, projects }) {
   const sources = selectedRecipients(rule.recipients);
   if (!sources.length) return null;
+  const selected = new Set(projects);
+  const scope = PAGE_DATA.projects.filter(project => selected.has(project.value));
+  const jira = scope.filter(project => !project.serviceDesk).map(project => project.value);
+  const jsm = scope.filter(project => project.serviceDesk).map(project => project.value);
+  if (!scope.length) return null;
   const portals = portalSources(rule);
   // У разных пользовательских полей могут совпадать названия. Номер помогает
   // выбрать нужное поле при настройке портальной ссылки.
@@ -21,7 +26,9 @@ export default function RecipientLinks({ rule, patch }) {
   return (
     <div className="field-group" style={{ marginBottom: 12 }}>
       <div className="label">Ссылки для получателей</div>
-      {sources.map(source => (
+      {jira.length > 0 && <p><strong>Обычные проекты ({jira.join(', ')})</strong> — всегда «Задача в Jira».</p>}
+      {jsm.length > 0 && <p><strong>Проекты JSM ({jsm.join(', ')})</strong> — выберите тип ссылки для каждого источника получателей.</p>}
+      {jsm.length > 0 && sources.map(source => (
         <label key={source} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
           <span style={{ width: 240 }}>{names.get(source) || source}</span>
           <select className="select" value={portals.includes(source) ? 'portal' : 'jira'}
@@ -31,7 +38,10 @@ export default function RecipientLinks({ rule, patch }) {
           </select>
         </label>
       ))}
-      {portals.length > 0 && portals.length < sources.length && (
+      {jsm.length > 0 && portals.length > 0 && (
+        <div style={hintStyle}>Портал определяется автоматически для каждого проекта JSM. Если он недоступен получателю, используется ссылка на задачу в Jira.</div>
+      )}
+      {jsm.length > 0 && portals.length > 0 && portals.length < sources.length && (
         <div style={hintStyle}>Если получатель указан в нескольких полях, задача попадёт в список один раз со ссылкой на портал.</div>
       )}
     </div>

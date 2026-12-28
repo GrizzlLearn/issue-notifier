@@ -29,18 +29,11 @@ public final class DigestRule {
         return portalRecipients == null ? portal : portalRecipients.contains(source);
     }
 
-    public boolean needsPortal() {
-        if (recipients == null || recipients.isBlank() || "none".equals(recipients)) return false;
-        for (String source : recipients.split(",")) {
-            if (usesPortal(source)) return true;
-        }
-        return false;
-    }
-
     @JsonProperty public boolean missingComment;
     /** Правила без периода сохраняют прежнее окно проверки. */
     @JsonProperty public int commentHours = 24;
     @JsonProperty public Map<String, Set<String>> statuses = Map.of();
+    /** Только для совместимости со старыми правилами. Доставка использует PortalService. */
     @JsonProperty public Map<String, String> portalIds = Map.of();
     @JsonProperty public Map<String, String> templates = Map.of();
     @JsonProperty public String subject = "";
@@ -65,20 +58,16 @@ public final class DigestRule {
             return "Выберите либо день недели, либо число месяца";
         if (day < 0 || day > 31 || time == null || !time.matches("([01][0-9]|2[0-3]):[0-5][0-9]"))
             return "Проверьте число месяца и время";
-        if (statuses == null || portalIds == null || templates == null || subject == null)
+        if (statuses == null || templates == null || subject == null)
             return "Не заданы параметры рассылки";
         if (enabled && (recipients == null || !recipients.matches("(assignee|reporter|creator|watchers|customfield_[0-9]+)(,(assignee|reporter|creator|watchers|customfield_[0-9]+))*")))
             return "Выберите получателей";
-        boolean requirePortal = enabled && needsPortal();
         boolean selected = false;
         for (var entry : statuses.entrySet()) {
             var ids = entry.getValue();
             if (ids == null || ids.isEmpty()) continue;
             selected = true;
             if (ids.stream().anyMatch(id -> id == null || !id.matches("[0-9]+"))) return "Некорректный ID статуса";
-            String id = portalIds.get(entry.getKey());
-            if (requirePortal && (id == null || !id.matches("[1-9][0-9]*")))
-                return "Укажите ID портала для " + entry.getKey();
         }
         if (enabled && !selected) return "Выберите проекты и статусы";
         if (enabled && required == null) return "Выберите обязательный канал";

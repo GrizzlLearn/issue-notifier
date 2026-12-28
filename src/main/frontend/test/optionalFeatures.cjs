@@ -123,9 +123,19 @@ assert.match(digestHtml, /Второй текст/);
 assert.match(digestHtml, /Тема сводки/);
 assert.doesNotMatch(digestHtml, /Скрытый текст|Telegram/);
 
-const links = renderToStaticMarkup(React.createElement(load('admin/recipients/RecipientLinks').default, {
+const originalProjects = data.PAGE_DATA.projects;
+data.PAGE_DATA.projects = [{ value: 'DEV', serviceDesk: false }, { value: 'HELP', serviceDesk: true }];
+const renderLinks = projects => renderToStaticMarkup(React.createElement(load('admin/recipients/RecipientLinks').default, {
+  projects,
   rule: { recipients: 'reporter,assignee,customfield_2', portalRecipients: ['reporter', 'customfield_2'] },
 }));
+const links = renderLinks(['DEV', 'HELP']);
+assert.match(links, /Обычные проекты .*DEV/);
+assert.match(links, /Проекты JSM .*HELP/);
+assert.match(links, /Портал определяется автоматически/);
+assert.doesNotMatch(renderLinks(['DEV']), /<select|портале JSM/);
+assert.doesNotMatch(renderLinks(['HELP']), /Обычные проекты/);
+data.PAGE_DATA.projects = originalProjects;
 assert.match(links, /Команда поддержки · ID 2/);
 assert.equal(links.match(/<select/g).length, 3);
 assert.equal(links.match(/<option selected="" value="portal"/g)?.length || links.match(/<option value="portal" selected=""/g)?.length, 2);

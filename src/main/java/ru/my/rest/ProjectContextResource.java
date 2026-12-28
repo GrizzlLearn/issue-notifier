@@ -239,10 +239,6 @@ public class ProjectContextResource {
                 if (entry.getValue().stream().anyMatch(id -> !id.matches("[0-9]+"))) {
                     return UserSettingsResource.badRequest("Некорректный ID статуса для " + entry.getKey());
                 }
-                if (action == NotificationAction.MONTHLY_SUMMARY && setting.isEnabled()
-                        && !setting.portalIds().getOrDefault(entry.getKey(), "").matches("[1-9][0-9]*")) {
-                    return UserSettingsResource.badRequest("Укажите ID портала для " + entry.getKey());
-                }
             }
         }
         // ponytail: значения получателей не проверяем — справочник живёт в ru.my.impl,

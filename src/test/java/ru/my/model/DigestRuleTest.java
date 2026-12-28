@@ -80,7 +80,7 @@ public class DigestRuleTest {
         var rule = rule();
         assertNull(rule.error(TELEGRAM));
         rule.portal = true;
-        assertNotNull(rule.error(TELEGRAM));
+        assertNull(rule.error(TELEGRAM));
         rule.portal = false;
         rule.time = "24:00";
         assertNotNull(rule.error(TELEGRAM));
@@ -96,16 +96,16 @@ public class DigestRuleTest {
     }
 
     @Test
-    public void onlySelectedPortalSourcesRequirePortalId() {
+    public void portalSourcesDoNotRequireManualIds() {
         var rule = rule();
         rule.portalRecipients = Set.of("customfield_10001");
-        assertNotNull(rule.error(TELEGRAM));
+        assertNull(rule.error(TELEGRAM));
         rule.recipients = "assignee";
         assertNull(rule.error(TELEGRAM));
         rule.portal = true;
         rule.portalRecipients = Set.of();
         assertNull(rule.error(TELEGRAM));
         rule.portalRecipients = null;
-        assertNotNull(rule.error(TELEGRAM));
+        assertNull(rule.error(TELEGRAM));
     }
 }

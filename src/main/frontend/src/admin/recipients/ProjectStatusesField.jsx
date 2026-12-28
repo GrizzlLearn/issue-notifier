@@ -4,7 +4,7 @@ import { PAGE_DATA, hintStyle, selectedProjectStatuses } from '../adminData';
 // Закрывающие статусы задаются отдельно для каждого выбранного проекта:
 // в разных workflow закрытие называется по-разному. Строка проекта — кнопка:
 // раскрывается список статусов, выбранные видны чипами и без раскрытия.
-export default function ProjectStatusesField({ labels, selected, statuses, disabled, map, onChange, digest, portals, setPortal }) {
+export default function ProjectStatusesField({ labels, selected, statuses, disabled, map, onChange, digest }) {
   const [openProject, setOpenProject] = useState(digest && selected.length === 1 ? selected[0] : null);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
@@ -66,13 +66,6 @@ export default function ProjectStatusesField({ labels, selected, statuses, disab
 
               {open && (
                 <div className="in-status-panel">
-                  {portals && (
-                    <label style={{ display: 'block', marginBottom: 8 }}>
-                      ID портала {key}{' '}
-                      <input className="text short-field" inputMode="numeric" disabled={disabled}
-                             value={portals[key] || ''} onChange={e => setPortal(key, e.target.value.trim())} />
-                    </label>
-                  )}
                   {!projectStatuses.length && <div style={hintStyle}>
                     {PAGE_DATA.projectStatuses?.[key] ? 'В процессах проекта нет статусов.' : 'Не удалось загрузить статусы проекта.'}
                   </div>}

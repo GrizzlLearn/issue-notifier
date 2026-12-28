@@ -30,7 +30,6 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
     if (ch) patch({ templates: { ...rule.templates, [ch.channel]: text } });
     else if (liveChannels.some(item => item.subjectKey === key)) patch({ subject: text });
   }
-  const needsPortal = portalSources(rule).length > 0;
   // Пока статусы не выбраны, предлагаем поля всех проектов контекста. Затем
   // ограничиваем выбор полями проектов, участвующих в рассылке.
   const activeProjects = selected.filter(key => selectedProjectStatuses(key, rule.statuses).length);
@@ -62,10 +61,8 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
         <label>Время Jira <input type="time" required value={rule.time} onChange={e => patch({ time: e.target.value })} /></label>
         {rule.day > 28 && <span style={hintStyle}>В месяце без этого числа запуск пропускается.</span>}
       </div>
-      {needsPortal && <p>Укажите ID портала в строке каждого выбранного проекта.</p>}
       <ProjectStatusesField digest selected={selected} labels={PROJECT_LABELS} statuses={PAGE_DATA.statuses}
-        map={rule.statuses} onChange={statuses => patch({ statuses })} portals={needsPortal ? rule.portalIds : null}
-        setPortal={(key, id) => patch({ portalIds: { ...rule.portalIds, [key]: id } })} />
+        map={rule.statuses} onChange={statuses => patch({ statuses })} />
       <fieldset style={{ border: 0, padding: 0, margin: '12px 0' }}>
         <legend><strong>Дополнительные условия</strong></legend>
         <div style={row}>
@@ -94,7 +91,7 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
       </fieldset>
       <RecipientsField raw={rule.recipients} projects={activeProjects.length ? activeProjects : selected}
         onChange={recipients => patch({ recipients, portalRecipients: portalSources({ ...rule, recipients }) })} />
-      <RecipientLinks rule={rule} patch={patch} />
+      <RecipientLinks rule={rule} patch={patch} projects={activeProjects.length ? activeProjects : selected} />
       <TemplateFields digest action={action} channels={liveChannels} prefix="digest"
         values={templateValues} setValue={updateTemplate} />
       <div style={row}>
