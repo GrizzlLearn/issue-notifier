@@ -26,10 +26,6 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
         // Все варианты текста используют один редактор. По ключу находим значение и ошибку
         // именно этого поля, даже если у канала есть ещё тема и вариант без цитаты.
         function field(key, label, rows) {
-          // Один ключ шаблона встречается в нескольких контекстах. Префикс связывает
-          // подпись с полем именно в этой форме.
-          // Один шаблон может отображаться в нескольких контекстах на одной странице.
-          // Префикс связывает подпись с полем именно в этой форме.
           const id = prefix + '-' + key;
           const props = {
             id, value: values[key] || '', readOnly,
@@ -38,14 +34,7 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
           };
           return (
             <>
-              <div className="in-example-row">
-                <label className="label" htmlFor={id}>
-                  {label}
-                  {required && key === (ch.subjectKey || ch.templateKey) &&
-                    <span className="in-check-note"> (обязательный канал)</span>}
-                </label>
-                <TemplateHelp action={action} ch={ch} values={values} setValue={readOnly ? null : setValue} />
-              </div>
+              <label className="label" htmlFor={id}>{label}</label>
               {rows ? <textarea {...props} className="textarea" rows={rows} /> : (
                 <input {...props} className="text" type="text" placeholder={ch.subjectDefault}
                        aria-label="Тема письма" style={{ width: '100%', marginBottom: 6 }} />
@@ -54,25 +43,37 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
             </>
           );
         }
+        const keys = [ch.templateKey, ch.templateKeyNoText].filter(Boolean);
+        const filled = keys.filter(key => values[key]?.trim()).length;
+        const invalid = keys.some(key => errors[key]) || errors[ch.subjectKey];
+        const status = invalid ? 'Проверьте поля' : filled === keys.length ? 'Настроен'
+          : filled ? 'Настроен частично' : required ? 'Не заполнен' : 'Отправка отключена';
         return (
-          <div key={ch.templateKey} className="field-group" style={{ marginBottom: 12 }}>
+          <details key={ch.templateKey} className="field-group" style={{ marginBottom: 12 }}
+                   open={Boolean(required || invalid || channels.length === 1)}>
+            <summary style={{ cursor: 'pointer' }}>
+              <strong>{title}</strong>{required && ' (обязательный канал)'} · {status}
+            </summary>
+            <div className="in-example-row">
+              <TemplateHelp action={action} ch={ch} values={values} setValue={readOnly ? null : setValue} />
+            </div>
             {ch.subjectKey && (
               <>
-                {field(ch.subjectKey, title)}
+                {field(ch.subjectKey, 'Тема письма')}
                 <div style={hintStyle}>Тема письма. Если оставить поле пустым, тема будет «{ch.subjectDefault}».</div>
               </>
             )}
-            {field(ch.templateKey, ch.subjectKey ? 'Шаблон сообщения' : title, 3)}
+            {field(ch.templateKey, ch.templateKeyNoText ? 'С текстом комментария' : 'Шаблон сообщения', 3)}
             {ch.templateKeyNoText && (
               <>
-                {field(ch.templateKeyNoText, title + ' — без текста комментария', 2)}
+                {field(ch.templateKeyNoText, 'Без текста комментария', 2)}
                 <div style={hintStyle}>
                   Этот вариант используется, если текст скрыт настройками или правами доступа.
                   Переменная {'{comment}'} остаётся пустой.
                 </div>
               </>
             )}
-          </div>
+          </details>
         );
       })}
       <div style={hintStyle}>

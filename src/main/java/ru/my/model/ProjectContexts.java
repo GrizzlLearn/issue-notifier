@@ -202,7 +202,7 @@ public final class ProjectContexts {
             result.put(actionKey, new ProjectContext.ActionSetting(
                     Boolean.TRUE.equals(setting.get("enabled")),
                     str(setting.get("recipients")), statusMap(setting.get("statuses")),
-                    stringMap(setting.get("portalIds"))));
+                    stringMap(setting.get("portalIds")), Boolean.TRUE.equals(setting.get("inheritTemplates"))));
         });
         return result;
     }
@@ -272,6 +272,7 @@ public final class ProjectContexts {
             }
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("enabled", setting.isEnabled());
+            if (action.isJsmComment() && setting.inheritTemplates()) value.put("inheritTemplates", true);
             value.put("recipients", setting.recipients());
             if (!setting.statuses().isEmpty()) value.put("statuses", setting.statuses());
             if (!setting.portalIds().isEmpty()) value.put("portalIds", setting.portalIds());

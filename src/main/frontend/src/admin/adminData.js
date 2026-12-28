@@ -40,3 +40,9 @@ export function selectedProjectStatuses(key, map) {
   const available = PAGE_DATA.projectStatuses?.[key] || [];
   return (map[key] || []).filter(id => available.includes(id));
 }
+
+// Базовое действие может быть выключено и отсутствовать в visibleActions.
+export function baseTemplateAction(action) {
+  if (!action.jsmComment) return null;
+  return PAGE_DATA.actions.find(item => item.key === (action.mention ? 'mention' : 'commentAdded'));
+}

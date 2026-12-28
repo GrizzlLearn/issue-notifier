@@ -21,6 +21,7 @@ public final class ProjectContext {
     public static final class ActionSetting {
 
         private final boolean enabled;
+        private final boolean inheritTemplates;
         private final String recipients;
         private final Map<String, Set<String>> statuses;
         private final Map<String, String> portalIds;
@@ -39,6 +40,14 @@ public final class ProjectContext {
 
         public ActionSetting(boolean enabled, String recipients, Map<String, Set<String>> statuses,
                              Map<String, String> portalIds) {
+            this(enabled, recipients, statuses, portalIds, false);
+        }
+
+        public boolean inheritTemplates() { return inheritTemplates; }
+
+        public ActionSetting(boolean enabled, String recipients, Map<String, Set<String>> statuses,
+                             Map<String, String> portalIds, boolean inheritTemplates) {
+            this.inheritTemplates = inheritTemplates;
             Map<String, Set<String>> copy = new LinkedHashMap<>();
             if (statuses != null) statuses.forEach((key, ids) -> {
                 if (key != null && ids != null && !ids.isEmpty()) copy.put(key, Set.copyOf(ids));
@@ -73,6 +82,13 @@ public final class ProjectContext {
 
     public Map<String, String> templates() {
         return templates;
+    }
+
+    /** Наследуется только текст в текущем контексте, даже если базовое действие выключено. */
+    public NotificationAction templateAction(NotificationAction action) {
+        ActionSetting setting = action(action);
+        if (!action.isJsmComment() || setting == null || !setting.inheritTemplates()) return action;
+        return action.isMention() ? NotificationAction.MENTION : NotificationAction.COMMENT_ADDED;
     }
 
     public String template(String key, java.util.function.Function<String, String> legacy) {

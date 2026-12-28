@@ -14,6 +14,23 @@ import static org.junit.Assert.assertTrue;
 
 public class ProjectContextsTest {
 
+    @Test
+    public void jsmInheritsOnlyTemplatesWithinContextAfterRoundTrip() {
+        for (NotificationAction action : NotificationAction.values()) {
+            if (!action.isJsmComment()) continue;
+            var saved = context("a1", Set.of("HELP"), Set.of(), Map.of(action.key(),
+                    new ProjectContext.ActionSetting(true, "assignee", null, null, true)));
+            var loaded = ProjectContexts.parse(ProjectContexts.format(List.of(saved))).get(0);
+            var base = action.isMention() ? NotificationAction.MENTION : NotificationAction.COMMENT_ADDED;
+            assertEquals(base, loaded.templateAction(action));
+            assertFalse(loaded.isEnabled(base));
+            assertTrue(loaded.isEnabled(action));
+            assertEquals("assignee", loaded.recipients(action));
+            assertEquals(action, context("a2", Set.of(), Set.of(), Map.of(action.key(),
+                    new ProjectContext.ActionSetting(true, ""))).templateAction(action));
+        }
+    }
+
     private static ProjectContext context(String id, Set<String> projects, Set<String> categories,
                                           Map<String, ProjectContext.ActionSetting> actions) {
         return new ProjectContext(id, "Контекст " + id, projects, categories, actions, Map.of());

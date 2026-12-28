@@ -303,10 +303,10 @@ public class AdminSettingsResource {
                 if (required == null) return UserSettingsResource.badRequest("Выберите обязательный канал для активных действий");
                 String prefix = "«" + (context.isDefault() ? "Остальные проекты" : context.name())
                         + "», «" + action.title() + "», " + required + " — ";
-                if (context.template(ActionTemplates.templateKey(action, required), k -> effective.getOrDefault(k, "")).isBlank()) {
+                if (context.template(ActionTemplates.templateKey(context.templateAction(action), required), k -> effective.getOrDefault(k, "")).isBlank()) {
                     return UserSettingsResource.badRequest(prefix + "заполните основной шаблон");
                 }
-                if (action.carriesCommentText() && context.template(ActionTemplates.templateKeyNoText(action, required),
+                if (action.carriesCommentText() && context.template(ActionTemplates.templateKeyNoText(context.templateAction(action), required),
                         k -> effective.getOrDefault(k, "")).isBlank()) {
                     return UserSettingsResource.badRequest(prefix + "заполните шаблон без текста комментария");
                 }

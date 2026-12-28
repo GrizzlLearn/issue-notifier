@@ -1,4 +1,4 @@
-import { visibleActions } from './adminData';
+import { baseTemplateAction, visibleActions } from './adminData';
 
 // Проверяем шаблоны до отправки: сервер отвечает 400 с именем ключа вроде
 // action.closed.template.mattermost, а поле при этом может быть на другой вкладке.
@@ -6,10 +6,12 @@ export function templateErrors(values, context) {
   const templates = context.templates || {};
   const errors = {};
   visibleActions(values, context).forEach(action => {
-    (action.channels || []).forEach(ch => {
+    const base = context.actions?.[action.key]?.inheritTemplates && baseTemplateAction(action);
+    const source = base || action;
+    (source.channels || []).forEach(ch => {
       if (ch.channel === values['delivery.requiredChannel']
           && context.actions?.[action.key]?.enabled) {
-        const label = action.title + ' · ' + ch.channel;
+        const label = (base ? action.title + " → " + base.title : action.title) + ' · ' + ch.channel;
         if (!(templates[ch.templateKey] || '').trim()) errors[ch.templateKey] = label + ' — заполните основной шаблон';
         if (ch.templateKeyNoText && !(templates[ch.templateKeyNoText] || '').trim()) {
           errors[ch.templateKeyNoText] = label + ' — заполните шаблон без текста комментария';
@@ -21,7 +23,7 @@ export function templateErrors(values, context) {
         const unknown = [...new Set([...(templates[key] || '').matchAll(
           /\{(author|assignee|reporter|recipient)}\.?\{(displayName|email|username)}|\{(\w+(?:\.\w+)?)}/g
         )].map(m => m[1] ? m[1] + '.' + m[2] : m[3]))]
-          .filter(name => !action.placeholders.includes(name));
+          .filter(name => !source.placeholders.includes(name));
         if (unknown.length) {
           errors[key] = 'Неизвестные плейсхолдеры: ' + unknown.map(n => '{' + n + '}').join(', ');
         }

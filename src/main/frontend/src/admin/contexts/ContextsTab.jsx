@@ -1,9 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { newContext } from './newContext';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, hintStyle } from '../adminData';
 import ContextCard from './ContextCard';
 
 // Все карточки работают с одним списком. Изменение состава одной группы может повлиять на остальные.
 export default function ContextsTab({ contexts, setContexts }) {
+  const [sourceId, setSourceId] = useState('');
+  const source = contexts.find(c => c.id === sourceId);
+
   // Порядок карточек может меняться. По идентификатору находим именно тот контекст, из которого пришла правка.
   function update(id, next) {
     setContexts(contexts.map(c => (c.id === id ? next : c)));
@@ -13,8 +17,9 @@ export default function ContextsTab({ contexts, setContexts }) {
   function add() {
     // До сохранения используем временный идентификатор для правок и ключа React. Постоянный выдаст сервер.
     setContexts([...contexts.filter(c => c.id !== DEFAULT_CONTEXT),
-      { id: `new-${Date.now()}`, name: '', projects: [], categories: [], actions: {}, templates: {}, closedStatuses: {} },
+      newContext(source),
       ...contexts.filter(c => c.id === DEFAULT_CONTEXT)]);
+    setSourceId('');
   }
 
   // Встроенный контекст есть даже при первой установке. Подсказку показываем,
@@ -45,7 +50,23 @@ export default function ContextsTab({ contexts, setContexts }) {
         />
       ))}
 
-      <button type="button" className="aui-button" onClick={add}>Добавить контекст</button>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <label htmlFor="in-template-source">Скопировать шаблоны из</label>
+        <select id="in-template-source" className="select" value={source?.id || ''}
+                onChange={event => setSourceId(event.target.value)}>
+          <option value="">Не копировать</option>
+          {contexts.map((item, index) => (
+            <option key={item.id} value={item.id}>
+              {item.id === DEFAULT_CONTEXT ? 'Остальные проекты' : item.name?.trim() || `Контекст без названия №${index + 1}`}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="aui-button" onClick={add}>Добавить контекст</button>
+      </div>
+      {source && <p style={hintStyle}>
+        Скопируются текущие тексты действий и темы писем, включая несохранённые правки.
+        Копия независима. Проекты, получатели, рассылки и настройки действий останутся пустыми.
+      </p>}
     </>
   );
 }

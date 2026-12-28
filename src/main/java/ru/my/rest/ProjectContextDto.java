@@ -54,6 +54,8 @@ public class ProjectContextDto {
         @JsonProperty
         private boolean enabled;
         @JsonProperty
+        private boolean inheritTemplates;
+        @JsonProperty
         private String recipients;
         @JsonProperty
         private Map<String, Set<String>> statuses;
@@ -95,6 +97,7 @@ public class ProjectContextDto {
             ProjectContext.ActionSetting setting = context.action(action);
             if (setting != null) {
                 ActionDto dtoAction = new ActionDto(setting.isEnabled(), setting.recipients());
+                dtoAction.inheritTemplates = setting.inheritTemplates();
                 dtoAction.statuses = setting.statuses();
                 dtoAction.portalIds = setting.portalIds();
                 dto.actions.put(action.key(), dtoAction);
@@ -117,7 +120,7 @@ public class ProjectContextDto {
             actions.forEach((key, value) -> {
                 if (key != null && value != null) {
                     settings.put(key.trim(), new ProjectContext.ActionSetting(
-                            value.isEnabled(), value.getRecipients(), value.statuses, value.portalIds));
+                            value.isEnabled(), value.getRecipients(), value.statuses, value.portalIds, value.inheritTemplates));
                 }
             });
         }

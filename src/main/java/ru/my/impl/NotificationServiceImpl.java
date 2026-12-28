@@ -403,9 +403,10 @@ public class NotificationServiceImpl implements NotificationService {
                                boolean withText, boolean linkOnly, List<Exception> failures, DeliveryProgress progress) {
         String issueKey = issue.getKey();
         if (progress.delivered(action, channel, recipient.getKey())) return true;
+        NotificationAction source = context.templateAction(action);
         String templateKey = action.carriesCommentText() && !withText
-                ? ActionTemplates.templateKeyNoText(action, channel)
-                : ActionTemplates.templateKey(action, channel);
+                ? ActionTemplates.templateKeyNoText(source, channel)
+                : ActionTemplates.templateKey(source, channel);
         String template = context.template(templateKey, k -> adminSettingsService.get(k, ""));
         if (template.isBlank()) {
             logAction(action, "Задача {}: {} через {} пропущено, пустой шаблон {}", issueKey, action, channel, templateKey);
@@ -424,7 +425,7 @@ public class NotificationServiceImpl implements NotificationService {
                         Map.of("issueKey", issueKey, "issueUrl", url), channel);
                 deliver(sender, recipient, channel == NotificationChannel.EMAIL ? "Jira: " + issueKey : null, body);
             } else {
-                String subject = subjectTemplate(context, action, channel);
+                String subject = subjectTemplate(context, source, channel);
                 if (template.contains("{portalUrl}") || (subject != null && subject.contains("{portalUrl}"))) {
                     placeholders.computeIfAbsent("portalUrl", key ->
                             jsm.portalUrl(recipient, issue, placeholders.getOrDefault("issueUrl", "")));

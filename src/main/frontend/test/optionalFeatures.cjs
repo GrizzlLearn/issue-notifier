@@ -14,7 +14,7 @@ assert.equal(help.placeholderText('author.email'), '{author}.{email}');
 const { portalSources } = load('admin/recipients/recipientUtils');
 const tab = load('admin/actions/ActionsTab');
 const contexts = [{ id: 'default', actions: { commentAdded: { enabled: true } } }];
-const render = values => renderToStaticMarkup(React.createElement(tab.default, { values, contexts, errors: {} }));
+const render = values => renderToStaticMarkup(React.createElement(tab.default, { values, contexts, errors: { default: {} } }));
 const initial = render({});
 assert.equal(initial.match(/class="in-action"/g).length, 1);
 assert.doesNotMatch(initial, /Изменения задач|Сохранённые правила/);
@@ -110,7 +110,7 @@ const digestHtml = renderToStaticMarkup(React.createElement(shared.default, {
   values: { mm: 'Первый текст', mail: 'Второй текст', tg: 'Скрытый текст', subject: 'Тема сводки' },
 }));
 assert.equal(digestHtml.match(/<textarea/g).length, 2);
-assert.equal(digestHtml.match(/>Примеры</g).length, 3);
+assert.equal(digestHtml.match(/>Примеры</g).length, 2);
 assert.match(digestHtml, /Первый текст/);
 assert.match(digestHtml, /Второй текст/);
 assert.match(digestHtml, /Тема сводки/);
@@ -123,3 +123,27 @@ assert.match(links, /Команда поддержки · ID 2/);
 assert.equal(links.match(/<select/g).length, 3);
 assert.equal(links.match(/<option selected="" value="portal"/g)?.length || links.match(/<option value="portal" selected=""/g)?.length, 2);
 assert.match(links, /один раз со ссылкой на портал/);
+
+// Базовое действие скрыто глобальной настройкой, но его тексты доступны для JSM.
+const email = key => ({ channel: 'EMAIL', templateKey: key, templateKeyNoText: key + '.short',
+  subjectKey: key + '.subject', subjectDefault: 'Тема' });
+actions[1].channels = [email('base')];
+actions.push({ key: 'internalComment', title: 'Внутренний', jsmComment: true, mention: false,
+  channels: [email('own')], placeholders: [] });
+const context = contexts[0];
+context.separateJsm = true;
+context.actions.internalComment = { enabled: true, inheritTemplates: true };
+context.templates = { own: 'Собственный', 'own.short': 'Краткий', base: 'Общий', 'base.subject': 'Общая тема' };
+const settings = { 'email.enabled': 'true', 'delivery.requiredChannel': 'EMAIL' };
+const { templateErrors } = load('admin/settingsPayload');
+assert.deepEqual(Object.keys(templateErrors(settings, context)), ['base.short']);
+context.templates['base.short'] = 'Общий краткий';
+assert.deepEqual(Object.keys(templateErrors(settings, context)), []);
+const inherited = render(settings);
+assert.match(inherited, /Общая тема/);
+assert.match(inherited, /Общий краткий/);
+assert.doesNotMatch(inherited, /Собственный/);
+assert.equal(inherited.match(/>Примеры</g).length, 2);
+context.actions.internalComment.inheritTemplates = false;
+assert.match(render(settings), /Собственный/);
+assert.doesNotMatch(render(settings), /Общая тема/);

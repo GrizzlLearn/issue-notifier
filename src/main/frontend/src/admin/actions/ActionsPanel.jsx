@@ -1,5 +1,5 @@
 import React from 'react';
-import { PAGE_DATA, hintStyle, contextProjects, selectedProjectStatuses } from '../adminData';
+import { baseTemplateAction, PAGE_DATA, hintStyle, contextProjects, selectedProjectStatuses } from '../adminData';
 import { contextAction } from './contextAction';
 import ProjectStatusesField from '../recipients/ProjectStatusesField';
 import { selectedRecipients } from '../recipients/recipientUtils';
@@ -60,7 +60,10 @@ export default function ActionsPanel({ actions, labels, context, contexts, statu
       {actions.map(action => {
         const setting = contextAction(context, action.key);
         const enabled = setting.enabled;
-        const liveChannels = activeChannels(action, values);
+        const base = baseTemplateAction(action);
+        const inherited = base && setting.inheritTemplates;
+        const source = inherited ? base : action;
+        const liveChannels = activeChannels(source, values);
         const noTemplates = liveChannels.every(ch => !(values[ch.templateKey] || '').trim());
         const noRecipients = action.recipientsConfigurable
           && selectedRecipients(setting.recipients).length === 0;
@@ -161,8 +164,27 @@ export default function ActionsPanel({ actions, labels, context, contexts, statu
                 />
               )}
 
-              <TemplateFields action={action} channels={liveChannels} prefix={context.id}
-                values={values} setValue={setValue} errors={errors} readOnly={!enabled} />
+              {base && (
+                <div className="field-group">
+                  <label>
+                    <input type="checkbox" checked={Boolean(inherited)} disabled={!enabled}
+                      onChange={event => setAction(action.key, { inheritTemplates: event.target.checked })} />
+                    {' '}Использовать шаблоны действия «{base.title}»
+                  </label>
+                  <div style={hintStyle}>Собственные шаблоны сохранятся. Получатели останутся прежними.</div>
+                </div>
+              )}
+              {inherited ? (
+                <details>
+                  <summary>Общие шаблоны «{base.title}»</summary>
+                  <p>Изменения затронут базовое действие и все действия, использующие его шаблоны в этом контексте.</p>
+                  <TemplateFields action={source} channels={liveChannels} prefix={context.id + '-' + action.key}
+                    values={values} setValue={setValue} errors={errors} readOnly={!enabled} />
+                </details>
+              ) : (
+                <TemplateFields action={action} channels={liveChannels} prefix={context.id}
+                  values={values} setValue={setValue} errors={errors} readOnly={!enabled} />
+              )}
             </div>
           </details>
         );
