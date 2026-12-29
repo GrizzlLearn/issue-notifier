@@ -40,15 +40,20 @@ public class TaskDigestDelivery {
         if (settings.isEnabled()) channels.addAll(settings.getChannels());
         var required = NotificationChannel.required(admin.get(NotificationChannel.REQUIRED_KEY, ""), admin::isChannelEnabled);
         if (required != null) channels.add(required);
+        channels.removeIf(channel -> !admin.isChannelEnabled(channel)
+                || rule.templates.getOrDefault(channel.name(), "").isBlank());
+        if (channels.isEmpty()) {
+            progress.skipped(rows.keySet(), "Для личного получателя нет включённого канала с шаблоном");
+            return 0;
+        }
         Map<String, String> values = new HashMap<>();
         NotificationServiceImpl.putUserFields(values, "recipient", user);
         values.put("user", values.get("recipient"));
         int errors = 0;
         for (var channel : channels) {
             try {
-                if (!admin.isChannelEnabled(channel)) continue;
+                if (!progress.accepts(user.getKey(), channel)) continue;
                 String body = rule.templates.getOrDefault(channel.name(), "");
-                if (body.isBlank()) continue;
                 String subject = rule.subject;
                 values.put("list_of_tasks", "");
                 String title = subject.isBlank() ? rule.name
@@ -66,7 +71,7 @@ public class TaskDigestDelivery {
                 int used = 0;
                 List<Long> ids = new java.util.ArrayList<>();
                 for (var entry : rows.entrySet()) {
-                    if (progress.delivered(user.getKey(), channel, entry.getKey())) continue;
+                    if (!progress.eligible(user.getKey(), channel, entry.getKey())) continue;
                     String row = entry.getValue();
                     int length = ActionTemplates.render("{row}", Map.of("row", row), channel).length();
                     if (length > available) throw new IllegalArgumentException("Шаблон и задача превышают лимит канала");
@@ -91,6 +96,8 @@ public class TaskDigestDelivery {
                 }
             } catch (RuntimeException e) {
                 errors++;
+                progress.failure(user.getKey(), channel, rows.keySet(), e instanceof IllegalArgumentException
+                        ? "Проверьте шаблон и размер сообщения" : "Ошибка личной отправки");
                 log.warn("{}: ошибка отправки через {}: {}", rule.name, channel, NotificationErrors.summarize(e));
             }
         }

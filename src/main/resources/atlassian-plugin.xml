@@ -16,6 +16,8 @@
         <entity>ru.my.ao.NotificationJobEntity</entity>
         <entity>ru.my.ao.DigestRunEntity</entity>
         <entity>ru.my.ao.DigestPartEntity</entity>
+        <entity>ru.my.ao.DigestFailureEntity</entity>
+        <entity>ru.my.ao.DigestCheckEntity</entity>
     </ao>
 
     <!-- REST API плагина -->

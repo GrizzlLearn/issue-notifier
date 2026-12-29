@@ -152,9 +152,12 @@ public class DigestJournalTest {
         when(ao.find(eq(DigestRunEntity.class), any(Query.class))).thenReturn(new DigestRunEntity[]{run});
         journal.cleanup(slot.toInstant(), slot.toInstant());
         verify(ao).deleteWithSQL(DigestPartEntity.class, "RUN_KEY = ?", "key");
+        verify(ao).deleteWithSQL(ru.my.ao.DigestCheckEntity.class, "RUN_KEY = ?", "key");
+        verify(ao).deleteWithSQL(ru.my.ao.DigestFailureEntity.class, "RUN_KEY = ?", "key");
         verify(ao).delete(run);
     }
 
+    /** В ошибку записываем только остаток. Другая нода восстанавливает подтверждения по ID задачи. */
     @Test
     public void secondPartFailsAndAnotherWorkerRestoresConfirmedIssueIds() {
         var admin = mock(AdminSettingsService.class);
@@ -180,6 +183,14 @@ public class DigestJournalTest {
         when(run.getRunKey()).thenReturn("key");
         assertEquals(1, service.send(rule, user, rows, journal.progress(run)));
         assertEquals(1, parts.size());
+        var params = org.mockito.ArgumentCaptor.forClass(DBParam[].class);
+        verify(ao).create(eq(ru.my.ao.DigestFailureEntity.class), params.capture());
+        var fields = new HashMap<String, Object>();
+        for (var param : params.getValue()) fields.put(param.getField(), param.getValue());
+        assertEquals("2,3", fields.get("ISSUE_IDS"));
+        assertEquals("TELEGRAM", fields.get("CHANNEL"));
+        assertEquals(user.getKey(), fields.get("RECIPIENT_KEY"));
+        assertFalse(fields.containsValue("offline"));
         var restored = journal.progress(run);
         assertTrue(restored.delivered(user.getKey(), TELEGRAM, 1L));
         assertFalse(restored.delivered(user.getKey(), EMAIL, 1L));

@@ -5,7 +5,10 @@ import com.atlassian.beehive.ClusterLockService;
 import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
 import net.java.ao.DBParam;
 import net.java.ao.Query;
+import org.slf4j.LoggerFactory;
 import ru.my.ao.DigestPartEntity;
+import ru.my.ao.DigestFailureEntity;
+import ru.my.ao.DigestCheckEntity;
 import ru.my.ao.DigestRunEntity;
 import ru.my.model.NotificationChannel;
 
@@ -113,7 +116,18 @@ public class DigestJournal {
         private final ActiveObjects ao;
         private final Map<Target, Set<Long>> sent = new HashMap<>();
 
-        Progress(ActiveObjects ao, String runKey) {
+        private final int attempt;
+        private final Date started;
+        private final Target only;
+        private final Set<Long> pending;
+        private int confirmed;
+
+        Progress(ActiveObjects ao, DigestRunEntity run, DigestFailureEntity failure) {
+            String runKey = run.getRunKey();
+            attempt = run.getAttempts();
+            started = run.getStartedAt();
+            only = failure == null ? null : new Target(failure.getRecipientKey(), failure.getChannel());
+            pending = failure == null ? Set.of() : parseIds(failure.getIssueIds());
             this.ao = ao;
             this.runKey = runKey;
             for (var part : ao.find(DigestPartEntity.class, Query.select().where("RUN_KEY = ?", runKey))) {
@@ -123,8 +137,67 @@ public class DigestJournal {
             }
         }
 
+        /** При ручном повторе адресат, канал и задачи определяются только серверной записью ошибки. */
+        boolean accepts(String user, NotificationChannel channel) {
+            return only == null || only.equals(new Target(user, channel.name()));
+        }
+
+        boolean eligible(String user, NotificationChannel channel, long issueId) {
+            return accepts(user, channel) && (only == null || pending.contains(issueId))
+                    && !delivered(user, channel, issueId);
+        }
+
+        int confirmed() { return confirmed; }
+
+        /** Дополняет результат отбора причиной, которая стала известна при выборе адресата. */
+        void skipped(Set<Long> ids, String reason) {
+            if (!ids.isEmpty()) checked(Map.of(reason, List.copyOf(ids)));
+        }
+
+        /** Группируем одинаковые причины в пределах страницы, чтобы не создавать строку на каждую задачу. */
+        void checked(Map<String, List<Long>> decisions) {
+            if (only != null || decisions.isEmpty()) return;
+            try {
+                ao.executeInTransaction(() -> {
+                    decisions.forEach((reason, ids) -> {
+                        var bounds = ids.stream().mapToLong(Long::longValue).summaryStatistics();
+                        ao.create(DigestCheckEntity.class, new DBParam("RUN_KEY", runKey),
+                                new DBParam("ATTEMPT", attempt), new DBParam("CHECKED_AT", started),
+                                new DBParam("FIRST_ISSUE", bounds.getMin()), new DBParam("LAST_ISSUE", bounds.getMax()),
+                                new DBParam("DECISION", reason), new DBParam("ISSUE_IDS",
+                                        ids.stream().map(String::valueOf).collect(Collectors.joining(","))));
+                    });
+                    return null;
+                });
+            } catch (RuntimeException e) {
+                // Сбой диагностики не должен отменять доставку остальным получателям.
+                LoggerFactory.getLogger(DigestJournal.class).warn("Не удалось записать диагностику рассылки: {}",
+                        e.getClass().getSimpleName());
+            }
+        }
+
         public boolean delivered(String user, NotificationChannel channel, long issueId) {
             return sent.getOrDefault(new Target(user, channel.name()), Set.of()).contains(issueId);
+        }
+
+        /** Сохраняет только неподтверждённые задачи, включая остаток после частичной отправки. */
+        void failure(String user, NotificationChannel channel, Set<Long> ids, String reason) {
+            String pending = ids.stream().filter(id -> eligible(user, channel, id))
+                    .map(String::valueOf).collect(Collectors.joining(","));
+            if (pending.isEmpty()) return;
+            try {
+                ao.executeInTransaction(() -> {
+                    ao.create(DigestFailureEntity.class, new DBParam("RUN_KEY", runKey),
+                            new DBParam("RECIPIENT_KEY", user), new DBParam("CHANNEL", channel.name()),
+                            new DBParam("ISSUE_IDS", pending), new DBParam("FAILED_AT", new Date()),
+                            new DBParam("REASON", reason));
+                    return null;
+                });
+            } catch (RuntimeException e) {
+                // Сбой диагностики не должен отменять доставку остальным получателям.
+                LoggerFactory.getLogger(DigestJournal.class).warn("Не удалось записать диагностику рассылки: {}",
+                        e.getClass().getSimpleName());
+            }
         }
 
         void confirm(String user, NotificationChannel channel, List<Long> ids) {
@@ -132,9 +205,10 @@ public class DigestJournal {
             ao.executeInTransaction(() -> {
                 ao.create(DigestPartEntity.class, new DBParam("RUN_KEY", runKey),
                         new DBParam("RECIPIENT_KEY", user), new DBParam("CHANNEL", channel.name()),
-                        new DBParam("ISSUE_IDS", encoded));
+                        new DBParam("ISSUE_IDS", encoded), new DBParam("SENT_AT", new Date()));
                 return null;
             });
+            confirmed += ids.size();
             sent.computeIfAbsent(new Target(user, channel.name()), ignored -> new HashSet<>()).addAll(ids);
         }
     }
@@ -144,10 +218,18 @@ public class DigestJournal {
      * Передайте результат сервисам доставки, чтобы при повторе они пропустили уже отправленные задачи.
      */
     public Progress progress(DigestRunEntity run) {
-        return new Progress(ao, run.getRunKey());
+        return new Progress(ao, run, null);
     }
 
-    /** Не передаём в REST получателей и ID задач. */
+    Progress retryProgress(DigestRunEntity run, DigestFailureEntity failure) {
+        return new Progress(ao, run, failure);
+    }
+
+    static Set<Long> parseIds(String ids) {
+        return java.util.Arrays.stream(ids.split(",")).map(Long::valueOf).collect(Collectors.toSet());
+    }
+
+    /** В сводке запусков нет адресатов и ID задач. Детали доступны отдельным запросом. */
     public List<Map<String, Object>> history(String ruleId, Instant now) {
         var rows = ao.find(DigestRunEntity.class, Query.select()
                 .where("RULE_ID = ? AND STARTED_AT >= ?", ruleId, Date.from(now.minus(Duration.ofDays(30))))
@@ -159,7 +241,7 @@ public class DigestJournal {
                     && run.getNextAttempt().toInstant().isBefore(now)) {
                 status = "FAILED";
             }
-            result.add(Map.of("scheduled", run.getScheduledAt().getTime(), "started", run.getStartedAt().getTime(),
+            result.add(Map.of("id", run.getID(), "scheduled", run.getScheduledAt().getTime(), "started", run.getStartedAt().getTime(),
                     "attempts", run.getAttempts(), "errors", run.getErrors(), "status", status));
         }
         return result;
@@ -172,6 +254,8 @@ public class DigestJournal {
         for (var run : expired) {
             ao.executeInTransaction(() -> {
                 ao.deleteWithSQL(DigestPartEntity.class, "RUN_KEY = ?", run.getRunKey());
+                ao.deleteWithSQL(DigestFailureEntity.class, "RUN_KEY = ?", run.getRunKey());
+                ao.deleteWithSQL(DigestCheckEntity.class, "RUN_KEY = ?", run.getRunKey());
                 ao.delete(run);
                 return null;
             });

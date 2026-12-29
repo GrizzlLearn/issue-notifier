@@ -867,3 +867,31 @@ body:has(.in-admin-wrap dialog[open]) { overflow: hidden; }
 
 .in-channel-tokens .in-chip-remove:hover,
 .in-channel-tokens .in-chip-remove:focus-visible { background: #cce0ff; }
+
+.in-digest-history { overflow-x: auto; margin: 12px 0; }
+.in-digest-history table { width: 100%; }
+.in-digest-details { background: #f7f8f9; padding: 16px; border-radius: 6px; white-space: normal; }
+.in-digest-details h4 { margin: 18px 0 8px; }
+.in-issue-check, .in-issue-query {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+.in-digest-details { container-type: inline-size; }
+.in-digest-details .in-issue-query input.text { width: 170px; }
+.in-digest-deliveries { max-height: 360px; overflow-y: auto; }
+.in-digest-delivery-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px;
+    align-items: center;
+    gap: 8px 16px;
+    background: white;
+    padding: 10px 12px;
+    border-bottom: 1px solid #dfe1e6;
+    overflow-wrap: anywhere;
+}
+.in-digest-delivery-row .in-field-error { font-size: 13px; }
+@container (max-width: 590px) {
+    .in-digest-delivery-row { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+}

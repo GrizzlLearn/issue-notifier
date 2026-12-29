@@ -33,6 +33,7 @@ import com.atlassian.scheduler.config.RunMode;
 import com.atlassian.scheduler.config.Schedule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ru.my.ao.DigestFailureEntity;
 import ru.my.api.AdminSettingsService;
 import ru.my.impl.util.NotificationErrors;
 
@@ -47,7 +48,6 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.function.Predicate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -251,7 +251,7 @@ public class TaskDigestJob implements JobRunner {
                 var category = project.getProjectCategoryObject();
                 // Проект мог перейти в другой контекст после сохранения настроек.
                 if (ProjectContexts.resolve(contexts, key, category == null ? null : category.getId()) != context) continue;
-                errors += collectProject(request, rule, project, entry.getValue(), digests,
+                errors += collectProject(request, rule, project, entry.getValue(), digests, progress,
                         rule.channelsEnabled ? channelRows.computeIfAbsent(key, ignored -> new LinkedHashMap<>()) : null);
             } catch (Exception e) {
                 errors++;
@@ -290,107 +290,124 @@ public class TaskDigestJob implements JobRunner {
      * @param channelRows строки текущего проекта по ID задачи или {@code null}, если каналы выключены
      */
     private int collectProject(JobRunnerRequest request, DigestRule rule, Project project,
-                               Set<String> statuses, Map<String, Digest> digests,
+                               Set<String> statuses, Map<String, Digest> digests, DigestJournal.Progress progress,
                                Map<Long, String> channelRows) throws Exception {
         Long projectId = project.getId();
-        if (channelRows == null && (rule.recipients == null || rule.recipients.isBlank())) return 0;
+        if (channelRows == null && (!rule.personal || rule.recipients == null || rule.recipients.isBlank())) return 0;
         if (statuses.isEmpty() || statuses.stream().anyMatch(id -> !id.matches("[0-9]+"))) {
             throw new IllegalArgumentException("Проверьте статусы");
         }
-        String filter = "project = " + projectId + " AND status IN (" + String.join(",", statuses) + ")";
-        if (rule.missingComment && !rule.matchAny) filter += " AND assignee IS NOT EMPTY";
-        else if (channelRows == null && "reporter".equals(rule.recipients)) filter += " AND reporter IS NOT EMPTY";
-        filter += " ORDER BY key ASC";
-        var query = parser.parseQuery(filter);
+        // Статус проверяем при обходе, чтобы зафиксировать и задачи вне выбранных статусов.
+        var query = parser.parseQuery("project = " + projectId + " ORDER BY key ASC");
         String baseUrl = properties.getBaseUrl(UrlMode.CANONICAL);
-        String jiraUrl = baseUrl + "/browse/";
         // Только на время обработки этого проекта. У разных получателей доступ к порталу различается.
         Map<String, String> portalLinks = new LinkedHashMap<>();
-        String[] sources = rule.personal ? rule.recipients.split(",") : new String[0];
-        var matches = conditions(rule, request.getStartTime().toInstant());
+        var selection = new DigestSelection(rule, request.getStartTime().toInstant(), history, comments);
         int errors = 0;
         for (int offset = 0; ; offset += PAGE_SIZE) {
             if (request.isCancellationRequested()) return errors;
             // Поиск без сессии. Для личных списков проверяем права каждого получателя.
             var page = search.searchOverrideSecurity(null, query, new PagerFilter<>(offset, PAGE_SIZE));
+            Map<String, List<Long>> decisions = new LinkedHashMap<>();
             for (Issue issue : page.getResults()) {
-                if (!projectId.equals(issue.getProjectId()) || !statuses.contains(issue.getStatusId())) continue;
+                if (!projectId.equals(issue.getProjectId())) continue;
+                String reason;
                 try {
-                    if (!matches.test(issue)) continue;
-                    String prefix = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ") + " — ";
-                    // Участники канала могут не иметь доступа к защищённым задачам.
-                    if (channelRows != null && issue.getSecurityLevelId() == null)
-                        channelRows.put(issue.getId(), prefix + jiraUrl + issue.getKey());
-                    if (!rule.personal) continue;
-                    // Один пользователь может быть автором и исполнителем. Портал имеет приоритет в рамках задачи.
-                    Map<String, RecipientLink> links = new LinkedHashMap<>();
-                    for (String source : sources) {
-                        boolean portal = rule.usesPortal(source);
-                        for (ApplicationUser user : IssueRecipients.resolve(source, issue, watchers, fields)) {
-                            if (portal || !links.containsKey(user.getKey())) {
-                                links.put(user.getKey(), new RecipientLink(user, portal));
-                            }
-                        }
-                    }
-                    for (RecipientLink link : links.values()) {
-                        ApplicationUser user = link.user();
-                        if (!UserAccess.allows(settings, user)
-                                || !permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)) continue;
-                        String url = jiraUrl;
-                        if (link.portal()) {
-                            url = portalLinks.computeIfAbsent(user.getKey(), ignored -> {
-                                String prefixUrl = jsm.portalPrefix(user, project, baseUrl);
-                                return prefixUrl == null ? jiraUrl : prefixUrl;
-                            });
-                        }
-                        digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new LinkedHashMap<>()))
-                                .rows.put(issue.getId(), prefix + url + issue.getKey());
-                    }
+                    reason = prepare(rule, selection, project, statuses, issue, digests, channelRows, baseUrl, portalLinks);
                 } catch (RuntimeException e) {
                     errors++;
+                    reason = "Ошибка проверки задачи";
                     log.warn("{}: пропущена задача {}: {}", rule.name, issue.getKey(), NotificationErrors.summarize(e));
                 }
+                decisions.computeIfAbsent(reason, ignored -> new ArrayList<>()).add(issue.getId());
             }
+            progress.checked(decisions);
             if (offset + PAGE_SIZE >= page.getTotal() || page.getResults().isEmpty()) break;
         }
         return errors;
     }
 
-    /**
-     * Проверяет дополнительные условия после отбора проекта и статуса.
-     * Сначала проверяет поля задачи. Историю и комментарии читает только тогда,
-     * когда они ещё могут изменить результат. Пустой набор условий пропускает все задачи.
-     */
-    private Predicate<Issue> conditions(DigestRule rule, Instant now) {
-        List<Predicate<Issue>> filters = new ArrayList<>();
-        if (rule.unassigned) filters.add(issue -> issue.getAssignee() == null);
-        if (rule.noDueDate) filters.add(issue -> issue.getDueDate() == null);
-        if (rule.inactive) {
-            var threshold = now.minus(Duration.ofHours(rule.inactiveHours));
-            filters.add(issue -> {
-                var updated = issue.getUpdated();
-                if (updated == null) updated = issue.getCreated();
-                return updated != null && !updated.toInstant().isAfter(threshold);
-            });
+    /** Одна и та же проверка применяется при запуске по расписанию и при адресном повторе. */
+    private String prepare(DigestRule rule, DigestSelection selection, Project project, Set<String> statuses,
+                           Issue issue, Map<String, Digest> digests, Map<Long, String> channelRows,
+                           String baseUrl, Map<String, String> portalLinks) {
+        if (!statuses.contains(issue.getStatusId())) return "Статус задачи не входил в выбранные для проекта";
+        String rejected = selection.rejection(issue);
+        if (rejected != null) return rejected;
+        String jiraUrl = baseUrl + "/browse/";
+        String prefix = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ") + " — ";
+        // Участники канала могут не иметь доступа к защищённым задачам.
+        String channelResult = "";
+        if (channelRows != null) {
+            if (issue.getSecurityLevelId() == null) {
+                channelRows.put(issue.getId(), prefix + jiraUrl + issue.getKey());
+                channelResult = "Задача отобрана для каналов.";
+            } else {
+                channelResult = "Каналы исключены из-за уровня безопасности.";
+            }
         }
-        if (rule.staleStatus) {
-            var threshold = now.minus(Duration.ofHours(rule.statusHours));
-            filters.add(issue -> statusUnchanged(issue, threshold));
+        if (!rule.personal) return channelResult;
+        boolean included = false;
+        // Один пользователь может быть автором и исполнителем. Портал имеет приоритет в рамках задачи.
+        Map<String, RecipientLink> links = new LinkedHashMap<>();
+        for (String source : rule.recipients.split(",")) {
+            boolean portal = rule.usesPortal(source);
+            for (ApplicationUser user : IssueRecipients.resolve(source, issue, watchers, fields)) {
+                if (portal || !links.containsKey(user.getKey())) {
+                    links.put(user.getKey(), new RecipientLink(user, portal));
+                }
+            }
         }
-        if (rule.missingComment) filters.add(issue -> {
-            var assignee = issue.getAssignee();
-            return assignee != null && !hasRecentComment(comments.getComments(issue),
-                    assignee.getKey(), now, rule.commentHours);
-        });
-        if (filters.isEmpty()) return issue -> true;
-        return filters.stream().reduce(rule.matchAny ? Predicate::or : Predicate::and).orElseThrow();
+        for (RecipientLink link : links.values()) {
+            ApplicationUser user = link.user();
+            if (!UserAccess.allows(settings, user)
+                    || !permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, user)) continue;
+            String url = jiraUrl;
+            if (link.portal()) {
+                url = portalLinks.computeIfAbsent(user.getKey(), ignored -> {
+                    String prefixUrl = jsm.portalPrefix(user, project, baseUrl);
+                    return prefixUrl == null ? jiraUrl : prefixUrl;
+                });
+            }
+            included = true;
+            digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new LinkedHashMap<>()))
+                    .rows.put(issue.getId(), prefix + url + issue.getKey());
+        }
+        String personal = included ? "Задача отобрана для личной рассылки."
+                : links.isEmpty() ? "Не найдены личные получатели." : "У получателей нет доступа к плагину или задаче.";
+        return (personal + " " + channelResult).trim();
     }
 
-    /** Если переходов не было, время в текущем статусе отсчитываем от создания задачи. */
-    private boolean statusUnchanged(Issue issue, Instant threshold) {
-        if (issue.getCreated() == null || issue.getCreated().toInstant().isAfter(threshold)) return false;
-        return history.getChangeItemsForField(issue, "status").stream()
-                .noneMatch(change -> change.getCreated().toInstant().isAfter(threshold));
+    /** Повторяем только задачи из записи сбоя. Адресата и канал ограничивает журнал запуска. */
+    int retry(DigestFailureEntity failure, DigestJournal.Progress progress, List<Issue> pending, String ruleId) {
+        var contexts = ProjectContexts.parse(settings.get(ProjectContexts.KEY, ""));
+        if (UserAccess.disabled(settings)) return 0;
+        for (var context : contexts) {
+            for (var rule : DigestRule.rules(context, action -> AdminSettingsService.actionEnabled(settings, action))) {
+                if (!ruleId.equals(rule.id) || !rule.enabled) continue;
+                var selection = new DigestSelection(rule, Instant.now(), history, comments);
+                Map<String, Digest> digests = new LinkedHashMap<>();
+                Map<String, Map<Long, String>> groups = new LinkedHashMap<>();
+                boolean channel = failure.getRecipientKey().startsWith("mm-channel:");
+                if (channel ? !rule.channelsEnabled : !rule.personal) return 0;
+                String base = properties.getBaseUrl(UrlMode.CANONICAL);
+                for (var issue : pending) {
+                    var project = issue.getProjectObject();
+                    if (project == null) continue;
+                    var key = project.getKey();
+                    var category = project.getProjectCategoryObject();
+                    if (ProjectContexts.resolve(contexts, key, category == null ? null : category.getId()) != context) continue;
+                    if (channel && issue.getSecurityLevelId() != null) continue;
+                    prepare(rule, selection, project, rule.statuses.getOrDefault(key, Set.of()), issue,
+                            digests, channel ? groups.computeIfAbsent(key, ignored -> new LinkedHashMap<>()) : null,
+                            base, new LinkedHashMap<>());
+                }
+                if (channel) return groups.isEmpty() ? 0 : channels.send(rule, groups, progress, () -> false);
+                var digest = digests.get(failure.getRecipientKey());
+                return digest == null ? 0 : delivery.send(rule, digest.user, digest.rows, progress);
+            }
+        }
+        return 0;
     }
 
     /** Считаем время создания собственного комментария, включая внутренние заметки. */

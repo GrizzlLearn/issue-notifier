@@ -179,3 +179,20 @@ export async function canOpenSettings() {
     return false;
   }
 }
+
+function digestRunPath(ruleId, runId) {
+  return '/admin/digest-history/' + encodeURIComponent(ruleId) + '/' + encodeURIComponent(runId);
+}
+
+export function getDigestDeliveries(ruleId, runId, signal) {
+  return getJson(digestRunPath(ruleId, runId) + '/deliveries', signal);
+}
+
+export function explainDigestIssue(ruleId, runId, key, signal) {
+  return getJson(digestRunPath(ruleId, runId) + '/explain?issue=' + encodeURIComponent(key), signal);
+}
+
+export async function retryDigestDelivery(ruleId, runId, failureId) {
+  await request(digestRunPath(ruleId, runId) + '/retry/' + encodeURIComponent(failureId),
+    { method: 'POST', data: {}, expected: 204 });
+}

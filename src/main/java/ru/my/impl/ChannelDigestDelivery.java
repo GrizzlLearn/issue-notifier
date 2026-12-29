@@ -45,18 +45,33 @@ public class ChannelDigestDelivery {
      */
     public int send(DigestRule rule, Map<String, Map<Long, String>> projects,
              DigestJournal.Progress progress, BooleanSupplier cancelled) {
-        if (!admin.isChannelEnabled(MATTERMOST) || UserAccess.disabled(admin)) return 0;
+        if (!admin.isChannelEnabled(MATTERMOST) || UserAccess.disabled(admin)) {
+            projects.values().forEach(rows -> progress.skipped(rows.keySet(), "Отправка в Mattermost отключена"));
+            return 0;
+        }
         var config = DigestChannels.parse(admin.snapshot());
         var settings = client.configuration();
-        var directory = client.channelDirectory(settings);
+        Map<String, String> directory;
+        try {
+            directory = client.channelDirectory(settings);
+        } catch (RuntimeException e) {
+            projects.values().forEach(rows -> progress.skipped(rows.keySet(), "Не удалось получить каналы Mattermost"));
+            throw e;
+        }
         Map<String, Map<Long, String>> groups = new LinkedHashMap<>();
         int errors = 0;
         for (var project : projects.entrySet()) {
             var names = config.targets(rule, project.getKey());
-            if (names.isEmpty()) log.warn("{}: нет каналов для проекта {}", rule.name, project.getKey());
+            if (names.isEmpty()) {
+                progress.skipped(project.getValue().keySet(), "Для проекта не указаны каналы Mattermost");
+                log.warn("{}: нет каналов для проекта {}", rule.name, project.getKey());
+            }
             for (String name : names) {
                 String id = directory.get(name);
                 if (id == null || id.isBlank()) {
+                    progress.skipped(project.getValue().keySet(), "Не найден однозначный канал Mattermost");
+                    progress.failure("mm-name:" + name, MATTERMOST, project.getValue().keySet(),
+                            "Канал не найден или имя неоднозначно. Проверьте карту и доступ бота.");
                     log.warn("{}: канал {} не найден или имя неоднозначно", rule.name, name);
                     errors++;
                     continue;
@@ -69,9 +84,10 @@ public class ChannelDigestDelivery {
         for (var group : groups.entrySet()) {
             if (cancelled.getAsBoolean() || UserAccess.disabled(admin) || !admin.isChannelEnabled(MATTERMOST)) break;
             String target = "mm-channel:" + group.getKey();
+            if (!progress.accepts(target, MATTERMOST)) continue;
             try {
                 var rows = group.getValue();
-                rows.keySet().removeIf(id -> progress.delivered(target, MATTERMOST, id));
+                rows.keySet().removeIf(id -> !progress.eligible(target, MATTERMOST, id));
                 if (rows.isEmpty()) continue;
                 String message = ActionTemplates.render(rule.channelTemplate, Map.of(
                         "digest", rule.name, "list_of_tasks", String.join("\n", rows.values())), MATTERMOST);
@@ -80,6 +96,8 @@ public class ChannelDigestDelivery {
                 progress.confirm(target, MATTERMOST, List.copyOf(rows.keySet()));
             } catch (RuntimeException e) {
                 errors++;
+                progress.failure(target, MATTERMOST, group.getValue().keySet(), e instanceof IllegalArgumentException
+                        ? "Проверьте размер сообщения" : "Ошибка публикации в Mattermost");
                 log.warn("{}: ошибка отправки в {}: {}", rule.name, group.getKey(), NotificationErrors.summarize(e));
             }
         }

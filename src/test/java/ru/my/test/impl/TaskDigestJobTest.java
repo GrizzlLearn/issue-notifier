@@ -63,10 +63,22 @@ public class TaskDigestJobTest {
     private final Project project = mock(Project.class);
     private final JqlQueryParser parser = mock(JqlQueryParser.class);
 
-    private static DigestJournal.Progress progress() {
+    private final Map<String, String> storedChecks = new java.util.HashMap<>();
+
+    private DigestJournal.Progress progress() {
         var ao = mock(com.atlassian.activeobjects.external.ActiveObjects.class);
         when(ao.find(eq(ru.my.ao.DigestPartEntity.class), any(net.java.ao.Query.class)))
                 .thenReturn(new ru.my.ao.DigestPartEntity[0]);
+        when(ao.executeInTransaction(any())).thenAnswer(call ->
+                ((com.atlassian.sal.api.transaction.TransactionCallback<?>) call.getArgument(0)).doInTransaction());
+        when(ao.create(eq(ru.my.ao.DigestCheckEntity.class), any(net.java.ao.DBParam[].class))).thenAnswer(call -> {
+            var fields = new java.util.HashMap<String, Object>();
+            for (var field : (net.java.ao.DBParam[]) call.getRawArguments()[1]) {
+                fields.put(field.getField(), field.getValue());
+            }
+            storedChecks.put(fields.get("ISSUE_IDS").toString(), fields.get("DECISION").toString());
+            return mock(ru.my.ao.DigestCheckEntity.class);
+        });
         var run = mock(ru.my.ao.DigestRunEntity.class);
         when(run.getRunKey()).thenReturn("test");
         return new DigestJournal(ao, null).progress(run);
@@ -145,6 +157,21 @@ public class TaskDigestJobTest {
                 .runJob(request);
     }
 
+    /** Сохраняем причины отказа отдельно от отобранных задач, включая неподходящие статусы. */
+    @Test
+    public void recordsSelectionForTheScheduledAttempt() throws Exception {
+        var rule = channelRule();
+        rule.unassigned = true;
+        var excluded = issue("ABC-1", true);
+        when(excluded.getStatusId()).thenReturn("99");
+        var assigned = issue("ABC-2", true);
+        when(assigned.getAssignee()).thenReturn(user);
+        run(MONTHLY_SUMMARY, List.of(excluded, assigned, issue("ABC-3", true)), false, rule);
+        assertEquals("Статус задачи не входил в выбранные для проекта", storedChecks.get("1"));
+        assertEquals("Есть исполнитель", storedChecks.get("2"));
+        assertEquals("Задача отобрана для каналов.", storedChecks.get("3"));
+    }
+
     private DigestRule channelRule() {
         var rule = new DigestRule();
         rule.enabled = rule.channelsEnabled = true;
@@ -198,7 +225,7 @@ public class TaskDigestJobTest {
         var recent = comment("a", 60);
         when(comments.getComments(third)).thenReturn(List.of(recent));
         run(MONTHLY_SUMMARY, List.of(first, second, third), false, rule);
-        verify(parser).parseQuery("project = 123 AND status IN (11) ORDER BY key ASC");
+        verify(parser).parseQuery("project = 123 ORDER BY key ASC");
         verify(channels).send(any(), eq(Map.of("ABC", Map.of(
                 1L, "ABC-1 Тема — https://jira/browse/ABC-1",
                 2L, "ABC-2 Тема — https://jira/browse/ABC-2"))), any(), any());
@@ -268,7 +295,7 @@ public class TaskDigestJobTest {
         Issue issue = issue("ABC-8", true);
         when(issue.getReporter()).thenReturn(user);
         run(MONTHLY_SUMMARY, List.of(issue), false);
-        verify(parser).parseQuery("project = 123 AND status IN (11) AND reporter IS NOT EMPTY ORDER BY key ASC");
+        verify(parser).parseQuery("project = 123 ORDER BY key ASC");
         verify(delivery).send(any(), eq(user),
                 eq(Map.of(8L, "ABC-8 Тема — https://jira/servicedesk/customer/portal/98/ABC-8")), any());
         verifyNoInteractions(comments);

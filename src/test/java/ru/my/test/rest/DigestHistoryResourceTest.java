@@ -18,12 +18,16 @@ public class DigestHistoryResourceTest {
         var auth = mock(JiraAuthenticationContext.class);
         var permissions = mock(GlobalPermissionManager.class);
         var journal = mock(DigestJournal.class);
-        var resource = new DigestHistoryResource(auth, permissions, journal);
+        var diagnostics = mock(ru.my.impl.DigestDiagnostics.class);
+        var resource = new DigestHistoryResource(auth, permissions, journal, diagnostics);
         assertEquals(401, resource.history("rule").getStatus());
         var user = new MockApplicationUser("user");
         when(auth.getLoggedInUser()).thenReturn(user);
         assertEquals(403, resource.history("rule").getStatus());
-        verifyNoInteractions(journal);
+        assertEquals(403, resource.deliveries("rule", 1).getStatus());
+        assertEquals(403, resource.explain("rule", 1, "JRA-1").getStatus());
+        assertEquals(403, resource.retry("rule", 1, 2).getStatus());
+        verifyNoInteractions(journal, diagnostics);
         when(permissions.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
         assertEquals(200, resource.history("rule").getStatus());
         verify(journal).history(eq("rule"), any());
