@@ -33,6 +33,25 @@ public final class DigestRule {
     @JsonProperty public boolean matchAny;
     @JsonProperty public boolean unassigned;
     @JsonProperty public boolean noDueDate;
+    @JsonProperty public boolean overdue;
+    @JsonProperty public boolean dueToday;
+    @JsonProperty public boolean dueSoon;
+    @JsonProperty public int dueDays = 3;
+    @JsonProperty public boolean weekdaysOnly;
+    public static final String DEFAULT_ROW = "{key} {summary} — {url}";
+    @JsonProperty public String rowTemplate = DEFAULT_ROW;
+
+    /** Дробные значения не должны округляться при чтении JSON. */
+    @JsonSetter("dueDays")
+    public void setDueDays(double days) {
+        dueDays = days == (int) days ? (int) days : 0;
+    }
+
+    /** Ограничение относится только к ежедневному расписанию. */
+    public boolean skipsWeekend(ZonedDateTime date) {
+        return weekdaysOnly && weekday == 0 && day == 0 && date.getDayOfWeek().getValue() > 5;
+    }
+
     @JsonProperty public boolean inactive;
     @JsonProperty public int inactiveHours = 24;
     @JsonProperty public boolean staleStatus;
@@ -73,7 +92,7 @@ public final class DigestRule {
     }
 
     public boolean due(ZonedDateTime now) {
-        return enabled && (weekday == 0 || weekday == now.getDayOfWeek().getValue())
+        return enabled && !skipsWeekend(now) && (weekday == 0 || weekday == now.getDayOfWeek().getValue())
                 && (day == 0 || day == now.getDayOfMonth())
                 && now.toLocalTime().withSecond(0).withNano(0).toString().equals(time);
     }
@@ -81,6 +100,12 @@ public final class DigestRule {
     /** Проверяет правило до сохранения, в том числе при смене обязательного канала. */
     public String error(NotificationChannel required) {
         if (name == null || name.isBlank()) return "Укажите название рассылки";
+        if (dueDays < 1) return "Укажите положительное целое число дней";
+        if (!matchAny && ((noDueDate && (overdue || dueToday || dueSoon)) || (overdue && (dueToday || dueSoon))))
+            return "Для несовместимых условий срока исполнения выберите ИЛИ";
+        if (rowTemplate == null || rowTemplate.isBlank() || rowTemplate.matches("(?s).*\\R.*")
+                || rowTemplate.replaceAll("\\{(key|url|summary|status|assignee|reporter|priority|project|duedate|updated|days_in_status)}", "")
+                .matches(".*[{}].*")) return "Проверьте переменные шаблона строки задачи";
         if (commentHours < 1) return "Укажите положительное целое число часов для проверки комментариев";
         if (inactiveHours < 1 || statusHours < 1) return "Укажите положительное целое число часов для проверки движения задач";
         if (!matchAny && unassigned && missingComment)

@@ -63,7 +63,7 @@ public class TaskDigestDelivery {
                     case TELEGRAM -> 4096;
                     case MATTERMOST -> 16000;
                 };
-                var sender = senders.byChannel().get(channel);
+
                 int fixed = ActionTemplates.render(body, values, channel).length();
                 int repeats = body.split("\\{list_of_tasks}", -1).length - 1;
                 int available = (limit - fixed) / Math.max(1, repeats);
@@ -76,8 +76,7 @@ public class TaskDigestDelivery {
                     int length = ActionTemplates.render("{row}", Map.of("row", row), channel).length();
                     if (length > available) throw new IllegalArgumentException("Шаблон и задача превышают лимит канала");
                     if (!list.isEmpty() && used + 1 + length > available) {
-                        sender.send(user, title, render(channel, body, values, list));
-                        progress.confirm(user.getKey(), channel, List.copyOf(ids));
+                        publish(progress, user, channel, title, render(channel, body, values, list), List.copyOf(ids), limit);
                         ids.clear();
                         list.setLength(0);
                         used = 0;
@@ -91,8 +90,7 @@ public class TaskDigestDelivery {
                     used += length;
                 }
                 if (!list.isEmpty()) {
-                    sender.send(user, title, render(channel, body, values, list));
-                    progress.confirm(user.getKey(), channel, List.copyOf(ids));
+                    publish(progress, user, channel, title, render(channel, body, values, list), List.copyOf(ids), limit);
                 }
             } catch (RuntimeException e) {
                 errors++;
@@ -102,6 +100,18 @@ public class TaskDigestDelivery {
             }
         }
         return errors;
+    }
+
+    /** Перехватывает готовую часть перед обращением к транспорту. */
+    private void publish(DigestJournal.Progress progress, ApplicationUser user, NotificationChannel channel,
+                         String title, String message, List<Long> ids, int limit) {
+        if (progress.preview != null) {
+            progress.preview.add(user.getKey(), user.getDisplayName() == null ? user.getKey() : user.getDisplayName(),
+                    channel, channel == NotificationChannel.EMAIL ? title : "", message, ids, limit);
+            return;
+        }
+        senders.byChannel().get(channel).send(user, title, message);
+        progress.confirm(user.getKey(), channel, ids);
     }
 
     private static String render(NotificationChannel channel, String body,

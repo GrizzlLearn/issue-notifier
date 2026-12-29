@@ -32,11 +32,13 @@ public class DigestHistoryResource {
     private final GlobalPermissionManager permissions;
     private final DigestJournal journal;
     private final DigestDiagnostics diagnostics;
+    private final ru.my.impl.TaskDigestJob job;
 
     @Inject
     public DigestHistoryResource(@ComponentImport JiraAuthenticationContext auth,
                                  @ComponentImport GlobalPermissionManager permissions, DigestJournal journal,
-                                 DigestDiagnostics diagnostics) {
+                                 DigestDiagnostics diagnostics, ru.my.impl.TaskDigestJob job) {
+        this.job = job;
         this.auth = auth;
         this.permissions = permissions;
         this.journal = journal;
@@ -53,6 +55,49 @@ public class DigestHistoryResource {
     private Response result(Object data) {
         return (data == null ? Response.status(404).entity(Map.of("error", "Запуск или задача недоступны."))
                 : Response.ok(data)).header("Cache-Control", "no-store").build();
+    }
+
+    /** Черновик используется только при просмотре. Ручная отправка не принимает произвольный текст. */
+    public static final class Draft {
+        @com.fasterxml.jackson.annotation.JsonProperty public java.util.List<ProjectContextDto> contexts;
+        @com.fasterxml.jackson.annotation.JsonProperty public String contextId;
+        @com.fasterxml.jackson.annotation.JsonProperty public ru.my.model.DigestRule rule;
+        @com.fasterxml.jackson.annotation.JsonProperty public String channelMap = "{}";
+    }
+
+    /** Проверяет доступ администратора до поиска задач в Jira. */
+    @POST
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Path("/preview")
+    public Response preview(Draft draft) {
+        return admin(user -> {
+            try {
+                return result(job.preview(user, draft.contexts.stream().map(ProjectContextDto::toModel).toList(),
+                        draft.contextId, draft.rule, draft.channelMap));
+            } catch (IllegalArgumentException e) {
+                return Response.status(400).entity(Map.of("error", e.getMessage() == null
+                        ? "Проверьте параметры рассылки" : e.getMessage())).build();
+            } catch (RuntimeException e) {
+                return Response.status(400).entity(Map.of("error", "Не удалось подготовить предпросмотр")).build();
+            }
+        });
+    }
+
+    /** Подтверждение относится к версии контекстов, загруженной администратором. */
+    @POST
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Path("/{ruleId}/launch")
+    public Response launch(@PathParam("ruleId") String id, @QueryParam("personal") boolean personal,
+                           @QueryParam("channels") boolean channels, @javax.ws.rs.HeaderParam("If-Match") String tag) {
+        return admin(user -> {
+            try {
+                job.enqueue(id, personal, channels, javax.ws.rs.core.EntityTag.valueOf(tag).getValue());
+                return Response.accepted().build();
+            } catch (RuntimeException e) {
+                return Response.status(409).entity(Map.of("error",
+                        "Запуск недоступен. Проверьте историю, обновите настройки и повторите попытку.")).build();
+            }
+        });
     }
 
     /** Возвращает последние запуски правила без подробностей доставки. */

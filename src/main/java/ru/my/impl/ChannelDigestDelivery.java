@@ -49,7 +49,7 @@ public class ChannelDigestDelivery {
             projects.values().forEach(rows -> progress.skipped(rows.keySet(), "Отправка в Mattermost отключена"));
             return 0;
         }
-        var config = DigestChannels.parse(admin.snapshot());
+        var config = progress.preview == null ? DigestChannels.parse(admin.snapshot()) : progress.preview.channels;
         var settings = client.configuration();
         Map<String, String> directory;
         try {
@@ -59,6 +59,7 @@ public class ChannelDigestDelivery {
             throw e;
         }
         Map<String, Map<Long, String>> groups = new LinkedHashMap<>();
+        Map<String, String> labels = new LinkedHashMap<>();
         int errors = 0;
         for (var project : projects.entrySet()) {
             var names = config.targets(rule, project.getKey());
@@ -76,6 +77,7 @@ public class ChannelDigestDelivery {
                     errors++;
                     continue;
                 }
+                labels.putIfAbsent(id, name);
                 groups.computeIfAbsent(id, ignored -> new LinkedHashMap<>()).putAll(project.getValue());
             }
         }
@@ -91,6 +93,11 @@ public class ChannelDigestDelivery {
                 if (rows.isEmpty()) continue;
                 String message = ActionTemplates.render(rule.channelTemplate, Map.of(
                         "digest", rule.name, "list_of_tasks", String.join("\n", rows.values())), MATTERMOST);
+                if (progress.preview != null) {
+                    progress.preview.add(target, labels.get(group.getKey()), MATTERMOST, "", message,
+                            List.copyOf(rows.keySet()), MattermostClient.MESSAGE_LIMIT);
+                    continue;
+                }
                 if (message.length() > MattermostClient.MESSAGE_LIMIT) throw new IllegalArgumentException("Сводка превышает 16000 символов");
                 client.sendMessage(group.getKey(), message, settings);
                 progress.confirm(target, MATTERMOST, List.copyOf(rows.keySet()));

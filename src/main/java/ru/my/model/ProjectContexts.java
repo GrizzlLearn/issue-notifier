@@ -172,7 +172,7 @@ public final class ProjectContexts {
                     && ids.get(rules.size()) instanceof Map<?, ?> identity) {
                 if (identity.containsKey("delivery") || identity.containsKey("conditions")) {
                     var merged = (com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.valueToTree(rule);
-                    for (String section : List.of("delivery", "conditions")) {
+                    for (String section : List.of("delivery", "conditions", "format")) {
                         if (identity.get(section) instanceof Map<?, ?> fields)
                             merged.setAll((com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.valueToTree(fields));
                     }
@@ -269,9 +269,12 @@ public final class ProjectContexts {
                 for (String key : List.of("matchAny", "unassigned", "noDueDate", "inactive",
                         "inactiveHours", "staleStatus", "statusHours"))
                     conditions.set(key, data.remove(key));
+                var format = MAPPER.createObjectNode();
+                for (String key : List.of("rowTemplate", "weekdaysOnly", "overdue", "dueToday", "dueSoon", "dueDays"))
+                    format.set(key, data.remove(key));
                 rules.add(data);
                 identities.add(Map.of("id", str(rule.id), "activeFrom", rule.activeFrom,
-                        "commentHours", rule.commentHours, "delivery", delivery, "conditions", conditions));
+                        "commentHours", rule.commentHours, "delivery", delivery, "conditions", conditions, "format", format));
             }
             raw.put("digests", rules);
             raw.put("digestIdentity", identities);
@@ -301,5 +304,15 @@ public final class ProjectContexts {
         context.closedStatuses().forEach((project, ids) -> statuses.put(project, new ArrayList<>(ids)));
         raw.put("closedStatuses", statuses);
         return raw;
+    }
+
+    /** Версия общей конфигурации для ETag формы и проверки отложенного запуска. */
+    public static String version(String raw) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Нет SHA-256 для версии контекстов", e);
+        }
     }
 }

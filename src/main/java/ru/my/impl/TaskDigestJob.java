@@ -61,6 +61,7 @@ public class TaskDigestJob implements JobRunner {
     public static final String LAST_RESULT = "digest.lastResult";
     private static final String PREFIX = "ru.noname.atlassian.jira.in.digest";
     private static final JobRunnerKey RUNNER = JobRunnerKey.of(PREFIX);
+    private static final JobRunnerKey MANUAL = JobRunnerKey.of(PREFIX + ".manual");
     private static final JobId JOB = JobId.of(PREFIX + ".rules");
     private final WatcherManager watchers;
     private final CustomFieldManager fields;
@@ -112,6 +113,7 @@ public class TaskDigestJob implements JobRunner {
     public void start() throws SchedulerServiceException {
         scheduler.registerJobRunner(RUNNER, this);
         try {
+            scheduler.registerJobRunner(MANUAL, this::runManual);
             var config = JobConfig.forJobRunnerKey(RUNNER).withRunMode(RunMode.RUN_ONCE_PER_CLUSTER);
             scheduler.scheduleJob(JOB, config.withSchedule(Schedule.forCronExpression("0 * * * * ?")));
             for (String suffix : List.of(".daily", ".monthly")) {
@@ -126,6 +128,7 @@ public class TaskDigestJob implements JobRunner {
 
     @PreDestroy
     public void stop() {
+        scheduler.unregisterJobRunner(MANUAL);
         scheduler.unregisterJobRunner(RUNNER);
     }
 
@@ -167,7 +170,7 @@ public class TaskDigestJob implements JobRunner {
                     executed++;
                     int failed;
                     try {
-                        failed = collect(request, rule, context, contexts, journal.progress(run));
+                        failed = collect(now, request::isCancellationRequested, rule, context, contexts, journal.progress(run));
                     } catch (RuntimeException e) {
                         failed = 1;
                         log.warn("{}: {}", rule.name, NotificationErrors.summarize(e));
@@ -203,6 +206,95 @@ public class TaskDigestJob implements JobRunner {
         }
     }
 
+    /** Проверяет черновик с текущими правами и настройками транспорта без записи в журнал. */
+    public Map<String, Object> preview(ApplicationUser admin, List<ProjectContext> contexts, String contextId,
+                                       DigestRule rule, String channelMap) {
+        var context = contexts.stream().filter(c -> c.id().equals(contextId)).findFirst().orElseThrow();
+        rule.enabled = true;
+        var required = ru.my.model.NotificationChannel.required(settings.get(ru.my.model.NotificationChannel.REQUIRED_KEY, ""),
+                settings::isChannelEnabled);
+        String error = rule.error(required);
+        if (error != null) throw new IllegalArgumentException(error);
+        if (UserAccess.disabled(settings)) throw new IllegalArgumentException("Плагин отключён");
+        var config = ru.my.model.DigestChannels.parse(Map.of(ru.my.model.DigestChannels.MAP, channelMap,
+                ru.my.model.DigestChannels.LIMIT, String.valueOf(Integer.MAX_VALUE)));
+        var preview = new DigestPreview(admin, config);
+        int errors = collect(ZonedDateTime.now(zones.getDefaultTimezone().toZoneId()), () -> false,
+                rule, context, contexts, new DigestJournal.Progress(preview));
+        return preview.result(errors);
+    }
+
+    /** В планировщик передаются только ID и выбранные способы доставки. */
+    public void enqueue(String id, boolean personal, boolean channelsEnabled, String version) {
+        var lock = journal.lock();
+        if (!lock.tryLock()) throw new IllegalStateException();
+        try {
+            var contexts = currentContexts(version);
+            var rule = savedRule(contexts, id, personal, channelsEnabled);
+            var run = journal.manual(rule.id, Instant.now());
+            try {
+                scheduler.scheduleJob(JobId.of(PREFIX + "." + run.getRunKey()), JobConfig.forJobRunnerKey(MANUAL)
+                        .withRunMode(RunMode.RUN_ONCE_PER_CLUSTER).withSchedule(Schedule.runOnce(new java.util.Date()))
+                        .withParameters(Map.of("run", run.getID(), "personal", personal, "channels", channelsEnabled,
+                                "version", version)));
+            } catch (SchedulerServiceException | RuntimeException e) {
+                journal.finish(run, 1, false);
+                throw new IllegalStateException(e);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private List<ProjectContext> currentContexts(String version) {
+        String raw = settings.get(ProjectContexts.KEY, "");
+        if (UserAccess.disabled(settings) || !ProjectContexts.version(raw).equals(version))
+            throw new IllegalStateException();
+        return ProjectContexts.parse(raw);
+    }
+
+    /** Ручной запуск может только сузить список способов доставки сохранённого правила. */
+    private DigestRule savedRule(List<ProjectContext> contexts, String id, boolean personal, boolean channel) {
+        for (var context : contexts) {
+            for (var rule : DigestRule.rules(context, a -> AdminSettingsService.actionEnabled(settings, a))) {
+                if (!rule.id.equals(id)) continue;
+                if (!rule.enabled || (!personal && !channel) || (personal && !rule.personal)
+                        || (channel && !rule.channelsEnabled)) throw new IllegalStateException();
+                rule.personal = personal;
+                rule.channelsEnabled = channel;
+                return rule;
+            }
+        }
+        throw new IllegalStateException();
+    }
+
+    /** Общая кластерная блокировка исключает пересечение с плановым запуском и адресным повтором. */
+    private JobRunnerResponse runManual(JobRunnerRequest request) {
+        var args = request.getJobConfig().getParameters();
+        var lock = journal.lock();
+        lock.lock();
+        try {
+            var run = journal.startManual((Integer) args.get("run"));
+            if (run == null) return JobRunnerResponse.success();
+            int errors = 1;
+            try {
+                var contexts = currentContexts((String) args.get("version"));
+                var rule = savedRule(contexts, run.getRuleId(), (Boolean) args.get("personal"), (Boolean) args.get("channels"));
+                var context = contexts.stream().filter(c -> DigestRule.rules(c, a -> true).stream()
+                        .anyMatch(r -> rule.id.equals(r.id))).findFirst().orElseThrow();
+                errors = collect(ZonedDateTime.now(zones.getDefaultTimezone().toZoneId()), request::isCancellationRequested,
+                        rule, context, contexts, journal.progress(run));
+            } catch (RuntimeException e) {
+                log.warn("Ошибка ручного запуска: {}", NotificationErrors.summarize(e));
+            } finally {
+                journal.finish(run, errors, request.isCancellationRequested());
+            }
+            return errors == 0 ? JobRunnerResponse.success() : JobRunnerResponse.failed("Ошибка ручной рассылки");
+        } finally {
+            lock.unlock();
+        }
+    }
+
     private void cleanup(Instant now, Instant since) {
         try {
             journal.cleanup(now, since);
@@ -213,7 +305,7 @@ public class TaskDigestJob implements JobRunner {
 
     /** Перебираем календарные даты, чтобы длительный простой не требовал обхода каждой минуты. */
     public static List<ZonedDateTime> slots(DigestRule rule, ZonedDateTime now, Instant since) {
-        if (!rule.enabled) return List.of();
+        if (!rule.enabled || rule.skipsWeekend(now)) return List.of();
         Instant from = Instant.ofEpochMilli(Math.max(rule.activeFrom, since.toEpochMilli()));
         var time = java.time.LocalTime.parse(rule.time);
         var result = new java.util.ArrayList<ZonedDateTime>();
@@ -236,38 +328,41 @@ public class TaskDigestJob implements JobRunner {
      *
      * @return число ошибок сбора и доставки для журнала запуска
      */
-    private int collect(JobRunnerRequest request, DigestRule rule, ProjectContext context,
+    private int collect(ZonedDateTime time, java.util.function.BooleanSupplier cancelled, DigestRule rule, ProjectContext context,
                         List<ProjectContext> contexts, DigestJournal.Progress progress) {
         int errors = 0;
         Map<String, Map<Long, String>> channelRows = new LinkedHashMap<>();
         Map<String, Digest> digests = new LinkedHashMap<>();
         for (var entry : rule.statuses.entrySet()) {
-            if (request.isCancellationRequested()) return errors;
+            if (cancelled.getAsBoolean()) return errors;
             if (entry.getValue().isEmpty()) continue;
             String key = entry.getKey();
             try {
                 var project = projects.getProjectByCurrentKey(key);
-                if (project == null) continue;
+                if (project == null) {
+                    if (progress.preview != null) progress.preview.skipped(Set.of(), "Не найден проект " + key);
+                    continue;
+                }
                 var category = project.getProjectCategoryObject();
                 // Проект мог перейти в другой контекст после сохранения настроек.
                 if (ProjectContexts.resolve(contexts, key, category == null ? null : category.getId()) != context) continue;
-                errors += collectProject(request, rule, project, entry.getValue(), digests, progress,
+                errors += collectProject(time, cancelled, rule, project, entry.getValue(), digests, progress,
                         rule.channelsEnabled ? channelRows.computeIfAbsent(key, ignored -> new LinkedHashMap<>()) : null);
             } catch (Exception e) {
                 errors++;
                 log.warn("{}: ошибка проекта {}: {}", rule.name, key, NotificationErrors.summarize(e));
             }
         }
-        if (!channelRows.isEmpty() && !request.isCancellationRequested()) {
+        if (!channelRows.isEmpty() && !cancelled.getAsBoolean()) {
             try {
-                errors += channels.send(rule, channelRows, progress, request::isCancellationRequested);
+                errors += channels.send(rule, channelRows, progress, cancelled);
             } catch (RuntimeException e) {
                 errors++;
                 log.warn("{}: ошибка каналов Mattermost: {}", rule.name, NotificationErrors.summarize(e));
             }
         }
         for (Digest digest : digests.values()) {
-            if (request.isCancellationRequested()) return errors;
+            if (cancelled.getAsBoolean()) return errors;
             try {
                 if (UserAccess.disabled(settings)) break;
                 errors += delivery.send(rule, digest.user, digest.rows, progress);
@@ -281,7 +376,7 @@ public class TaskDigestJob implements JobRunner {
     }
 
     /**
-     * Отбирает задачи проекта по статусам и условию о комментариях исполнителя.
+     * Отбирает задачи проекта по статусам и дополнительным условиям.
      * Поиск выполняется без сессии пользователя. Для личного списка метод проверяет
      * право получателя на просмотр задачи. В канал попадают только задачи без уровня
      * безопасности. Права участников канала в Jira метод не проверяет.
@@ -289,7 +384,7 @@ public class TaskDigestJob implements JobRunner {
      * @param digests личные списки по ключу пользователя, общие для всех проектов правила
      * @param channelRows строки текущего проекта по ID задачи или {@code null}, если каналы выключены
      */
-    private int collectProject(JobRunnerRequest request, DigestRule rule, Project project,
+    private int collectProject(ZonedDateTime time, java.util.function.BooleanSupplier cancelled, DigestRule rule, Project project,
                                Set<String> statuses, Map<String, Digest> digests, DigestJournal.Progress progress,
                                Map<Long, String> channelRows) throws Exception {
         Long projectId = project.getId();
@@ -302,15 +397,17 @@ public class TaskDigestJob implements JobRunner {
         String baseUrl = properties.getBaseUrl(UrlMode.CANONICAL);
         // Только на время обработки этого проекта. У разных получателей доступ к порталу различается.
         Map<String, String> portalLinks = new LinkedHashMap<>();
-        var selection = new DigestSelection(rule, request.getStartTime().toInstant(), history, comments);
+        var selection = new DigestSelection(rule, time, history, comments);
         int errors = 0;
         for (int offset = 0; ; offset += PAGE_SIZE) {
-            if (request.isCancellationRequested()) return errors;
+            if (cancelled.getAsBoolean()) return errors;
             // Поиск без сессии. Для личных списков проверяем права каждого получателя.
             var page = search.searchOverrideSecurity(null, query, new PagerFilter<>(offset, PAGE_SIZE));
             Map<String, List<Long>> decisions = new LinkedHashMap<>();
             for (Issue issue : page.getResults()) {
                 if (!projectId.equals(issue.getProjectId())) continue;
+                if (progress.preview != null && !permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS,
+                        issue, progress.preview.admin)) continue;
                 String reason;
                 try {
                     reason = prepare(rule, selection, project, statuses, issue, digests, channelRows, baseUrl, portalLinks);
@@ -319,6 +416,7 @@ public class TaskDigestJob implements JobRunner {
                     reason = "Ошибка проверки задачи";
                     log.warn("{}: пропущена задача {}: {}", rule.name, issue.getKey(), NotificationErrors.summarize(e));
                 }
+                if (progress.preview != null) progress.preview.checked(issue.getId(), issue.getKey(), reason);
                 decisions.computeIfAbsent(reason, ignored -> new ArrayList<>()).add(issue.getId());
             }
             progress.checked(decisions);
@@ -335,12 +433,12 @@ public class TaskDigestJob implements JobRunner {
         String rejected = selection.rejection(issue);
         if (rejected != null) return rejected;
         String jiraUrl = baseUrl + "/browse/";
-        String prefix = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ") + " — ";
+        var values = selection.fields(issue, rule.rowTemplate);
         // Участники канала могут не иметь доступа к защищённым задачам.
         String channelResult = "";
         if (channelRows != null) {
             if (issue.getSecurityLevelId() == null) {
-                channelRows.put(issue.getId(), prefix + jiraUrl + issue.getKey());
+                channelRows.put(issue.getId(), DigestSelection.row(rule.rowTemplate, values, jiraUrl));
                 channelResult = "Задача отобрана для каналов.";
             } else {
                 channelResult = "Каналы исключены из-за уровня безопасности.";
@@ -371,7 +469,7 @@ public class TaskDigestJob implements JobRunner {
             }
             included = true;
             digests.computeIfAbsent(user.getKey(), k -> new Digest(user, new LinkedHashMap<>()))
-                    .rows.put(issue.getId(), prefix + url + issue.getKey());
+                    .rows.put(issue.getId(), DigestSelection.row(rule.rowTemplate, values, url));
         }
         String personal = included ? "Задача отобрана для личной рассылки."
                 : links.isEmpty() ? "Не найдены личные получатели." : "У получателей нет доступа к плагину или задаче.";
@@ -385,7 +483,7 @@ public class TaskDigestJob implements JobRunner {
         for (var context : contexts) {
             for (var rule : DigestRule.rules(context, action -> AdminSettingsService.actionEnabled(settings, action))) {
                 if (!ruleId.equals(rule.id) || !rule.enabled) continue;
-                var selection = new DigestSelection(rule, Instant.now(), history, comments);
+                var selection = new DigestSelection(rule, ZonedDateTime.now(zones.getDefaultTimezone().toZoneId()), history, comments);
                 Map<String, Digest> digests = new LinkedHashMap<>();
                 Map<String, Map<Long, String>> groups = new LinkedHashMap<>();
                 boolean channel = failure.getRecipientKey().startsWith("mm-channel:");

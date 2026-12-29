@@ -36,6 +36,13 @@ test('API keeps request options, empty responses and picker error handling', asy
   assert.equal(calls.at(-1).url, '/rest/issue-notifier/1/admin/digest-history/rule%2Fid/11/deliveries');
   await api.explainDigestIssue('rule/id', 11, 'ABC-2&x', signal);
   assert.equal(calls.at(-1).url, '/rest/issue-notifier/1/admin/digest-history/rule%2Fid/11/explain?issue=ABC-2%26x');
+  await api.previewDigest({ rule: { name: 'draft' } }, signal);
+  assert.equal(calls.at(-1).options.body, '{"rule":{"name":"draft"}}');
+  response = { ok: true, status: 202 };
+  await api.launchDigest('rule/id', true, false, '"revision"');
+  assert.equal(calls.at(-1).url, '/rest/issue-notifier/1/admin/digest-history/rule%2Fid/launch?personal=true&channels=false');
+  assert.equal(calls.at(-1).options.headers['If-Match'], '"revision"');
+  assert.equal(calls.at(-1).options.body, '{}');
   response = { ok: true, status: 204 };
   await api.retryDigestDelivery('rule/id', 11, 42);
   assert.equal(calls.at(-1).url, '/rest/issue-notifier/1/admin/digest-history/rule%2Fid/11/retry/42');

@@ -5,7 +5,7 @@ import { getDigestHistory } from '../../api';
 // При нескольких пропущенных запусках планировщик может объединить их.
 // SUPERSEDED объясняет отсутствие отдельной отправки за более раннюю дату.
 const outcomes = {
-  DONE: 'Завершено', RETRY: 'Ожидает повтора', FAILED: 'Автоповторы исчерпаны',
+  QUEUED: 'В очереди', DONE: 'Завершено', RETRY: 'Ожидает повтора', FAILED: 'Автоповторы исчерпаны',
   RUNNING: 'Выполняется', SUPERSEDED: 'Объединено с более поздним запуском',
 };
 
@@ -28,13 +28,13 @@ export default function DigestHistory({ ruleId }) {
     <button type="button" className="aui-button" onClick={() => setRefresh(n => n + 1)}>Обновить</button>
     {error ? <p role="alert">{error}</p> : !rows ? <p>Загрузка…</p> : !rows.length ? <p>Запусков пока нет.</p> :
       <div className="in-digest-history"><table className="aui">
-        <caption>Плановые и автоматические попытки. Время в часовом поясе браузера</caption>
-        <thead><tr><th>По расписанию</th><th>Последняя попытка</th><th>Попыток</th><th>Результат</th><th>Ошибок</th><th>Диагностика</th></tr></thead>
+        <caption>Плановые и ручные запуски. Время в часовом поясе браузера</caption>
+        <thead><tr><th>Запуск</th><th>Последняя попытка</th><th>Попыток</th><th>Результат</th><th>Ошибок</th><th>Диагностика</th></tr></thead>
         <tbody>{rows.map(item => <React.Fragment key={item.id}>
           <tr>
-            <td>{new Date(item.scheduled).toLocaleString()}</td>
+            <td>{item.manual && <strong>Ручной запуск<br /></strong>}{new Date(item.scheduled).toLocaleString()}</td>
             <td>{item.attempts ? new Date(item.started).toLocaleString() : '—'}</td>
-            <td>{item.attempts}</td><td>{outcomes[item.status] || item.status}</td><td>{item.errors}</td>
+            <td>{item.attempts}</td><td>{item.manual && item.status === 'FAILED' ? 'Ошибка запуска' : outcomes[item.status] || item.status}</td><td>{item.errors}</td>
             <td>{item.status !== 'SUPERSEDED' && <button className="aui-button aui-button-link" type="button"
               onClick={() => setSelected(selected === item.id ? null : item.id)}>
               {selected === item.id ? 'Скрыть' : 'Подробнее'}

@@ -21,10 +21,6 @@ import javax.ws.rs.Consumes;
 import javax.ws.rs.GET;
 import javax.ws.rs.HeaderParam;
 import javax.ws.rs.core.EntityTag;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import javax.ws.rs.PUT;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
@@ -280,18 +276,13 @@ public class ProjectContextResource {
             var old = rule.id == null ? null : previous.remove(rule.id);
             rule.id = old == null ? UUID.randomUUID().toString() : old.id;
             boolean unchanged = old != null && old.enabled == rule.enabled && old.day == rule.day
-                    && old.weekday == rule.weekday && java.util.Objects.equals(old.time, rule.time);
+                    && old.weekdaysOnly == rule.weekdaysOnly && old.weekday == rule.weekday && java.util.Objects.equals(old.time, rule.time);
             rule.activeFrom = unchanged ? old.activeFrom : now;
         }
     }
 
     private static EntityTag etag(String raw) {
-        try {
-            return new EntityTag(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(raw.getBytes(StandardCharsets.UTF_8))));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("Нет SHA-256 для версии контекстов", e);
-        }
+        return new EntityTag(ProjectContexts.version(raw));
     }
 
     private static Response conflict() {

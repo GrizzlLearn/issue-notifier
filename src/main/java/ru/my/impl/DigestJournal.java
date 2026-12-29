@@ -94,6 +94,32 @@ public class DigestJournal {
         previous.save();
     }
 
+    /** Под общей блокировкой резервируем отдельный запуск без плановой минуты и автоповторов. */
+    DigestRunEntity manual(String id, Instant now) {
+        var pending = ao.find(DigestRunEntity.class, Query.select().where(
+                "RULE_ID = ? AND OUTCOME = ?", id, "QUEUED"));
+        if (pending.length != 0) throw new IllegalStateException();
+        return ao.create(DigestRunEntity.class, new DBParam("RUN_KEY", "manual:" + java.util.UUID.randomUUID()),
+                new DBParam("RULE_ID", id), new DBParam("STARTED_AT", Date.from(now)),
+                new DBParam("SCHEDULED_AT", Date.from(now)), new DBParam("OUTCOME", "QUEUED"),
+                new DBParam("ATTEMPTS", 0), new DBParam("ERRORS", 0));
+    }
+
+    /** Повторный вызов одноразового задания не должен дублировать отправку. */
+    DigestRunEntity startManual(int id) {
+        var run = ao.get(DigestRunEntity.class, id);
+        if (run == null || !"QUEUED".equals(run.getOutcome())) return null;
+        run.setStartedAt(new Date());
+        run.setAttempts(1);
+        run.setOutcome("RUNNING");
+        run.save();
+        return run;
+    }
+
+    private static boolean manual(DigestRunEntity run) {
+        return run.getRunKey() != null && run.getRunKey().startsWith("manual:");
+    }
+
     public static boolean ready(DigestRunEntity run, Instant now) {
         return run.getAttempts() < MAX_ATTEMPTS && run.getNextAttempt() != null
                 && !run.getNextAttempt().toInstant().isAfter(now);
@@ -101,7 +127,7 @@ public class DigestJournal {
 
     public void finish(DigestRunEntity run, int errors, boolean interrupted) {
         boolean done = errors == 0 && !interrupted;
-        boolean exhausted = run.getAttempts() >= MAX_ATTEMPTS;
+        boolean exhausted = manual(run) || run.getAttempts() >= MAX_ATTEMPTS;
         run.setErrors(errors);
         run.setOutcome(done ? "DONE" : exhausted ? "FAILED" : "RETRY");
         if (done || exhausted) run.setNextAttempt(null);
@@ -122,7 +148,21 @@ public class DigestJournal {
         private final Set<Long> pending;
         private int confirmed;
 
+        final DigestPreview preview;
+
+        /** Предпросмотр не создаёт запуск и не читает подтверждения прошлых отправок. */
+        Progress(DigestPreview preview) {
+            this.preview = preview;
+            ao = null;
+            runKey = null;
+            started = null;
+            attempt = 0;
+            only = null;
+            pending = Set.of();
+        }
+
         Progress(ActiveObjects ao, DigestRunEntity run, DigestFailureEntity failure) {
+            preview = null;
             String runKey = run.getRunKey();
             attempt = run.getAttempts();
             started = run.getStartedAt();
@@ -151,12 +191,13 @@ public class DigestJournal {
 
         /** Дополняет результат отбора причиной, которая стала известна при выборе адресата. */
         void skipped(Set<Long> ids, String reason) {
-            if (!ids.isEmpty()) checked(Map.of(reason, List.copyOf(ids)));
+            if (preview != null) preview.skipped(ids, reason);
+            else if (!ids.isEmpty()) checked(Map.of(reason, List.copyOf(ids)));
         }
 
         /** Группируем одинаковые причины в пределах страницы, чтобы не создавать строку на каждую задачу. */
         void checked(Map<String, List<Long>> decisions) {
-            if (only != null || decisions.isEmpty()) return;
+            if (preview != null || only != null || decisions.isEmpty()) return;
             try {
                 ao.executeInTransaction(() -> {
                     decisions.forEach((reason, ids) -> {
@@ -182,6 +223,10 @@ public class DigestJournal {
 
         /** Сохраняет только неподтверждённые задачи, включая остаток после частичной отправки. */
         void failure(String user, NotificationChannel channel, Set<Long> ids, String reason) {
+            if (preview != null) {
+                preview.skipped(ids, reason);
+                return;
+            }
             String pending = ids.stream().filter(id -> eligible(user, channel, id))
                     .map(String::valueOf).collect(Collectors.joining(","));
             if (pending.isEmpty()) return;
@@ -241,7 +286,7 @@ public class DigestJournal {
                     && run.getNextAttempt().toInstant().isBefore(now)) {
                 status = "FAILED";
             }
-            result.add(Map.of("id", run.getID(), "scheduled", run.getScheduledAt().getTime(), "started", run.getStartedAt().getTime(),
+            result.add(Map.of("manual", manual(run), "id", run.getID(), "scheduled", run.getScheduledAt().getTime(), "started", run.getStartedAt().getTime(),
                     "attempts", run.getAttempts(), "errors", run.getErrors(), "status", status));
         }
         return result;

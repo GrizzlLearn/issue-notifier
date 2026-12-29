@@ -54,6 +54,17 @@ public class DigestJournalTest {
         });
     }
 
+    /** Отдельная ручная отправка не попадает в очередь автоматических повторов. */
+    @Test
+    public void manualFailureIsAvailableForTargetedRetry() {
+        var run = mock(DigestRunEntity.class);
+        when(run.getRunKey()).thenReturn("manual:abc");
+        when(run.getAttempts()).thenReturn(1);
+        journal.finish(run, 1, false);
+        verify(run).setOutcome("FAILED");
+        verify(run).setNextAttempt(null);
+    }
+
     @Test
     public void missedLaunchHasNoExpiryAndRespectsActivation() {
         var rule = new DigestRule();

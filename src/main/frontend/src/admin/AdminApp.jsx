@@ -240,7 +240,7 @@ export default function AdminApp() {
           aria-labelledby={`in-admin-tab-${tab}`}
         >
           <TabBoundary key={tab}>
-            {tab === 'digests' && <DigestsTab editMap={() => {
+            {tab === 'digests' && <DigestsTab dirty={dirty} etag={contextsEtag} editMap={() => {
               setTab('channels');
               requestAnimationFrame(() => {
                 const map = document.getElementById('digest-map');

@@ -172,6 +172,177 @@ public class TaskDigestJobTest {
         assertEquals("Задача отобрана для каналов.", storedChecks.get("3"));
     }
 
+    /** Обе границы периода включены, пустой и просроченный сроки исключены. */
+    @Test
+    public void dueRangeAndRowFormatSurviveStorage() throws Exception {
+        var rule = channelRule();
+        rule.dueSoon = true;
+        rule.dueDays = 2;
+        rule.rowTemplate = "{key} · {duedate} · {assignee} · {days_in_status}";
+        var tasks = List.of(issue("ABC-1", true), issue("ABC-2", true), issue("ABC-3", true),
+                issue("ABC-4", true), issue("ABC-5", true));
+        for (int i = 0; i < 4; i++) {
+            when(tasks.get(i).getDueDate()).thenReturn(Timestamp.valueOf(java.time.LocalDate.of(2026, 12, 1)
+                    .plusDays(new int[]{-1, 0, 2, 3}[i]).atStartOfDay()));
+            when(tasks.get(i).getCreated()).thenReturn(Timestamp.from(now.minusSeconds(86400)));
+        }
+        run(MONTHLY_SUMMARY, tasks, false, rule);
+        verify(channels).send(any(), eq(Map.of("ABC", Map.of(
+                2L, "ABC-2 · 01.12.2026 · — · 1", 3L, "ABC-3 · 03.12.2026 · — · 1"))), any(), any());
+    }
+
+    /** Просрочка и сегодняшний день образуют объединение только при ИЛИ. */
+    @Test
+    public void dateFiltersRespectMatchAny() throws Exception {
+        var rule = channelRule();
+        rule.name = "Сроки";
+        rule.overdue = rule.dueToday = true;
+        assertNotNull(rule.error(null));
+        rule.matchAny = true;
+        assertNull(rule.error(null));
+        var late = issue("ABC-1", true);
+        var today = issue("ABC-2", true);
+        when(late.getDueDate()).thenReturn(Timestamp.valueOf("2026-11-30 00:00:00"));
+        when(today.getDueDate()).thenReturn(Timestamp.valueOf("2026-12-01 00:00:00"));
+        run(MONTHLY_SUMMARY, List.of(late, today, issue("ABC-3", true)), false, rule);
+        assertTrue(storedChecks.containsKey("1,2"));
+        assertTrue(storedChecks.containsKey("3"));
+    }
+
+    /** Суббота и воскресенье не создают пропусков. Явное еженедельное расписание сохраняется. */
+    @Test
+    public void dailySkipsWeekendsOnly() {
+        var rule = channelRule();
+        rule.weekdaysOnly = true;
+        var saturday = java.time.ZonedDateTime.parse("2026-12-05T10:00+03:00");
+        assertTrue(TaskDigestJob.slots(rule, saturday.plusDays(1), saturday.toInstant()).isEmpty());
+        assertEquals(List.of(saturday.plusDays(2)), TaskDigestJob.slots(rule, saturday.plusDays(2), saturday.toInstant()));
+        rule.weekday = 6;
+        assertTrue(rule.due(saturday));
+    }
+
+    /** Просмотр черновика не записывает историю, не отправляет сообщения и скрывает недоступные задачи. */
+    @Test
+    public void previewChecksAdminAndStopsBeforeTransport() throws Exception {
+        var zones = mock(TimeZoneManager.class);
+        when(zones.getDefaultTimezone()).thenReturn(java.util.TimeZone.getTimeZone("UTC"));
+        var projects = mock(ProjectManager.class);
+        when(projects.getProjectByCurrentKey("ABC")).thenReturn(project);
+        when(project.getId()).thenReturn(123L);
+        var properties = mock(ApplicationProperties.class);
+        when(properties.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://jira");
+        var issues = List.of(issue("ABC-1", true), issue("ABC-2", false));
+        when(search.searchOverrideSecurity(isNull(), any(), any())).thenReturn(new SearchResults<>(issues, 2, 0, 200));
+        when(settings.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
+        var client = mock(ru.my.impl.mattermost.MattermostClient.class);
+        when(client.channelDirectory(any())).thenReturn(Map.of("jira_alerts", "id"));
+        var journal = mock(DigestJournal.class);
+        var job = new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings,
+                delivery, projects, null, null, journal, jsm, new ChannelDigestDelivery(settings, client), history);
+        var rule = channelRule();
+        rule.name = "Тест";
+        rule.rowTemplate = "{key}";
+        var result = job.preview(user, ProjectContexts.parse(""), "default", rule, "{\"ABC\":[\"jira_alerts\"]}");
+        assertEquals(1, result.get("total"));
+        assertEquals(1, result.get("selected"));
+        assertTrue(result.get("messages").toString().contains("ABC-1"));
+        assertFalse(result.toString().contains("ABC-2"));
+        verify(client, never()).sendMessage(any(), any(), any());
+        verifyNoInteractions(journal, delivery);
+
+        rule.channelTemplate = "a".repeat(16001);
+        var oversized = job.preview(user, ProjectContexts.parse(""), "default", rule, "{\"ABC\":[\"jira_alerts\"]}");
+        assertTrue(oversized.get("warnings").toString().contains("Превышен лимит"));
+        verify(client, never()).sendMessage(any(), any(), any());
+    }
+
+    /** Проверяет разделение личного сообщения на части без вызовов отправителя. */
+    @Test
+    public void previewSplitsPersonalMessagesWithoutSending() throws Exception {
+        var zones = mock(TimeZoneManager.class);
+        when(zones.getDefaultTimezone()).thenReturn(java.util.TimeZone.getTimeZone("UTC"));
+        var projects = mock(ProjectManager.class);
+        when(projects.getProjectByCurrentKey("ABC")).thenReturn(project);
+        when(project.getId()).thenReturn(123L);
+        var issues = List.of(issue("ABC-1", true), issue("ABC-2", true));
+        for (var task : issues) {
+            when(task.getAssignee()).thenReturn(user);
+            when(task.getSummary()).thenReturn("a".repeat(3000));
+        }
+        when(user.isActive()).thenReturn(true);
+        when(user.getKey()).thenReturn("user");
+        when(settings.get(UserAccess.ALL, "false")).thenReturn("true");
+        when(search.searchOverrideSecurity(isNull(), any(), any())).thenReturn(new SearchResults<>(issues, 2, 0, 200));
+        when(settings.get(NotificationChannel.REQUIRED_KEY, "")).thenReturn("TELEGRAM");
+        when(settings.isChannelEnabled(NotificationChannel.TELEGRAM)).thenReturn(true);
+        var sender = mock(NotificationSender.class);
+        when(sender.channel()).thenReturn(NotificationChannel.TELEGRAM);
+        var users = mock(UserSettingsService.class);
+        when(users.getSettings(user)).thenReturn(UserSettings.defaultSettings());
+        var service = new TaskDigestDelivery(settings, users, new NotificationSenderRegistry(List.of(sender)));
+        var job = new TaskDigestJob(null, zones, search, parser, permissions, comments, mock(ApplicationProperties.class),
+                settings, service, projects, null, null, null, jsm, channels, history);
+        var rule = new DigestRule();
+        rule.name = "Тест";
+        rule.statuses = Map.of("ABC", Set.of("11"));
+        rule.templates = Map.of("TELEGRAM", "{list_of_tasks}");
+        var result = job.preview(user, ProjectContexts.parse(""), "default", rule, "{}");
+        assertEquals(2, ((List<?>) result.get("messages")).size());
+        assertEquals(1, result.get("recipients"));
+        verify(sender, never()).send(any(), any(), any());
+        verifyNoInteractions(channels);
+    }
+
+    /** В очередь попадает только сохранённое правило. Запуск не изменяет плановую точку отсчёта. */
+    @Test
+    public void manualLaunchRejectsStaleVersionAndCannotEnablePersonalDelivery() throws Exception {
+        var scheduler = mock(com.atlassian.scheduler.SchedulerService.class);
+        var zones = mock(TimeZoneManager.class);
+        when(zones.getDefaultTimezone()).thenReturn(java.util.TimeZone.getTimeZone("UTC"));
+        var rule = channelRule();
+        rule.id = "abc";
+        var context = new ProjectContext("default", "", Set.of(), Set.of(), Map.of(), Map.of(), Map.of(), List.of(rule));
+        String raw = ProjectContexts.format(List.of(context));
+        when(settings.get(ProjectContexts.KEY, "")).thenReturn(raw);
+        var ao = mock(com.atlassian.activeobjects.external.ActiveObjects.class);
+        var locks = mock(com.atlassian.beehive.ClusterLockService.class);
+        var lock = mock(com.atlassian.beehive.ClusterLock.class);
+        when(locks.getLockForName(anyString())).thenReturn(lock);
+        when(lock.tryLock()).thenReturn(true);
+        var journal = new DigestJournal(ao, locks);
+        var job = new TaskDigestJob(scheduler, zones, search, parser, permissions, comments, null, settings,
+                delivery, mock(ProjectManager.class), null, null, journal, jsm, channels, history);
+        String version = ProjectContexts.version(raw);
+        assertThrows(IllegalStateException.class, () -> job.enqueue("abc", false, true, "old"));
+        assertThrows(IllegalStateException.class, () -> job.enqueue("abc", true, true, version));
+        verifyNoInteractions(ao, scheduler);
+        var run = mock(ru.my.ao.DigestRunEntity.class);
+        when(run.getID()).thenReturn(7);
+        when(run.getRuleId()).thenReturn("abc");
+        when(run.getRunKey()).thenReturn("manual:test");
+        when(run.getOutcome()).thenReturn("QUEUED", "DONE");
+        when(ao.find(eq(ru.my.ao.DigestRunEntity.class), any(net.java.ao.Query.class)))
+                .thenReturn(new ru.my.ao.DigestRunEntity[0]);
+        when(ao.find(eq(ru.my.ao.DigestPartEntity.class), any(net.java.ao.Query.class)))
+                .thenReturn(new ru.my.ao.DigestPartEntity[0]);
+        when(ao.create(eq(ru.my.ao.DigestRunEntity.class), any(net.java.ao.DBParam[].class))).thenReturn(run);
+        when(ao.get(ru.my.ao.DigestRunEntity.class, 7)).thenReturn(run);
+        job.start();
+        var runners = org.mockito.ArgumentCaptor.forClass(com.atlassian.scheduler.JobRunner.class);
+        verify(scheduler, times(2)).registerJobRunner(any(), runners.capture());
+        clearInvocations(scheduler);
+        job.enqueue("abc", false, true, version);
+        var config = org.mockito.ArgumentCaptor.forClass(com.atlassian.scheduler.config.JobConfig.class);
+        verify(scheduler).scheduleJob(any(), config.capture());
+        var request = mock(JobRunnerRequest.class);
+        when(request.getJobConfig()).thenReturn(config.getValue());
+        runners.getValue().runJob(request);
+        runners.getValue().runJob(request);
+        verify(run).setOutcome("DONE");
+        verify(settings, never()).set(anyString(), anyString());
+        verifyNoInteractions(delivery);
+    }
+
     private DigestRule channelRule() {
         var rule = new DigestRule();
         rule.enabled = rule.channelsEnabled = true;

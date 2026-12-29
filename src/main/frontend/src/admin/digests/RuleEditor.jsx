@@ -1,5 +1,6 @@
 import React from 'react';
 import { PAGE_DATA, PROJECT_LABELS, hintStyle, selectedProjectStatuses } from '../adminData';
+import RowTemplate from './RowTemplate';
 import DigestConditions from './DigestConditions';
 import ChannelOptions from './ChannelOptions';
 import ProjectStatusesField from '../recipients/ProjectStatusesField';
@@ -61,11 +62,14 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
           {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
         </select></label>}
         <label>Время Jira <input type="time" required value={rule.time} onChange={e => patch({ time: e.target.value })} /></label>
+        {repeat === 'day' && <label className="in-check"><input type="checkbox" checked={!!rule.weekdaysOnly}
+          onChange={e => patch({ weekdaysOnly: e.target.checked })} />Только по будням (пн–пт)</label>}
         {rule.day > 28 && <span style={hintStyle}>В месяце без этого числа запуск пропускается.</span>}
       </div>
       <ProjectStatusesField digest selected={selected} labels={PROJECT_LABELS} statuses={PAGE_DATA.statuses}
         map={rule.statuses} onChange={statuses => patch({ statuses })} />
       <DigestConditions rule={rule} patch={patch} />
+      <RowTemplate rule={rule} patch={patch} />
       <ChannelOptions rule={rule} patch={patch} values={values} selected={selected} editMap={editMap} />
       {rule.personal !== false && <>
       <RecipientsField raw={rule.recipients} projects={activeProjects.length ? activeProjects : selected}

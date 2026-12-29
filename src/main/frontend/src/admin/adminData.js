@@ -53,6 +53,11 @@ export function validHours(hours = 24) {
 }
 
 export function conditionError(rule) {
+  if (!validHours(rule.dueDays)) return 'Укажите положительное целое число дней.';
+  if (!rule.matchAny && ((rule.noDueDate && (rule.overdue || rule.dueToday || rule.dueSoon))
+    || (rule.overdue && (rule.dueToday || rule.dueSoon)))) {
+    return 'Для несовместимых условий срока исполнения выберите ИЛИ.';
+  }
   if (![rule.commentHours, rule.inactiveHours, rule.statusHours].every(hours => validHours(hours))) {
     return 'Укажите положительное целое число часов.';
   }

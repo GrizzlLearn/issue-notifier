@@ -11,6 +11,10 @@ const filters = [
   { key: 'unassigned', title: 'Без исполнителя',
     hint: 'Для личной рассылки выберите получателя, которому можно отправить задачу без исполнителя.' },
   { key: 'noDueDate', title: 'Без срока исполнения' },
+  { key: 'overdue', title: 'Просроченные задачи' },
+  { key: 'dueToday', title: 'Срок исполнения сегодня' },
+  { key: 'dueSoon', title: 'Приближается срок исполнения', hours: 'dueDays',
+    hint: 'От сегодняшней даты до конца указанного периода включительно. Просроченные задачи не учитываются.' },
 ];
 
 /** Периоды независимы. При отключении фильтра сохраняем последнее корректное значение. */
@@ -35,15 +39,15 @@ export default function DigestConditions({ rule, patch }) {
             <label className="in-check">
               <input type="checkbox" checked={!!rule[key]} onChange={e => {
                 const change = { [key]: e.target.checked };
-                if (hours && !validHours(rule[hours])) change[hours] = 24;
+                if (hours && !validHours(rule[hours])) change[hours] = hours === 'dueDays' ? 3 : 24;
                 patch(change);
               }} />
               {title}
             </label>
-            {hours && rule[key] && <label className="in-condition-hours">Период проверки, ч
+            {hours && rule[key] && <label className="in-condition-hours">{hours === 'dueDays' ? 'Период, дней' : 'Период проверки, ч'}
               <input className="text" type="number" min="1" step="1" required
-                aria-label={title + ' — период в часах'} aria-invalid={!validHours(rule[hours])}
-                value={rule[hours] ?? 24}
+                aria-label={title + (hours === 'dueDays' ? ' — период в днях' : ' — период в часах')} aria-invalid={!validHours(rule[hours])}
+                value={rule[hours] ?? (hours === 'dueDays' ? 3 : 24)}
                 onChange={e => patch({ [hours]: e.target.value === '' ? '' : Number(e.target.value) })} />
             </label>}
           </div>

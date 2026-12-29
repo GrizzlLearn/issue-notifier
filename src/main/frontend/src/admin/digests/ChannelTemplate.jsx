@@ -25,7 +25,7 @@ export default function ChannelTemplate({ value, onChange }) {
         <h2>Примеры сообщений в каналы Mattermost</h2>
         <dl>
           <dt><code>{'{digest}'}</code></dt><dd>Название рассылки</dd>
-          <dt><code>{'{list_of_tasks}'}</code></dt><dd>Ключ, название и ссылка на задачу Jira. Каждая задача с новой строки.</dd>
+          <dt><code>{'{list_of_tasks}'}</code></dt><dd>Каждая задача с новой строки по шаблону из раздела «Формат задач».</dd>
         </dl>
         {examples.map(([title, text]) => <Example key={title} title={title} text={text}
           insert={value.trim() ? undefined : () => { onChange(text); dialog.current.close(); }} />)}

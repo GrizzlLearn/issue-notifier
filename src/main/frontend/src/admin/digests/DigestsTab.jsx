@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { DEFAULT_CONTEXT, contextProjects } from '../adminData';
+import DigestActions from './DigestActions';
 import DigestHistory from './DigestHistory';
 import RuleEditor from './RuleEditor';
 import { scheduleLabel, createRule } from './rules';
 
 /** Управляет правилами рассылок в выбранном контексте. */
-export default function DigestsTab({ contexts, setContexts, values, editMap }) {
+export default function DigestsTab({ contexts, setContexts, values, editMap, dirty, etag }) {
   const [contextId, setContextId] = useState(contexts[0]?.id);
+  const [revision, refresh] = useState(0);
   const [open, setOpen] = useState(null);
   const context = contexts.find(c => c.id === contextId);
   if (!context) return <label>Выберите контекст после изменения списка проектов
@@ -60,7 +62,9 @@ export default function DigestsTab({ contexts, setContexts, values, editMap }) {
             <span>{scheduleLabel(rule)} в {rule.time}</span>
             <span className={'in-action-state' + (rule.enabled ? ' in-on' : '')}>{rule.enabled ? 'включена' : 'выключена'}</span>
           </summary>
-          {open === index && rule.id && <DigestHistory key={rule.id} ruleId={rule.id} />}
+          {open === index && <DigestActions rule={rule} contexts={contexts} contextId={context.id} values={values}
+            dirty={dirty} etag={etag} refresh={() => refresh(n => n + 1)} />}
+          {open === index && rule.id && <DigestHistory key={rule.id + revision} ruleId={rule.id} />}
           {open === index && <RuleEditor editMap={editMap} rule={rule} selected={selected} values={values}
             patch={patch => update(rules.map((item, i) => i === index ? { ...item, ...patch } : item))}
             copy={() => add({ ...rule, id: undefined, activeFrom: undefined, name: rule.name + ' (копия)', enabled: false })}

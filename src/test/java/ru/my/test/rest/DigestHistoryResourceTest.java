@@ -19,7 +19,8 @@ public class DigestHistoryResourceTest {
         var permissions = mock(GlobalPermissionManager.class);
         var journal = mock(DigestJournal.class);
         var diagnostics = mock(ru.my.impl.DigestDiagnostics.class);
-        var resource = new DigestHistoryResource(auth, permissions, journal, diagnostics);
+        var job = mock(ru.my.impl.TaskDigestJob.class);
+        var resource = new DigestHistoryResource(auth, permissions, journal, diagnostics, job);
         assertEquals(401, resource.history("rule").getStatus());
         var user = new MockApplicationUser("user");
         when(auth.getLoggedInUser()).thenReturn(user);
@@ -27,7 +28,9 @@ public class DigestHistoryResourceTest {
         assertEquals(403, resource.deliveries("rule", 1).getStatus());
         assertEquals(403, resource.explain("rule", 1, "JRA-1").getStatus());
         assertEquals(403, resource.retry("rule", 1, 2).getStatus());
-        verifyNoInteractions(journal, diagnostics);
+        assertEquals(403, resource.preview(null).getStatus());
+        assertEquals(403, resource.launch("rule", true, false, null).getStatus());
+        verifyNoInteractions(journal, diagnostics, job);
         when(permissions.hasPermission(GlobalPermissionKey.ADMINISTER, user)).thenReturn(true);
         assertEquals(200, resource.history("rule").getStatus());
         verify(journal).history(eq("rule"), any());

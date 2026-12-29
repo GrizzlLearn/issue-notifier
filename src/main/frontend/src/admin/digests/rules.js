@@ -7,7 +7,7 @@ export const weekdays = ['Понедельник', 'Вторник', 'Среда
 // Два нуля дают ежедневный запуск. Дни недели нумеруются с понедельника (1).
 export function scheduleLabel(rule) {
   if (rule.weekday) return 'Еженедельно · ' + weekdays[rule.weekday - 1];
-  return rule.day ? rule.day + '-го числа каждого месяца' : 'Ежедневно';
+  return rule.day ? rule.day + '-го числа каждого месяца' : rule.weekdaysOnly ? 'По будням' : 'Ежедневно';
 }
 
 const channels = { MATTERMOST: 'Mattermost', TELEGRAM: 'Telegram', EMAIL: 'Email' };

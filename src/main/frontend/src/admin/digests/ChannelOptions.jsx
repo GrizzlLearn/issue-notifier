@@ -15,7 +15,7 @@ export default function ChannelOptions({ rule, patch, selected, values, editMap 
     </div>
     {rule.channelsEnabled && <>
       {values['mattermost.enabled'] !== 'true' && <p>До включения Mattermost сообщения в каналы не поступят.</p>}
-      <p>Если включить список задач, все участники канала увидят ключи, названия и ссылки на задачи без уровня безопасности. Проверьте состав канала.</p>
+      <p>Если включить список задач, все участники канала увидят все поля из шаблона строки для задач без уровня безопасности. Проверьте состав канала.</p>
       <select className="select" aria-label="Источник каналов" value={rule.manualChannels ? 'manual' : 'map'}
         onChange={e => patch({ manualChannels: e.target.value === 'manual' })}>
         <option value="map">Использовать общие настройки проектов</option>

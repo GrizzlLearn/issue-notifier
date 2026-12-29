@@ -196,3 +196,13 @@ export async function retryDigestDelivery(ruleId, runId, failureId) {
   await request(digestRunPath(ruleId, runId) + '/retry/' + encodeURIComponent(failureId),
     { method: 'POST', data: {}, expected: 204 });
 }
+
+export async function previewDigest(data, signal) {
+  return (await request('/admin/digest-history/preview', { method: 'POST', data, signal })).json();
+}
+
+export async function launchDigest(id, personal, channels, etag) {
+  const path = '/admin/digest-history/' + encodeURIComponent(id) + '/launch';
+  await request(path + '?personal=' + personal + '&channels=' + channels,
+    { method: 'POST', data: {}, headers: { 'If-Match': etag }, expected: 202 });
+}

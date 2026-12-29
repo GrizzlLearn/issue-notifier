@@ -26,3 +26,21 @@ test('issue lookup requires a key and identifies the selected run', () => {
   assert.match(html, /for="digest-key-17"/);
   assert.match(html, /disabled=""[^>]*>Проверить/);
 });
+
+test('preview renders untrusted task fields as text and displays exclusions', () => {
+  const Preview = load('admin/digests/PreviewMessages').default;
+  const data = { total: 2, selected: 1, recipients: 0, channels: 1, warnings: [], excluded: [{ key: 'ABC-2', reason: 'Статус' }],
+    messages: [{ target: 'mm-channel:xyz', label: 'jira_alerts', channel: 'MATTERMOST',
+      text: '<b>ABC-1</b>', limit: 16000, count: 1 }] };
+  const html = renderToStaticMarkup(React.createElement(Preview, { data }));
+  assert.match(html, /&lt;b&gt;ABC-1&lt;\/b&gt;/);
+  assert.match(html, /ABC-2 — Статус/);
+  assert.match(html, /Каналов Mattermost 1/);
+});
+
+test('unsaved draft can be previewed but not launched', () => {
+  const Actions = load('admin/digests/DigestActions').default;
+  const html = renderToStaticMarkup(React.createElement(Actions, { dirty: true, rule: { enabled: true, id: 'a' } }));
+  assert.match(html, /disabled="">Запустить сейчас/);
+  assert.match(html, /class="aui-button">Предпросмотр/);
+});

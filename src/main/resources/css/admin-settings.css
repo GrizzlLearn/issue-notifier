@@ -895,3 +895,22 @@ body:has(.in-admin-wrap dialog[open]) { overflow: hidden; }
 @container (max-width: 590px) {
     .in-digest-delivery-row { grid-template-columns: minmax(0, 1fr); justify-items: start; }
 }
+
+.in-digest-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    align-items: center;
+    margin: 14px 0;
+}
+.in-digest-tools .aui-button { margin: 0; }
+.in-digest-tools select { max-width: 100%; min-width: 0; }
+.in-template-dialog .in-digest-message {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 35vh;
+    overflow: auto;
+    background: #f4f5f7;
+    border-radius: 4px;
+    padding: 16px;
+}

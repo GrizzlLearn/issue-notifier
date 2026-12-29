@@ -69,7 +69,9 @@ public class DigestDiagnosticsTest {
         when(client.channelDirectory(anyMap())).thenReturn(Map.of("one", "abc", "two", "xyz"));
         var properties = mock(ApplicationProperties.class);
         when(properties.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://jira");
-        var job = new TaskDigestJob(null, null, null, null, permissions, null, properties, settings,
+        var zones = mock(com.atlassian.jira.timezone.TimeZoneManager.class);
+        when(zones.getDefaultTimezone()).thenReturn(java.util.TimeZone.getTimeZone("UTC"));
+        var job = new TaskDigestJob(null, zones, null, null, permissions, null, properties, settings,
                 null, null, null, null, journal, null, new ChannelDigestDelivery(settings, client), null);
         diagnostics = new DigestDiagnostics(ao, issues, permissions, journal, job);
         when(ao.executeInTransaction(any())).thenAnswer(c -> ((TransactionCallback<?>) c.getArgument(0)).doInTransaction());
