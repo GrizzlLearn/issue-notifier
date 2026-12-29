@@ -48,6 +48,16 @@ export function baseTemplateAction(action) {
 }
 
 // Старые правила без поля периода используют прежнее окно проверки.
-export function validCommentHours(hours = 24) {
+export function validHours(hours = 24) {
   return Number.isInteger(hours) && hours > 0 && hours <= 2147483647;
+}
+
+export function conditionError(rule) {
+  if (![rule.commentHours, rule.inactiveHours, rule.statusHours].every(hours => validHours(hours))) {
+    return 'Укажите положительное целое число часов.';
+  }
+  if (!rule.matchAny && rule.unassigned && rule.missingComment) {
+    return 'Условия «Без исполнителя» и «Без комментария исполнителя» несовместимы. Выберите ИЛИ или снимите одно условие.';
+  }
+  return '';
 }

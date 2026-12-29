@@ -56,12 +56,12 @@ public class AdminSettingsResource {
      * Сам секретный ключ ({@code "mattermost.token"}) в GET всегда возвращается пустым
      * и принимается в PUT только если значение непустое (write-only семантика).
      */
-    static final String IS_SET_SUFFIX = ".isSet";
+    public static final String IS_SET_SUFFIX = ".isSet";
 
     /** Абсолютный URL без завершающего слэша — к нему клиент дописывает {@code /api/v4/...}. */
     private static final Pattern DOMAIN = Pattern.compile("https?://[^\\s/]+(/[^\\s]*[^\\s/])?");
 
-    static final List<String> KNOWN_KEYS = buildKnownKeys();
+    public static final List<String> KNOWN_KEYS = buildKnownKeys();
 
     /**
      * Постоянные ключи плюс ключи каталога действий — они генерируются из
@@ -102,7 +102,7 @@ public class AdminSettingsResource {
     );
 
     // ключи с булевой семантикой — принимают только "true" или "false"
-    static final Set<String> BOOLEAN_KEYS = buildBooleanKeys();
+    public static final Set<String> BOOLEAN_KEYS = buildBooleanKeys();
 
     private static Set<String> buildBooleanKeys() {
         Set<String> keys = new LinkedHashSet<>(Set.of(
@@ -292,7 +292,7 @@ public class AdminSettingsResource {
      * @param updates изменяемая карта параметров для одной транзакции
      * @return 204 при сохранении, 400 при ошибке проверки или 409 при конфликте версий
      */
-    static Response storeValidated(AdminSettingsService service, Map<String, String> saved, Map<String, String> updates) {
+    public static Response storeValidated(AdminSettingsService service, Map<String, String> saved, Map<String, String> updates) {
         Map<String, String> effective = new LinkedHashMap<>(saved);
         effective.putAll(updates);
         NotificationChannel required = NotificationChannel.required(effective.get(NotificationChannel.REQUIRED_KEY),
@@ -448,7 +448,7 @@ public class AdminSettingsResource {
      * {@code "mattermost.testedConfig"}. Через PUT не принимается и в GET не отдаётся:
      * его пишет только успешная проверка, иначе запрет обходился бы одним запросом.
      */
-    static String testedKey(NotificationChannel channel) {
+    public static String testedKey(NotificationChannel channel) {
         return channel.name().toLowerCase(Locale.ROOT) + ".testedConfig";
     }
 

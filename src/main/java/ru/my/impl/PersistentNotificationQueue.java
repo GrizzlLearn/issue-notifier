@@ -109,7 +109,7 @@ public class PersistentNotificationQueue implements JobRunner {
         return pollAt(System.currentTimeMillis());
     }
 
-    JobRunnerResponse pollAt(long nowMillis) {
+    public JobRunnerResponse pollAt(long nowMillis) {
         Poll current = poll.get();
         if (stopped || handler == null || nowMillis < current.nextMillis()) return JobRunnerResponse.success();
         try {

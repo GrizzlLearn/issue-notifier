@@ -29,6 +29,14 @@ public final class DigestRule {
         return portalRecipients == null ? portal : portalRecipients.contains(source);
     }
 
+    /** В режиме ИЛИ достаточно одного совпадения. Без условий проходят все задачи выборки. */
+    @JsonProperty public boolean matchAny;
+    @JsonProperty public boolean unassigned;
+    @JsonProperty public boolean noDueDate;
+    @JsonProperty public boolean inactive;
+    @JsonProperty public int inactiveHours = 24;
+    @JsonProperty public boolean staleStatus;
+    @JsonProperty public int statusHours = 24;
     @JsonProperty public boolean missingComment;
     /** Правила без периода сохраняют прежнее окно проверки. */
     @JsonProperty public int commentHours = 24;
@@ -44,7 +52,7 @@ public final class DigestRule {
     @JsonProperty public boolean manualChannels;
     /** Общий список для ручного режима. При переходе на карту список сохраняется. */
     @JsonProperty public List<String> channelNames = List.of();
-    /** Шаблон канала требует {list_of_tasks}. Переменная {digest} подставляет название правила. */
+    /** Шаблон канала допускает обычный текст без переменных. Условия отбора задач действуют всегда. */
     @JsonProperty public String channelTemplate = "{list_of_tasks}";
     @JsonProperty public String subject = "";
 
@@ -52,6 +60,16 @@ public final class DigestRule {
     @JsonSetter("commentHours")
     public void setCommentHours(double hours) {
         commentHours = hours == (int) hours ? (int) hours : 0;
+    }
+
+    @JsonSetter("inactiveHours")
+    public void setInactiveHours(double hours) {
+        inactiveHours = hours == (int) hours ? (int) hours : 0;
+    }
+
+    @JsonSetter("statusHours")
+    public void setStatusHours(double hours) {
+        statusHours = hours == (int) hours ? (int) hours : 0;
     }
 
     public boolean due(ZonedDateTime now) {
@@ -64,6 +82,9 @@ public final class DigestRule {
     public String error(NotificationChannel required) {
         if (name == null || name.isBlank()) return "Укажите название рассылки";
         if (commentHours < 1) return "Укажите положительное целое число часов для проверки комментариев";
+        if (inactiveHours < 1 || statusHours < 1) return "Укажите положительное целое число часов для проверки движения задач";
+        if (!matchAny && unassigned && missingComment)
+            return "Для условий без исполнителя и без комментария исполнителя выберите ИЛИ";
         if (weekday < 0 || weekday > 7 || (weekday != 0 && day != 0))
             return "Выберите либо день недели, либо число месяца";
         if (day < 0 || day > 31 || time == null || !time.matches("([01][0-9]|2[0-3]):[0-5][0-9]"))
@@ -74,9 +95,9 @@ public final class DigestRule {
         if (channelNames == null || channelTemplate == null) return "Проверьте настройки каналов";
         if (channelsEnabled) {
             if (manualChannels && !DigestChannels.valid(channelNames)) return "Укажите системные имена или ID каналов";
-            if (!channelTemplate.contains("{list_of_tasks}") ||
-                    channelTemplate.replace("{list_of_tasks}", "").replace("{digest}", "").matches("(?s).*\\{[^{}]+}.*"))
-                return "В шаблоне канала укажите {list_of_tasks}. Допускается также {digest}";
+            if (channelTemplate.isBlank()) return "Заполните шаблон сообщения в каналы Mattermost";
+            if (channelTemplate.replace("{list_of_tasks}", "").replace("{digest}", "").matches("(?s).*\\{[^{}]+}.*"))
+                return "В шаблоне канала допустимы только переменные {digest} и {list_of_tasks}";
         }
         if (enabled && personal && (recipients == null || !recipients.matches("(assignee|reporter|creator|watchers|customfield_[0-9]+)(,(assignee|reporter|creator|watchers|customfield_[0-9]+))*")))
             return "Выберите получателей";

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getAdminSettings, saveAdminSettings, getContexts, saveContexts } from '../api';
-import { DEFAULT_CONTEXT, validCommentHours } from './adminData';
+import { DEFAULT_CONTEXT, conditionError } from './adminData';
 import { SECTIONS } from './channels/sections';
 import { LIMIT, MAP, requiredLimit } from './channels/digestChannels';
 import ChannelsTab from './channels/ChannelsTab';
@@ -112,11 +112,11 @@ export default function AdminApp() {
       return;
     }
     for (const context of contextsToSave) {
-      const invalid = context.digests?.find(rule => !validCommentHours(rule.commentHours));
+      const invalid = context.digests?.find(conditionError);
       if (invalid) {
         setTab('digests');
         const name = context.id === DEFAULT_CONTEXT ? 'Остальные проекты' : context.name;
-        setError(`${name} / ${invalid.name || 'Рассылка'} — укажите положительное целое число часов.`);
+        setError(`${name} / ${invalid.name || 'Рассылка'} — ${conditionError(invalid)}`);
         return;
       }
     }
@@ -242,7 +242,14 @@ export default function AdminApp() {
           <TabBoundary key={tab}>
             {tab === 'digests' && <DigestsTab editMap={() => {
               setTab('channels');
-              requestAnimationFrame(() => document.getElementById('digest-map')?.scrollIntoView());
+              requestAnimationFrame(() => {
+                const map = document.getElementById('digest-map');
+                if (!map) return;
+                map.open = true;
+                const summary = map.querySelector('summary');
+                summary?.focus({ preventScroll: true });
+                summary?.scrollIntoView({ block: 'center' });
+              });
             }} contexts={contexts} setContexts={setContexts} values={values} />}
             {tab === 'actions' && (
               <ActionsTab values={values} setValue={setValue} contexts={contexts}

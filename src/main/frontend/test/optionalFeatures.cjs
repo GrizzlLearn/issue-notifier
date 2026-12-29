@@ -35,8 +35,8 @@ assert.equal(daily.recipients, 'assignee');
 assert.equal(daily.day, 0);
 assert.equal(daily.missingComment, true);
 assert.equal(daily.commentHours, 24);
-for (const value of [undefined, 1, 12, 24, 37, 48, 72]) assert.ok(data.validCommentHours(value));
-for (const value of ['', 0, -1, 1.5, 2147483648]) assert.equal(data.validCommentHours(value), false);
+for (const value of [undefined, 1, 12, 24, 37, 48, 72]) assert.ok(data.validHours(value));
+for (const value of ['', 0, -1, 1.5, 2147483648]) assert.equal(data.validHours(value), false);
 assert.equal(monthly.day, 1);
 assert.equal(portalSources(monthly).join(','), 'reporter');
 assert.equal(portalSources({ recipients: 'reporter,creator', portal: true }).length, 2);
@@ -51,6 +51,7 @@ for (const rule of [daily, monthly, createRule()]) {
 }
 contexts[0].digests = [daily, monthly, { ...daily, weekday: 5 }];
 const html = renderToStaticMarkup(React.createElement(digests.default, { contexts, values: {} }));
+assert.match(html, /aria-labelledby="digest-presets"><button[^>]*>Напоминание исполнителям<\/button><button[^>]*>Сводка авторам<\/button>/);
 assert.match(html, /Еженедельно · Пятница в 10:00/);
 assert.match(html, /Ежедневно в 10:00/);
 assert.match(html, /1-го числа каждого месяца в 10:00/);
@@ -179,3 +180,21 @@ assert.equal(requiredLimit([{ digests: [channelOnly] }], { A: ['a', 'b', 'c'], B
 assert.match(editor(channelOnly), /Шаблон сообщения в каналы/);
 assert.match(editor(channelOnly), /Изменить карту каналов/);
 assert.doesNotMatch(editor(daily), /Шаблон сообщения в каналы/);
+
+const channelHelp = editor(channelOnly);
+assert.match(channelHelp, /aria-haspopup="dialog">Примеры/);
+assert.match(channelHelp, /<dialog[^>]+Примеры сообщений в каналы Mattermost[^>]*>.*С названием рассылки.*С собственным заголовком.*<\/dialog>/s);
+assert.doesNotMatch(channelHelp, /Вставить в пустое поле/);
+assert.match(editor({ ...channelOnly, channelTemplate: '' }), /Вставить в пустое поле/);
+
+const mixedConditions = { ...daily, inactive: true, inactiveHours: 12, staleStatus: true, statusHours: 48, unassigned: true };
+assert.match(editor(mixedConditions), /несовместимы/);
+assert.match(editor(mixedConditions), /Без обновлений.*value="12".*Без смены статуса.*value="48"/s);
+assert.match(editor(mixedConditions), /Без срока исполнения/);
+assert.match(editor({ ...mixedConditions, matchAny: true }), /ИЛИ — хотя бы одно/);
+assert.equal(data.conditionError({ ...mixedConditions, matchAny: true }), '');
+assert.match(data.conditionError({ statusHours: 0 }), /целое число/);
+assert.match(data.conditionError({ inactiveHours: 1.5 }), /целое число/);
+assert.doesNotMatch(editor(daily), /Учитывать условия/);
+assert.match(editor({ ...monthly, inactive: true, inactiveHours: 0 }),
+  /Без обновлений.*положительное целое число часов.*Без смены статуса/s);

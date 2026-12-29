@@ -4,6 +4,7 @@ import com.atlassian.jira.bc.issue.search.SearchService;
 import com.atlassian.jira.issue.Issue;
 import com.atlassian.jira.issue.comments.Comment;
 import com.atlassian.jira.issue.comments.CommentManager;
+import com.atlassian.jira.issue.changehistory.ChangeHistoryManager;
 import com.atlassian.jira.jql.parser.JqlQueryParser;
 import com.atlassian.jira.permission.ProjectPermissions;
 import com.atlassian.jira.security.PermissionManager;
@@ -45,6 +46,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.function.Predicate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,6 +73,7 @@ public class TaskDigestJob implements JobRunner {
     private final JqlQueryParser parser;
     private final PermissionManager permissions;
     private final CommentManager comments;
+    private final ChangeHistoryManager history;
     private final ApplicationProperties properties;
     private final AdminSettingsService settings;
     private final DigestJournal journal;
@@ -84,7 +88,9 @@ public class TaskDigestJob implements JobRunner {
                          @ComponentImport ApplicationProperties properties, AdminSettingsService settings,
                          TaskDigestDelivery delivery, @ComponentImport ProjectManager projects,
                          @ComponentImport WatcherManager watchers, @ComponentImport CustomFieldManager fields,
-                         DigestJournal journal, JsmAccess jsm, ChannelDigestDelivery channels) {
+                         DigestJournal journal, JsmAccess jsm, ChannelDigestDelivery channels,
+                         @ComponentImport ChangeHistoryManager history) {
+        this.history = history;
         this.channels = channels;
         this.jsm = jsm;
         this.journal = journal;
@@ -206,7 +212,7 @@ public class TaskDigestJob implements JobRunner {
     }
 
     /** Перебираем календарные даты, чтобы длительный простой не требовал обхода каждой минуты. */
-    static List<ZonedDateTime> slots(DigestRule rule, ZonedDateTime now, Instant since) {
+    public static List<ZonedDateTime> slots(DigestRule rule, ZonedDateTime now, Instant since) {
         if (!rule.enabled) return List.of();
         Instant from = Instant.ofEpochMilli(Math.max(rule.activeFrom, since.toEpochMilli()));
         var time = java.time.LocalTime.parse(rule.time);
@@ -292,7 +298,7 @@ public class TaskDigestJob implements JobRunner {
             throw new IllegalArgumentException("Проверьте статусы");
         }
         String filter = "project = " + projectId + " AND status IN (" + String.join(",", statuses) + ")";
-        if (rule.missingComment) filter += " AND assignee IS NOT EMPTY";
+        if (rule.missingComment && !rule.matchAny) filter += " AND assignee IS NOT EMPTY";
         else if (channelRows == null && "reporter".equals(rule.recipients)) filter += " AND reporter IS NOT EMPTY";
         filter += " ORDER BY key ASC";
         var query = parser.parseQuery(filter);
@@ -301,7 +307,7 @@ public class TaskDigestJob implements JobRunner {
         // Только на время обработки этого проекта. У разных получателей доступ к порталу различается.
         Map<String, String> portalLinks = new LinkedHashMap<>();
         String[] sources = rule.personal ? rule.recipients.split(",") : new String[0];
-        Instant now = request.getStartTime().toInstant();
+        var matches = conditions(rule, request.getStartTime().toInstant());
         int errors = 0;
         for (int offset = 0; ; offset += PAGE_SIZE) {
             if (request.isCancellationRequested()) return errors;
@@ -310,10 +316,7 @@ public class TaskDigestJob implements JobRunner {
             for (Issue issue : page.getResults()) {
                 if (!projectId.equals(issue.getProjectId()) || !statuses.contains(issue.getStatusId())) continue;
                 try {
-                    if (rule.missingComment) {
-                        var assignee = issue.getAssignee();
-                        if (assignee == null || hasRecentComment(comments.getComments(issue), assignee.getKey(), now, rule.commentHours)) continue;
-                    }
+                    if (!matches.test(issue)) continue;
                     String prefix = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ") + " — ";
                     // Участники канала могут не иметь доступа к защищённым задачам.
                     if (channelRows != null && issue.getSecurityLevelId() == null)
@@ -353,8 +356,45 @@ public class TaskDigestJob implements JobRunner {
         return errors;
     }
 
+    /**
+     * Проверяет дополнительные условия после отбора проекта и статуса.
+     * Сначала проверяет поля задачи. Историю и комментарии читает только тогда,
+     * когда они ещё могут изменить результат. Пустой набор условий пропускает все задачи.
+     */
+    private Predicate<Issue> conditions(DigestRule rule, Instant now) {
+        List<Predicate<Issue>> filters = new ArrayList<>();
+        if (rule.unassigned) filters.add(issue -> issue.getAssignee() == null);
+        if (rule.noDueDate) filters.add(issue -> issue.getDueDate() == null);
+        if (rule.inactive) {
+            var threshold = now.minus(Duration.ofHours(rule.inactiveHours));
+            filters.add(issue -> {
+                var updated = issue.getUpdated();
+                if (updated == null) updated = issue.getCreated();
+                return updated != null && !updated.toInstant().isAfter(threshold);
+            });
+        }
+        if (rule.staleStatus) {
+            var threshold = now.minus(Duration.ofHours(rule.statusHours));
+            filters.add(issue -> statusUnchanged(issue, threshold));
+        }
+        if (rule.missingComment) filters.add(issue -> {
+            var assignee = issue.getAssignee();
+            return assignee != null && !hasRecentComment(comments.getComments(issue),
+                    assignee.getKey(), now, rule.commentHours);
+        });
+        if (filters.isEmpty()) return issue -> true;
+        return filters.stream().reduce(rule.matchAny ? Predicate::or : Predicate::and).orElseThrow();
+    }
+
+    /** Если переходов не было, время в текущем статусе отсчитываем от создания задачи. */
+    private boolean statusUnchanged(Issue issue, Instant threshold) {
+        if (issue.getCreated() == null || issue.getCreated().toInstant().isAfter(threshold)) return false;
+        return history.getChangeItemsForField(issue, "status").stream()
+                .noneMatch(change -> change.getCreated().toInstant().isAfter(threshold));
+    }
+
     /** Считаем время создания собственного комментария, включая внутренние заметки. */
-    static boolean hasRecentComment(List<Comment> comments, String userKey, Instant now, int hours) {
+    public static boolean hasRecentComment(List<Comment> comments, String userKey, Instant now, int hours) {
         Instant from = now.minus(Duration.ofHours(hours));
         for (Comment comment : comments) {
             ApplicationUser author = comment.getAuthorApplicationUser();

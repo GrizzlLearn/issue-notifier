@@ -170,9 +170,12 @@ public final class ProjectContexts {
             var rule = MAPPER.convertValue(item, DigestRule.class);
             if (raw.get("digestIdentity") instanceof List<?> ids && rules.size() < ids.size()
                     && ids.get(rules.size()) instanceof Map<?, ?> identity) {
-                if (identity.get("delivery") instanceof Map<?, ?> delivery) {
+                if (identity.containsKey("delivery") || identity.containsKey("conditions")) {
                     var merged = (com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.valueToTree(rule);
-                    merged.setAll((com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.valueToTree(delivery));
+                    for (String section : List.of("delivery", "conditions")) {
+                        if (identity.get(section) instanceof Map<?, ?> fields)
+                            merged.setAll((com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.valueToTree(fields));
+                    }
                     rule = MAPPER.convertValue(merged, DigestRule.class);
                 }
                 rule.id = str(identity.get("id"));
@@ -262,9 +265,13 @@ public final class ProjectContexts {
                 var delivery = MAPPER.createObjectNode();
                 for (String key : List.of("personal", "channelsEnabled", "manualChannels", "channelNames", "channelTemplate"))
                     delivery.set(key, data.remove(key));
+                var conditions = MAPPER.createObjectNode();
+                for (String key : List.of("matchAny", "unassigned", "noDueDate", "inactive",
+                        "inactiveHours", "staleStatus", "statusHours"))
+                    conditions.set(key, data.remove(key));
                 rules.add(data);
                 identities.add(Map.of("id", str(rule.id), "activeFrom", rule.activeFrom,
-                        "commentHours", rule.commentHours, "delivery", delivery));
+                        "commentHours", rule.commentHours, "delivery", delivery, "conditions", conditions));
             }
             raw.put("digests", rules);
             raw.put("digestIdentity", identities);

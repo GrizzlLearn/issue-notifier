@@ -57,10 +57,10 @@ public class ProjectContextResource {
     private static final Logger log = LoggerFactory.getLogger(ProjectContextResource.class);
 
     /** Длина имени: поле в один ключ настроек, а на вкладке оно должно читаться. */
-    static final int MAX_NAME = 100;
+    public static final int MAX_NAME = 100;
 
     /** Разумный предел числа контекстов — все они лежат в одном значении настройки. */
-    static final int MAX_CONTEXTS = 50;
+    public static final int MAX_CONTEXTS = 50;
 
     private final JiraAuthenticationContext authContext;
     private final GlobalPermissionManager globalPermissionManager;
@@ -275,7 +275,7 @@ public class ProjectContextResource {
     }
 
     /** Новое, скопированное или заново включённое правило не должно догонять прошлые запуски. */
-    static void assignRuleIds(List<DigestRule> rules, Map<String, DigestRule> previous, long now) {
+    public static void assignRuleIds(List<DigestRule> rules, Map<String, DigestRule> previous, long now) {
         for (var rule : rules) {
             var old = rule.id == null ? null : previous.remove(rule.id);
             rule.id = old == null ? UUID.randomUUID().toString() : old.id;

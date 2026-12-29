@@ -22,7 +22,7 @@ public final class MentionParser {
      * рассылка: каждое упоминание превращается в синхронную отправку, а пул
      * обработки событий всего на пару потоков.
      */
-    static final int MAX_MENTIONS = 20;
+    public static final int MAX_MENTIONS = 20;
 
     private MentionParser() {
     }

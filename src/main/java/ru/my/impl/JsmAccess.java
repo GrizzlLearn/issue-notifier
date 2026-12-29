@@ -29,7 +29,7 @@ public class JsmAccess {
     }
 
     /** Проверяем видимость от имени получателя, включая актуальный тип комментария. */
-    boolean canRead(ApplicationUser user, Comment comment, boolean internal) {
+    public boolean canRead(ApplicationUser user, Comment comment, boolean internal) {
         try {
             return Api.canRead(user, comment, internal);
         } catch (RuntimeException | LinkageError e) {
@@ -38,7 +38,7 @@ public class JsmAccess {
         }
     }
 
-    String portalUrl(ApplicationUser user, Issue issue, String jiraUrl) {
+    public String portalUrl(ApplicationUser user, Issue issue, String jiraUrl) {
         int path = jiraUrl == null ? -1 : jiraUrl.lastIndexOf("/browse/");
         if (path < 0) return jiraUrl;
         String prefix = portalPrefix(user, issue.getProjectObject(), jiraUrl.substring(0, path));
@@ -46,7 +46,7 @@ public class JsmAccess {
     }
 
     /** Адрес портала зависит от проекта и доступности JSM для получателя. */
-    String portalPrefix(ApplicationUser user, Project project, String baseUrl) {
+    public String portalPrefix(ApplicationUser user, Project project, String baseUrl) {
         if (project == null || !isServiceDeskProject(project)) return null;
         try {
             int id = Api.portalId(user, project);

@@ -92,7 +92,7 @@ public class MattermostClient {
         return findChannel("email", email, settings);
     }
 
-    Optional<String> findByUsername(String username, Map<String, String> settings) {
+    public Optional<String> findByUsername(String username, Map<String, String> settings) {
         return findChannel("username", username, settings);
     }
 
@@ -131,7 +131,7 @@ public class MattermostClient {
         sendTestTo("email", email, text, settings);
     }
 
-    void sendTestByUsername(String username, String text, Map<String, String> settings) {
+    public void sendTestByUsername(String username, String text, Map<String, String> settings) {
         sendTestTo("username", username, text, settings);
     }
 
@@ -216,7 +216,7 @@ public class MattermostClient {
      * Исключает архивные каналы, личные и групповые чаты.
      * При совпадении имён сохраняет доступ по ID каждого канала.
      */
-    static Map<String, String> indexChannels(JsonNode channels) {
+    public static Map<String, String> indexChannels(JsonNode channels) {
         Map<String, String> result = new java.util.HashMap<>();
         for (var channel : channels) {
             String type = channel.path("type").asText();
@@ -311,7 +311,7 @@ public class MattermostClient {
         }
     }
 
-    static String extractId(String json) {
+    public static String extractId(String json) {
         try {
             JsonNode root = json == null ? null : MAPPER.readTree(json);
             JsonNode id = root == null ? null : root.get("id");
@@ -329,7 +329,7 @@ public class MattermostClient {
      * иначе даёт 400 на каждом получателе. Если обрезали внутри блока кода,
      * забор закрывается — иначе остаток сообщения рендерится как код.
      */
-    static String trimToLimit(String text) {
+    public static String trimToLimit(String text) {
         if (text == null || text.length() <= MESSAGE_LIMIT) {
             return text;
         }

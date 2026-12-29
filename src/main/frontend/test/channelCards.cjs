@@ -40,6 +40,27 @@ test('digest map uses project search and displays each mapped project once', () 
   }));
   assert.match(html, /for="digest-project">Добавить проект/);
   assert.match(html, /id="digest-project"[^>]+role="combobox"/);
-  assert.equal(html.match(/OPS/g).length, 1);
-  assert.match(html, /ops-team/);
+  assert.equal(html.match(/Каналы Mattermost для проекта OPS<\/label>/g).length, 1);
+  assert.match(html, /aria-label="Удалить канал ops-team"/);
+  assert.match(html, /placeholder="Например, jira_alerts"/);
+  assert.doesNotMatch(html, /<textarea/);
+  assert.doesNotMatch(render(), /Введите системное имя или ID канала/);
+});
+
+test('confirmed names remain intact when adding or pasting channels', () => {
+  const { addChannels } = require('./helpers/loadFrontend.cjs')()('admin/channels/ChannelNames');
+  const names = Object.freeze(['jira_alerts']);
+  assert.equal(addChannels(names, ' ops,team\r\nteam; jira_alerts ').next.join(','), 'jira_alerts,ops,team');
+  assert.equal(addChannels(names, 'jira_alerts').next, undefined);
+  assert.equal(addChannels(names, 'valid,wrong name').next, undefined);
+  assert.equal(addChannels(names, ' ').next, undefined);
+});
+
+test('collapsed digest map counts shared channels once across projects', () => {
+  const map = Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['P' + i, ['team_' + i, 'shared']]));
+  const html = renderToStaticMarkup(React.createElement(components.default, {
+    values: { 'digest.channelMap': JSON.stringify(map) }, checks: {},
+  }));
+  assert.match(html, /<details class="in-context" id="digest-map"><summary>.*Проектов: 20.*Каналов: 21<\/span><\/summary>/);
+  assert.match(render(), /Проектов: 0.*Каналов: 0/);
 });

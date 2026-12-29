@@ -4,8 +4,6 @@ import DigestHistory from './DigestHistory';
 import RuleEditor from './RuleEditor';
 import { scheduleLabel, createRule } from './rules';
 
-const row = { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', margin: '12px 0' };
-
 /** Управляет правилами рассылок в выбранном контексте. */
 export default function DigestsTab({ contexts, setContexts, values, editMap }) {
   const [contextId, setContextId] = useState(contexts[0]?.id);
@@ -37,17 +35,22 @@ export default function DigestsTab({ contexts, setContexts, values, editMap }) {
       <p>Правило может отправлять личные списки и сводки в каналы Mattermost. В личный список входят только доступные получателю задачи. Делегирование не применяется.</p>
       <p>После восстановления Jira плагин отправит одну актуальную сводку по каждому правилу с пропущенными запусками. При ошибке предусмотрено до шести попыток.</p>
       <p>Последний запуск правил на момент загрузки страницы — {values['digest.lastResult'] || 'нет данных'}.</p>
-      <div style={row}>
-        <label>Контекст проектов <select className="select" value={context.id}
-          onChange={e => { setContextId(e.target.value); setOpen(null); }}>
-          {contexts.map(c => <option key={c.id} value={c.id}>
-            {c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name} ({c.digests?.length || 0})
-          </option>)}
-        </select></label>
-        <button type="button" className="aui-button aui-button-primary" onClick={() => add(createRule())}>+ Новая рассылка</button>
-        <span>Из примера</span>
-        <button type="button" className="aui-button" onClick={() => add(createRule('dailyReminder'))}>Напоминание исполнителям</button>
-        <button type="button" className="aui-button" onClick={() => add(createRule('monthlySummary'))}>Сводка авторам</button>
+      <div className="in-digest-toolbar">
+        <label htmlFor="digest-context">Контекст проектов</label>
+        <div className="in-digest-controls">
+          <select id="digest-context" className="select" value={context.id}
+            onChange={e => { setContextId(e.target.value); setOpen(null); }}>
+            {contexts.map(c => <option key={c.id} value={c.id}>
+              {c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name} ({c.digests?.length || 0})
+            </option>)}
+          </select>
+          <button type="button" className="aui-button aui-button-primary" onClick={() => add(createRule())}>+ Новая рассылка</button>
+        </div>
+        <span id="digest-presets">Из примера</span>
+        <div className="in-digest-controls" role="group" aria-labelledby="digest-presets">
+          <button type="button" className="aui-button" onClick={() => add(createRule('dailyReminder'))}>Напоминание исполнителям</button>
+          <button type="button" className="aui-button" onClick={() => add(createRule('monthlySummary'))}>Сводка авторам</button>
+        </div>
       </div>
       {!rules.length && <p>В этом контексте пока нет рассылок. Создайте правило с нуля или выберите пример.</p>}
       {rules.map((rule, index) => (

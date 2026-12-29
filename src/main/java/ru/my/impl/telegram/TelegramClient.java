@@ -41,7 +41,7 @@ public class TelegramClient {
     private static final String API_BASE = "https://api.telegram.org/bot";
 
     /** Лимит sendMessage у Bot API; более длинное сообщение отбивается с 400. */
-    static final int MESSAGE_LIMIT = 4096;
+    public static final int MESSAGE_LIMIT = 4096;
     private static final String ELLIPSIS = "\n…";
 
     /** Теги, которые ставит форматтер: {@code <b>}, {@code <s>}, {@code <pre>}. */
@@ -79,7 +79,7 @@ public class TelegramClient {
      * Опрос с зафиксированным токеном: offset и запрос относятся к одному боту.
      * Если токен не задан — возвращает JSON-ответ с пустым result без HTTP-вызова.
      */
-    String getUpdates(long offset, String token) {
+    public String getUpdates(long offset, String token) {
         if (token.isBlank()) {
             log.debug("Telegram: getUpdates пропущен — токен бота не задан");
             return "{\"ok\":true,\"result\":[]}";
@@ -141,7 +141,7 @@ public class TelegramClient {
         log.debug("Сообщение отправлено в чат {}", chatId);
     }
 
-    static JsonNode parseResponse(String json) {
+    public static JsonNode parseResponse(String json) {
         try {
             JsonNode root = json == null ? null : MAPPER.readTree(json);
             if (root == null || !root.isObject() || !root.path("ok").isBoolean()) {
@@ -162,7 +162,7 @@ public class TelegramClient {
      * {@code <b>} или {@code <pre>} вернул бы 400 вместо доставки — поэтому
      * оборванный тег отбрасывается, а незакрытые закрываются в обратном порядке.
      */
-    static String trimToLimit(String html) {
+    public static String trimToLimit(String html) {
         if (html == null || html.length() <= MESSAGE_LIMIT) {
             return html;
         }
@@ -253,7 +253,7 @@ public class TelegramClient {
      * Bot API требует токен прямо в пути URL, а сообщение сетевой ошибки часто
      * содержит этот URL — и уезжает в plugin.log. Вырезаем токен из текста.
      */
-    static String mask(String message, String token) {
+    public static String mask(String message, String token) {
         if (message == null) {
             return "";
         }

@@ -50,7 +50,7 @@ public class TelegramMessageFormatter implements MessageFormatter {
         return NotificationChannel.TELEGRAM;
     }
 
-    static String htmlEsc(String s) {
+    public static String htmlEsc(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }

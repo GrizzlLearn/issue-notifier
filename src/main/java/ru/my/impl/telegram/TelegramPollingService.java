@@ -52,7 +52,7 @@ public class TelegramPollingService implements JobRunner {
     private static final long INITIAL_DELAY_MS = 30_000;
 
     /** Префикс ключа offset: суффикс — публичный числовой id бота, не секрет токена. */
-    static final String OFFSET_KEY = "telegram.pollOffset";
+    public static final String OFFSET_KEY = "telegram.pollOffset";
 
     private static final Pattern START = Pattern.compile("/start(?:@[A-Za-z0-9_]+)?(?:\\s+.*)?", Pattern.DOTALL);
 
@@ -100,7 +100,7 @@ public class TelegramPollingService implements JobRunner {
         return pollOnce() ? JobRunnerResponse.success() : JobRunnerResponse.failed("Ошибка опроса Telegram");
     }
 
-    boolean pollOnce() {
+    public boolean pollOnce() {
         // канал выключен администратором — бот не отвечает и на /start
         if (!adminSettings.isChannelEnabled(NotificationChannel.TELEGRAM)) {
             log.debug("Опрос Telegram пропущен — канал выключен администратором");

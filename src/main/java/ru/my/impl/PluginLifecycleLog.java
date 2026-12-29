@@ -20,7 +20,7 @@ public final class PluginLifecycleLog {
     private final Logger log;
     private final String version;
 
-    PluginLifecycleLog(Logger log) {
+    public PluginLifecycleLog(Logger log) {
         this.log = log;
         this.version = readVersion();
     }

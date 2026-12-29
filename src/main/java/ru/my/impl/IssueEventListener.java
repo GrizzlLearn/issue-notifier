@@ -192,7 +192,7 @@ public class IssueEventListener {
                 || (ordinary && context.isEnabled(NotificationAction.COMMENT_ADDED));
     }
 
-    void processQueuedEvent(String payload, DeliveryProgress progress) {
+    public void processQueuedEvent(String payload, DeliveryProgress progress) {
         QueuedIssueEvent event;
         try {
             event = QueuedIssueEvent.decode(payload);

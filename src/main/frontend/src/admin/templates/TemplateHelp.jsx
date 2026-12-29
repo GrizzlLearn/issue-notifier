@@ -81,7 +81,7 @@ export function examples(action, ch) {
 
 // В отдельной справке пример можно скопировать. При открытии из редактора
 // родитель также может передать обработчик вставки текста в нужное поле.
-function Example({ title, text, insert }) {
+export function Example({ title, text, insert }) {
   const code = useRef(null);
   const [notice, setNotice] = useState('');
   // Если браузер запретил запись в буфер, выделяем текст для ручного копирования.

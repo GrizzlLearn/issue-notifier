@@ -27,7 +27,7 @@ import java.util.stream.Collectors;
 /** Общий для узлов журнал. Изменения выполняются под одной блокировкой планировщика. */
 @Named
 public class DigestJournal {
-    record Claim(DigestRunEntity run, boolean waiting) {}
+    public record Claim(DigestRunEntity run, boolean waiting) {}
     static final int MAX_ATTEMPTS = 6;
     private final ActiveObjects ao;
     private final ClusterLockService locks;
@@ -38,12 +38,12 @@ public class DigestJournal {
         this.locks = locks;
     }
 
-    Lock lock() {
+    public Lock lock() {
         return locks.getLockForName("ru.noname.atlassian.jira.in.digest.execution");
     }
 
     /** Повторный час при переходе на зимнее время относится к тому же локальному запуску. */
-    Claim begin(String ruleId, List<ZonedDateTime> due, Instant now) {
+    public Claim begin(String ruleId, List<ZonedDateTime> due, Instant now) {
         var slot = due.get(due.size() - 1);
         String key = ruleId + ":" + slot.toLocalDateTime();
         return ao.executeInTransaction(() -> {
@@ -91,12 +91,12 @@ public class DigestJournal {
         previous.save();
     }
 
-    static boolean ready(DigestRunEntity run, Instant now) {
+    public static boolean ready(DigestRunEntity run, Instant now) {
         return run.getAttempts() < MAX_ATTEMPTS && run.getNextAttempt() != null
                 && !run.getNextAttempt().toInstant().isAfter(now);
     }
 
-    void finish(DigestRunEntity run, int errors, boolean interrupted) {
+    public void finish(DigestRunEntity run, int errors, boolean interrupted) {
         boolean done = errors == 0 && !interrupted;
         boolean exhausted = run.getAttempts() >= MAX_ATTEMPTS;
         run.setErrors(errors);
@@ -108,7 +108,7 @@ public class DigestJournal {
     private record Target(String user, String channel) {}
 
     /** Ключи задач переживают переразбиение сводки после изменения прав или длины текста. */
-    static final class Progress {
+    public static final class Progress {
         private final String runKey;
         private final ActiveObjects ao;
         private final Map<Target, Set<Long>> sent = new HashMap<>();
@@ -123,7 +123,7 @@ public class DigestJournal {
             }
         }
 
-        boolean delivered(String user, NotificationChannel channel, long issueId) {
+        public boolean delivered(String user, NotificationChannel channel, long issueId) {
             return sent.getOrDefault(new Target(user, channel.name()), Set.of()).contains(issueId);
         }
 
@@ -139,7 +139,11 @@ public class DigestJournal {
         }
     }
 
-    Progress progress(DigestRunEntity run) {
+    /**
+     * Загружает подтверждения доставки для одного запуска рассылки.
+     * Передайте результат сервисам доставки, чтобы при повторе они пропустили уже отправленные задачи.
+     */
+    public Progress progress(DigestRunEntity run) {
         return new Progress(ao, run.getRunKey());
     }
 
@@ -162,7 +166,7 @@ public class DigestJournal {
     }
 
     /** Удаляем ограниченную партию истории, включая журнал частей каждого запуска. */
-    void cleanup(Instant now, Instant since) {
+    public void cleanup(Instant now, Instant since) {
         var expired = ao.find(DigestRunEntity.class, Query.select()
                 .where("STARTED_AT < ? AND SCHEDULED_AT < ?", Date.from(now.minus(Duration.ofDays(30))), Date.from(since)).limit(50));
         for (var run : expired) {

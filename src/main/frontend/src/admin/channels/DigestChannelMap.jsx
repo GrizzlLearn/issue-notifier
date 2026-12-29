@@ -7,31 +7,38 @@ import { LIMIT, MAP } from './digestChannels';
 export default function DigestChannelMap({ values, setValue, minimum }) {
   const map = JSON.parse(values[MAP] || '{}');
   const update = next => setValue(MAP, JSON.stringify(next));
-  return <fieldset className="in-section" id="digest-map">
-    <legend>Каналы Mattermost для рассылок</legend>
-    <div className="field-group">
-      <label className="label" htmlFor="digest-channel-limit">Лимит каналов на одну рассылку</label>
-      <input id="digest-channel-limit" type="number" className="text short-field" min="1" value={values[LIMIT] ?? '5'}
-        onChange={e => setValue(LIMIT, e.target.value)} />
-      <p className="description">Если каналов больше, при сохранении лимит увеличится до нужного значения. Сейчас требуется {minimum}.</p>
-    </div>
-    <div className="field-group">
-      <label className="label" htmlFor="digest-project">Добавить проект</label>
-      <div style={{ maxWidth: 500 }}>
-        <ItemPicker id="digest-project" items={PAGE_DATA.projects} selected={Object.keys(map)}
-          onAdd={key => update({ ...map, [key]: [] })}
-          placeholder="Начните вводить ключ или название проекта"
-          chosenText="Проект уже добавлен в карту." />
+  const projects = Object.keys(map);
+  const channels = new Set(Object.values(map).flat());
+  return <details className="in-context" id="digest-map">
+    <summary>
+      <span className="in-context-title">Каналы Mattermost для рассылок</span>
+      <span className="in-context-state">Проектов: {projects.length}</span>
+      <span className="in-context-state">Каналов: {channels.size}</span>
+    </summary>
+    <div className="in-context-body in-digest-map">
+      <div className="field-group">
+        <label className="label" htmlFor="digest-channel-limit">Лимит каналов на одну рассылку</label>
+        <input id="digest-channel-limit" type="number" className="text short-field" min="1" value={values[LIMIT] ?? '5'}
+          onChange={e => setValue(LIMIT, e.target.value)} />
+        <p className="description">Если каналов больше, при сохранении лимит увеличится до нужного значения. Сейчас требуется {minimum}.</p>
       </div>
-      <p className="description">Введите по одному системному имени или ID на строку. Добавьте бота в каждый канал.</p>
+      <div className="field-group">
+        <label className="label" htmlFor="digest-project">Добавить проект</label>
+        <div style={{ maxWidth: 500 }}>
+          <ItemPicker id="digest-project" items={PAGE_DATA.projects} selected={projects}
+            onAdd={key => update({ ...map, [key]: [] })}
+            placeholder="Начните вводить ключ или название проекта"
+            chosenText="Проект уже добавлен в карту." />
+        </div>
+      </div>
+      {Object.entries(map).map(([key, names]) => <div key={key} className="field-group">
+        <ChannelNames id={`digest-channels-${key}`} label={`Каналы Mattermost для проекта ${PROJECT_LABELS[key] || key}`} names={names} change={list => update({ ...map, [key]: list })} />
+        <button type="button" className="aui-button aui-button-link" onClick={() => {
+          const next = { ...map };
+          delete next[key];
+          update(next);
+        }}>Удалить проект из карты</button>
+      </div>)}
     </div>
-    {Object.entries(map).map(([key, names]) => <div key={key} className="field-group">
-      <ChannelNames label={PROJECT_LABELS[key] || key} names={names} change={list => update({ ...map, [key]: list })} />
-      <button type="button" className="aui-button aui-button-link" onClick={() => {
-        const next = { ...map };
-        delete next[key];
-        update(next);
-      }}>Удалить проект из карты</button>
-    </div>)}
-  </fieldset>;
+  </details>;
 }

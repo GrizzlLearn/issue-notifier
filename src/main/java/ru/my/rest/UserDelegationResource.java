@@ -70,7 +70,7 @@ public class UserDelegationResource {
     }
 
     /** Делегирование — это отпуск, а не рассылка на отдел. */
-    static final int MAX_DELEGATES = 5;
+    public static final int MAX_DELEGATES = 5;
 
     @PUT
     public Response set(DelegationDto dto) {

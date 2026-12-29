@@ -43,7 +43,7 @@ public class ChannelDigestDelivery {
      * @return сумма ошибок поиска каналов и ошибок публикации или подтверждения
      * @throws IllegalStateException если число уникальных каналов превышает сохранённый лимит
      */
-    int send(DigestRule rule, Map<String, Map<Long, String>> projects,
+    public int send(DigestRule rule, Map<String, Map<Long, String>> projects,
              DigestJournal.Progress progress, BooleanSupplier cancelled) {
         if (!admin.isChannelEnabled(MATTERMOST) || UserAccess.disabled(admin)) return 0;
         var config = DigestChannels.parse(admin.snapshot());

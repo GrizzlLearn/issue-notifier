@@ -1,5 +1,6 @@
 import React from 'react';
-import { PAGE_DATA, PROJECT_LABELS, hintStyle, validCommentHours, selectedProjectStatuses } from '../adminData';
+import { PAGE_DATA, PROJECT_LABELS, hintStyle, selectedProjectStatuses } from '../adminData';
+import DigestConditions from './DigestConditions';
 import ChannelOptions from './ChannelOptions';
 import ProjectStatusesField from '../recipients/ProjectStatusesField';
 import { portalSources } from '../recipients/recipientUtils';
@@ -64,32 +65,7 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
       </div>
       <ProjectStatusesField digest selected={selected} labels={PROJECT_LABELS} statuses={PAGE_DATA.statuses}
         map={rule.statuses} onChange={statuses => patch({ statuses })} />
-      <fieldset style={{ border: 0, padding: 0, margin: '12px 0' }}>
-        <legend><strong>Дополнительные условия</strong></legend>
-        <div style={row}>
-          <label className="in-check">
-            <input type="checkbox" checked={Boolean(rule.missingComment)}
-              onChange={e => patch({ missingComment: e.target.checked,
-                commentHours: validCommentHours(rule.commentHours) ? rule.commentHours ?? 24 : 24 })} />
-            Только задачи без комментария исполнителя
-          </label>
-          {rule.missingComment && (
-            <label>Период проверки, ч{' '}
-              <input className="text" type="number" min="1" step="1" required style={{ width: 90 }}
-                value={rule.commentHours ?? 24} aria-invalid={!validCommentHours(rule.commentHours)}
-                onChange={e => patch({ commentHours: e.target.value === '' ? '' : Number(e.target.value) })} />
-            </label>
-          )}
-        </div>
-        {rule.missingComment && !validCommentHours(rule.commentHours) && (
-          <div className="in-field-error">Укажите положительное целое число часов.</div>
-        )}
-        <div style={hintStyle}>
-          {rule.missingComment
-            ? 'Среди задач в выбранных статусах проверяются публичные и внутренние комментарии текущего исполнителя за указанный период. Задачи без исполнителя пропускаются.'
-            : 'Плагин отберёт задачи в выбранных статусах.'}
-        </div>
-      </fieldset>
+      <DigestConditions rule={rule} patch={patch} />
       <ChannelOptions rule={rule} patch={patch} values={values} selected={selected} editMap={editMap} />
       {rule.personal !== false && <>
       <RecipientsField raw={rule.recipients} projects={activeProjects.length ? activeProjects : selected}

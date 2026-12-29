@@ -33,7 +33,7 @@ public class TaskDigestDelivery {
     }
 
     /** Возвращает число неудачных отправок, независимо обрабатывая каждый канал. */
-    int send(DigestRule rule, ApplicationUser user, Map<Long, String> rows, DigestJournal.Progress progress) {
+    public int send(DigestRule rule, ApplicationUser user, Map<Long, String> rows, DigestJournal.Progress progress) {
         if (!UserAccess.allows(admin, user)) return 0;
         var settings = users.getSettings(user);
         var channels = EnumSet.noneOf(NotificationChannel.class);

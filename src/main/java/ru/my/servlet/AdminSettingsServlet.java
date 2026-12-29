@@ -115,7 +115,7 @@ public class AdminSettingsServlet extends HttpServlet {
     }
 
     /** Только опубликованные процессы типов задач проекта. Общий workflow читаем один раз на запрос. */
-    Map<String, Set<String>> projectStatuses(Collection<Project> projects) {
+    public Map<String, Set<String>> projectStatuses(Collection<Project> projects) {
         Map<String, Set<String>> result = new HashMap<>();
         Map<String, Set<String>> byWorkflow = new HashMap<>();
         for (Project project : projects) {

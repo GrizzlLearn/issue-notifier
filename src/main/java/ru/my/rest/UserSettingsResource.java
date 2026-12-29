@@ -40,7 +40,7 @@ public class UserSettingsResource {
     static final Pattern CHAT_ID = Pattern.compile("-?\\d{1,20}");
 
     /** Разумный предел для списка проектов: поле хранится одной строкой в AO. */
-    static final int MAX_PROJECTS = 500;
+    public static final int MAX_PROJECTS = 500;
 
     /**
      * Ключ проекта Jira: буква, дальше буквы, цифры и подчёркивание. Звёздочка —
