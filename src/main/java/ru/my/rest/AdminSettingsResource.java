@@ -19,6 +19,7 @@ import ru.my.model.CommentTextMode;
 import ru.my.model.LoggingSettings.Area;
 import ru.my.model.WatchedFields;
 import ru.my.model.ChannelKeys;
+import ru.my.model.DigestChannels;
 import ru.my.model.NotificationAction;
 import ru.my.model.NotificationChannel;
 import ru.my.model.TestMessages;
@@ -68,6 +69,7 @@ public class AdminSettingsResource {
      */
     private static List<String> buildKnownKeys() {
         List<String> keys = new ArrayList<>(List.of(
+                DigestChannels.LIMIT, DigestChannels.MAP,
                 UserAccess.KEY, UserAccess.ALL, UserAccess.DISABLED, NotificationChannel.REQUIRED_KEY,
                 ChannelKeys.MATTERMOST_DOMAIN,
                 ChannelKeys.MATTERMOST_BOT_ID,
@@ -282,15 +284,31 @@ public class AdminSettingsResource {
         return storeValidated(adminSettingsService, saved, updates);
     }
 
+    /**
+     * Проверяет все правила с учётом изменений общих настроек и контекстов.
+     * Если правилу нужно больше каналов, добавляет новый лимит в тот же набор изменений.
+     *
+     * @param saved снимок до правки для проверки одновременных изменений
+     * @param updates изменяемая карта параметров для одной транзакции
+     * @return 204 при сохранении, 400 при ошибке проверки или 409 при конфликте версий
+     */
     static Response storeValidated(AdminSettingsService service, Map<String, String> saved, Map<String, String> updates) {
         Map<String, String> effective = new LinkedHashMap<>(saved);
         effective.putAll(updates);
         NotificationChannel required = NotificationChannel.required(effective.get(NotificationChannel.REQUIRED_KEY),
                 channel -> "true".equals(effective.get(channel.enabledKey())));
+        DigestChannels channels;
+        try {
+            channels = DigestChannels.parse(effective);
+        } catch (IllegalArgumentException e) {
+            return UserSettingsResource.badRequest(e.getMessage());
+        }
+        int limit = channels.limit();
         var contexts = ProjectContexts.parse(effective.get(ProjectContexts.KEY));
         for (var context : contexts) {
             for (var rule : context.digests()) {
                 String error = rule.error(required);
+                if (error == null) limit = Math.max(limit, channels.required(rule));
                 if (error != null) return UserSettingsResource.badRequest(context.name() + " / " + rule.name + " — " + error);
             }
             for (NotificationAction action : NotificationAction.values()) {
@@ -312,6 +330,7 @@ public class AdminSettingsResource {
                 }
             }
         }
+        if (limit > channels.limit()) updates.put(DigestChannels.LIMIT, Integer.toString(limit));
         // Даже если во время отключения ни один узел не запускал планировщик.
         if ("false".equals(updates.get(UserAccess.DISABLED)) && "true".equals(saved.get(UserAccess.DISABLED))) {
             updates.put(ru.my.impl.TaskDigestJob.COVERAGE_START, Long.toString(System.currentTimeMillis()));
@@ -556,6 +575,8 @@ public class AdminSettingsResource {
      * полученное значение обратно, и {@code ""} не прошло бы валидацию PUT.
      */
     private String defaultFor(String key, Map<String, String> saved) {
+        if (DigestChannels.MAP.equals(key)) return "{}";
+        if (DigestChannels.LIMIT.equals(key)) return "5";
         if (UserAccess.DISABLED.equals(key)) {
             return String.valueOf(!"true".equals(saved.get(UserAccess.ALL))
                     && saved.getOrDefault(UserAccess.KEY, "").isBlank());

@@ -41,7 +41,7 @@ public class MattermostClient {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** Предел длины поста Mattermost — 16383 символа; берём с запасом. */
-    static final int MESSAGE_LIMIT = 16_000;
+    public static final int MESSAGE_LIMIT = 16_000;
     private static final String ELLIPSIS = "\n…";
 
     private final AdminSettingsService adminSettings;
@@ -191,6 +191,41 @@ public class MattermostClient {
 
     void forgetUsername(String username, Map<String, String> settings) {
         channelIds.invalidate(cacheKey("username", username, settings));
+    }
+
+    /**
+     * Получает открытые и закрытые каналы бота из всех команд одним запросом.
+     * Для совпадающих имён вызывающий код должен потребовать ID канала.
+     *
+     * @param settings настройки подключения для текущей отправки
+     * @return соответствие имени или ID канала его ID. Пустая строка означает неоднозначное имя
+     * @throws MattermostException если запрос завершился ошибкой или ответ не удалось прочитать
+     */
+    public Map<String, String> channelDirectory(Map<String, String> settings) {
+        var response = get(value(ChannelKeys.MATTERMOST_DOMAIN, settings),
+                value(ChannelKeys.MATTERMOST_TOKEN, settings), "/api/v4/users/me/channels");
+        requireSuccess(response, "список каналов");
+        try {
+            return indexChannels(MAPPER.readTree(response.body()));
+        } catch (java.io.IOException e) {
+            throw new MattermostException("Не удалось прочитать список каналов", e);
+        }
+    }
+
+    /**
+     * Исключает архивные каналы, личные и групповые чаты.
+     * При совпадении имён сохраняет доступ по ID каждого канала.
+     */
+    static Map<String, String> indexChannels(JsonNode channels) {
+        Map<String, String> result = new java.util.HashMap<>();
+        for (var channel : channels) {
+            String type = channel.path("type").asText();
+            if ((!type.equals("O") && !type.equals("P")) || channel.path("delete_at").asLong() != 0) continue;
+            String id = channel.path("id").asText();
+            result.merge(id, id, (a, b) -> a.equals(b) ? a : "");
+            result.merge(channel.path("name").asText(), id, (a, b) -> a.equals(b) ? a : "");
+        }
+        return result;
     }
 
     /** Отправляет сообщение в канал. Бросает {@link MattermostException} при сбое. */

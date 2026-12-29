@@ -36,6 +36,16 @@ public final class DigestRule {
     /** Только для совместимости со старыми правилами. Доставка использует PortalService. */
     @JsonProperty public Map<String, String> portalIds = Map.of();
     @JsonProperty public Map<String, String> templates = Map.of();
+    /** У старых правил отсутствуют настройки доставки. Для них сохраняется личная рассылка. */
+    @JsonProperty public boolean personal = true;
+    /** Разрешает публикацию сводок независимо от личной доставки. */
+    @JsonProperty public boolean channelsEnabled;
+    /** При значении {@code false} плагин берёт каналы каждого проекта из общей карты. */
+    @JsonProperty public boolean manualChannels;
+    /** Общий список для ручного режима. При переходе на карту список сохраняется. */
+    @JsonProperty public List<String> channelNames = List.of();
+    /** Шаблон канала требует {list_of_tasks}. Переменная {digest} подставляет название правила. */
+    @JsonProperty public String channelTemplate = "{list_of_tasks}";
     @JsonProperty public String subject = "";
 
     // При прямом PUT Jackson по умолчанию отбрасывает дробную часть при чтении int.
@@ -60,7 +70,15 @@ public final class DigestRule {
             return "Проверьте число месяца и время";
         if (statuses == null || templates == null || subject == null)
             return "Не заданы параметры рассылки";
-        if (enabled && (recipients == null || !recipients.matches("(assignee|reporter|creator|watchers|customfield_[0-9]+)(,(assignee|reporter|creator|watchers|customfield_[0-9]+))*")))
+        if (enabled && !personal && !channelsEnabled) return "Выберите способ доставки";
+        if (channelNames == null || channelTemplate == null) return "Проверьте настройки каналов";
+        if (channelsEnabled) {
+            if (manualChannels && !DigestChannels.valid(channelNames)) return "Укажите системные имена или ID каналов";
+            if (!channelTemplate.contains("{list_of_tasks}") ||
+                    channelTemplate.replace("{list_of_tasks}", "").replace("{digest}", "").matches("(?s).*\\{[^{}]+}.*"))
+                return "В шаблоне канала укажите {list_of_tasks}. Допускается также {digest}";
+        }
+        if (enabled && personal && (recipients == null || !recipients.matches("(assignee|reporter|creator|watchers|customfield_[0-9]+)(,(assignee|reporter|creator|watchers|customfield_[0-9]+))*")))
             return "Выберите получателей";
         boolean selected = false;
         for (var entry : statuses.entrySet()) {
@@ -70,13 +88,13 @@ public final class DigestRule {
             if (ids.stream().anyMatch(id -> id == null || !id.matches("[0-9]+"))) return "Некорректный ID статуса";
         }
         if (enabled && !selected) return "Выберите проекты и статусы";
-        if (enabled && required == null) return "Выберите обязательный канал";
+        if (enabled && personal && required == null) return "Выберите обязательный канал";
         if (subject.contains("{list_of_tasks}") || !ActionTemplates.unknownPlaceholders(subject, NotificationAction.MONTHLY_SUMMARY).isEmpty())
             return "Проверьте переменные темы письма";
         for (var channel : NotificationChannel.actionChannels()) {
             String body = templates.get(channel.name());
             if (body == null || body.isBlank()) {
-                if (enabled && channel == required) return "Заполните шаблон " + channel;
+                if (enabled && personal && channel == required) return "Заполните шаблон " + channel;
                 continue;
             }
             if (!body.contains("{list_of_tasks}") || !ActionTemplates.unknownPlaceholders(body, NotificationAction.MONTHLY_SUMMARY).isEmpty())

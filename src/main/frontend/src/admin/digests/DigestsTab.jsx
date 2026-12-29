@@ -7,7 +7,7 @@ import { scheduleLabel, createRule } from './rules';
 const row = { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', margin: '12px 0' };
 
 /** Управляет правилами рассылок в выбранном контексте. */
-export default function DigestsTab({ contexts, setContexts, values }) {
+export default function DigestsTab({ contexts, setContexts, values, editMap }) {
   const [contextId, setContextId] = useState(contexts[0]?.id);
   const [open, setOpen] = useState(null);
   const context = contexts.find(c => c.id === contextId);
@@ -34,7 +34,7 @@ export default function DigestsTab({ contexts, setContexts, values }) {
   return (
     <fieldset className="in-section">
       <legend>Рассылки по расписанию</legend>
-      <p>Каждое правило формирует отдельный персональный список. Получатель видит только доступные ему задачи. Делегирование не применяется.</p>
+      <p>Правило может отправлять личные списки и сводки в каналы Mattermost. В личный список входят только доступные получателю задачи. Делегирование не применяется.</p>
       <p>После восстановления Jira плагин отправит одну актуальную сводку по каждому правилу с пропущенными запусками. При ошибке предусмотрено до шести попыток.</p>
       <p>Последний запуск правил на момент загрузки страницы — {values['digest.lastResult'] || 'нет данных'}.</p>
       <div style={row}>
@@ -58,7 +58,7 @@ export default function DigestsTab({ contexts, setContexts, values }) {
             <span className={'in-action-state' + (rule.enabled ? ' in-on' : '')}>{rule.enabled ? 'включена' : 'выключена'}</span>
           </summary>
           {open === index && rule.id && <DigestHistory key={rule.id} ruleId={rule.id} />}
-          {open === index && <RuleEditor rule={rule} selected={selected} values={values}
+          {open === index && <RuleEditor editMap={editMap} rule={rule} selected={selected} values={values}
             patch={patch => update(rules.map((item, i) => i === index ? { ...item, ...patch } : item))}
             copy={() => add({ ...rule, id: undefined, activeFrom: undefined, name: rule.name + ' (копия)', enabled: false })}
             remove={() => {

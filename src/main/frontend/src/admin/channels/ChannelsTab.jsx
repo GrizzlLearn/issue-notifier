@@ -1,10 +1,11 @@
 import React from 'react';
 import { SECTIONS } from './sections';
+import DigestChannelMap from './DigestChannelMap';
 import ChannelCard from './ChannelCard';
 import TelegramCoverage from './TelegramCoverage';
 
 /** Настраивает доступные каналы и обязательный канал доставки. */
-export default function ChannelsTab({ values, setValue, checks, setChecks }) {
+export default function ChannelsTab({ values, setValue, checks, setChecks, minimum }) {
   // Список обязательных каналов зависит от ещё не сохранённых переключателей.
   // Если прежний канал выключили, показываем приглашение выбрать другой.
   const enabled = SECTIONS.filter(s => values[s.channel.toLowerCase() + '.enabled'] === 'true');
@@ -29,6 +30,7 @@ export default function ChannelsTab({ values, setValue, checks, setChecks }) {
         <ChannelCard key={section.channel} section={section} values={values} setValue={setValue}
                      check={checks[section.channel]} setChecks={setChecks} />
       ))}
+      <DigestChannelMap values={values} setValue={setValue} minimum={minimum} />
     </div>
   );
 }

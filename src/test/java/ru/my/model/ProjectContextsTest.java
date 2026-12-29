@@ -15,10 +15,32 @@ import static org.junit.Assert.assertTrue;
 public class ProjectContextsTest {
 
     @Test
+    public void channelOnlyRuleRoundTrip() {
+        var rule = new DigestRule();
+        assertTrue(rule.personal);
+        assertFalse(rule.channelsEnabled);
+        rule.name = "Сводка";
+        rule.personal = false;
+        rule.enabled = rule.channelsEnabled = rule.manualChannels = true;
+        rule.recipients = "";
+        rule.statuses = Map.of("A", Set.of("1"));
+        rule.channelNames = List.of("one", "two", "one");
+        assertNull(rule.error(null));
+        var context = new ProjectContext("a1", "Test", Set.of("A"), Set.of(), Map.of(), Map.of(),
+                Map.of(), List.of(rule));
+        var saved = ProjectContexts.parse(ProjectContexts.format(List.of(context))).get(0).digests().get(0);
+        assertFalse(saved.personal);
+        assertEquals(2, DigestChannels.parse(Map.of()).required(saved));
+        saved.channelTemplate = "{recipient} {list_of_tasks}";
+        assertNotNull(saved.error(null));
+    }
+
+    @Test
     public void fractionalCommentHoursAreNotRoundedByJackson() throws Exception {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var rule = mapper.readValue("{\"name\":\"Test\",\"commentHours\":1.5}", DigestRule.class);
-        assertTrue(rule.error(NotificationChannel.EMAIL).contains("часов"));
+        assertEquals("Укажите положительное целое число часов для проверки комментариев",
+                rule.error(NotificationChannel.EMAIL));
         rule.commentHours = 12;
         assertEquals(12, mapper.readTree(mapper.writeValueAsString(rule)).get("commentHours").asInt());
     }
@@ -30,7 +52,8 @@ public class ProjectContextsTest {
         rule.missingComment = true;
         rule.enabled = true;
         rule.commentHours = 0;
-        assertTrue(rule.error(NotificationChannel.EMAIL).contains("часов"));
+        assertEquals("Укажите положительное целое число часов для проверки комментариев",
+                rule.error(NotificationChannel.EMAIL));
         rule.commentHours = 37;
         assertEquals("Выберите проекты и статусы", rule.error(NotificationChannel.EMAIL));
         var context = new ProjectContext("a1", "Test", Set.of("A"), Set.of(), Map.of(), Map.of(),

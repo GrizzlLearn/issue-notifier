@@ -7,6 +7,15 @@ import static org.junit.Assert.*;
 public class MattermostClientTest {
 
     @Test
+    public void duplicateNamesRequireIdAndDirectChannelsAreExcluded() throws Exception {
+        var channels = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                [{"type":"O","name":"support","id":"a"},{"type":"P","name":"support","id":"b"},
+                 {"type":"D","id":"d"},{"type":"O","id":"e","delete_at":10}]
+                """);
+        assertEquals(java.util.Map.of("a", "a", "b", "b", "support", ""), MattermostClient.indexChannels(channels));
+    }
+
+    @Test
     public void extractIdFindsFirstIdField() {
         String json = "{\"id\":\"abc123\",\"name\":\"test\"}";
         assertEquals("abc123", MattermostClient.extractId(json));

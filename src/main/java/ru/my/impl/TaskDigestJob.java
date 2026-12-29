@@ -50,7 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Персональные списки задач. Каждое расписание выполняется на одной ноде Jira. */
+/** Личные списки задач и сводки для каналов Mattermost. Каждое расписание выполняется на одной ноде Jira. */
 @Named
 public class TaskDigestJob implements JobRunner {
     private static final Logger log = LoggerFactory.getLogger(TaskDigestJob.class);
@@ -75,6 +75,7 @@ public class TaskDigestJob implements JobRunner {
     private final DigestJournal journal;
     private final TaskDigestDelivery delivery;
     private final JsmAccess jsm;
+    private final ChannelDigestDelivery channels;
 
     @Inject
     public TaskDigestJob(@ComponentImport SchedulerService scheduler, @ComponentImport TimeZoneManager zones,
@@ -83,7 +84,8 @@ public class TaskDigestJob implements JobRunner {
                          @ComponentImport ApplicationProperties properties, AdminSettingsService settings,
                          TaskDigestDelivery delivery, @ComponentImport ProjectManager projects,
                          @ComponentImport WatcherManager watchers, @ComponentImport CustomFieldManager fields,
-                         DigestJournal journal, JsmAccess jsm) {
+                         DigestJournal journal, JsmAccess jsm, ChannelDigestDelivery channels) {
+        this.channels = channels;
         this.jsm = jsm;
         this.journal = journal;
         this.watchers = watchers;
@@ -221,9 +223,17 @@ public class TaskDigestJob implements JobRunner {
     private record RecipientLink(ApplicationUser user, boolean portal) {}
     private record Digest(ApplicationUser user, Map<Long, String> rows) {}
 
+    /**
+     * Проверяет принадлежность проектов контексту на момент запуска.
+     * Сначала собирает задачи всех проектов, чтобы общий канал получил одну сводку.
+     * При сбое Mattermost продолжает личную рассылку.
+     *
+     * @return число ошибок сбора и доставки для журнала запуска
+     */
     private int collect(JobRunnerRequest request, DigestRule rule, ProjectContext context,
                         List<ProjectContext> contexts, DigestJournal.Progress progress) {
         int errors = 0;
+        Map<String, Map<Long, String>> channelRows = new LinkedHashMap<>();
         Map<String, Digest> digests = new LinkedHashMap<>();
         for (var entry : rule.statuses.entrySet()) {
             if (request.isCancellationRequested()) return errors;
@@ -235,10 +245,19 @@ public class TaskDigestJob implements JobRunner {
                 var category = project.getProjectCategoryObject();
                 // Проект мог перейти в другой контекст после сохранения настроек.
                 if (ProjectContexts.resolve(contexts, key, category == null ? null : category.getId()) != context) continue;
-                errors += collectProject(request, rule, project, entry.getValue(), digests);
+                errors += collectProject(request, rule, project, entry.getValue(), digests,
+                        rule.channelsEnabled ? channelRows.computeIfAbsent(key, ignored -> new LinkedHashMap<>()) : null);
             } catch (Exception e) {
                 errors++;
                 log.warn("{}: ошибка проекта {}: {}", rule.name, key, NotificationErrors.summarize(e));
+            }
+        }
+        if (!channelRows.isEmpty() && !request.isCancellationRequested()) {
+            try {
+                errors += channels.send(rule, channelRows, progress, request::isCancellationRequested);
+            } catch (RuntimeException e) {
+                errors++;
+                log.warn("{}: ошибка каналов Mattermost: {}", rule.name, NotificationErrors.summarize(e));
             }
         }
         for (Digest digest : digests.values()) {
@@ -255,28 +274,38 @@ public class TaskDigestJob implements JobRunner {
         return errors;
     }
 
+    /**
+     * Отбирает задачи проекта по статусам и условию о комментариях исполнителя.
+     * Поиск выполняется без сессии пользователя. Для личного списка метод проверяет
+     * право получателя на просмотр задачи. В канал попадают только задачи без уровня
+     * безопасности. Права участников канала в Jira метод не проверяет.
+     *
+     * @param digests личные списки по ключу пользователя, общие для всех проектов правила
+     * @param channelRows строки текущего проекта по ID задачи или {@code null}, если каналы выключены
+     */
     private int collectProject(JobRunnerRequest request, DigestRule rule, Project project,
-                               Set<String> statuses, Map<String, Digest> digests) throws Exception {
+                               Set<String> statuses, Map<String, Digest> digests,
+                               Map<Long, String> channelRows) throws Exception {
         Long projectId = project.getId();
-        if (rule.recipients == null || rule.recipients.isBlank()) return 0;
+        if (channelRows == null && (rule.recipients == null || rule.recipients.isBlank())) return 0;
         if (statuses.isEmpty() || statuses.stream().anyMatch(id -> !id.matches("[0-9]+"))) {
             throw new IllegalArgumentException("Проверьте статусы");
         }
         String filter = "project = " + projectId + " AND status IN (" + String.join(",", statuses) + ")";
         if (rule.missingComment) filter += " AND assignee IS NOT EMPTY";
-        else if ("reporter".equals(rule.recipients)) filter += " AND reporter IS NOT EMPTY";
+        else if (channelRows == null && "reporter".equals(rule.recipients)) filter += " AND reporter IS NOT EMPTY";
         filter += " ORDER BY key ASC";
         var query = parser.parseQuery(filter);
         String baseUrl = properties.getBaseUrl(UrlMode.CANONICAL);
         String jiraUrl = baseUrl + "/browse/";
         // Только на время обработки этого проекта. У разных получателей доступ к порталу различается.
         Map<String, String> portalLinks = new LinkedHashMap<>();
-        String[] sources = rule.recipients.split(",");
+        String[] sources = rule.personal ? rule.recipients.split(",") : new String[0];
         Instant now = request.getStartTime().toInstant();
         int errors = 0;
         for (int offset = 0; ; offset += PAGE_SIZE) {
             if (request.isCancellationRequested()) return errors;
-            // Поиск без сессии. До включения каждой строки проверяем доступ самого получателя.
+            // Поиск без сессии. Для личных списков проверяем права каждого получателя.
             var page = search.searchOverrideSecurity(null, query, new PagerFilter<>(offset, PAGE_SIZE));
             for (Issue issue : page.getResults()) {
                 if (!projectId.equals(issue.getProjectId()) || !statuses.contains(issue.getStatusId())) continue;
@@ -286,6 +315,10 @@ public class TaskDigestJob implements JobRunner {
                         if (assignee == null || hasRecentComment(comments.getComments(issue), assignee.getKey(), now, rule.commentHours)) continue;
                     }
                     String prefix = issue.getKey() + " " + issue.getSummary().replaceAll("\\R", " ") + " — ";
+                    // Участники канала могут не иметь доступа к защищённым задачам.
+                    if (channelRows != null && issue.getSecurityLevelId() == null)
+                        channelRows.put(issue.getId(), prefix + jiraUrl + issue.getKey());
+                    if (!rule.personal) continue;
                     // Один пользователь может быть автором и исполнителем. Портал имеет приоритет в рамках задачи.
                     Map<String, RecipientLink> links = new LinkedHashMap<>();
                     for (String source : sources) {

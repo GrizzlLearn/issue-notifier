@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getAdminSettings, saveAdminSettings, getContexts, saveContexts } from '../api';
 import { DEFAULT_CONTEXT, validCommentHours } from './adminData';
 import { SECTIONS } from './channels/sections';
+import { LIMIT, MAP, requiredLimit } from './channels/digestChannels';
 import ChannelsTab from './channels/ChannelsTab';
 import { templateErrors, buildPayload } from './settingsPayload';
 import TestingTab from './TestingTab';
@@ -70,7 +71,10 @@ export default function AdminApp() {
     };
   }, [attempt]);
 
-  const payload = buildPayload(values, saved);
+  const minimum = requiredLimit(contexts, JSON.parse(values[MAP] || '{}'));
+  const adjusted = Number(values[LIMIT] ?? 5) < minimum && Number(values[LIMIT]) > 0
+    ? { ...values, [LIMIT]: String(minimum) } : values;
+  const payload = buildPayload(adjusted, saved);
   // Обычные настройки отправляем по изменённым ключам. Контексты сохраняем целиком,
   // поэтому учитываем и вложенные правки, например смену получателя рассылки.
   const contextsDirty = JSON.stringify(contexts) !== savedContexts;
@@ -148,7 +152,7 @@ export default function AdminApp() {
       }
       // секреты сервер обратно не отдаёт: помечаем их установленными и чистим поля,
       // иначе введённый токен ушёл бы ещё раз при следующем сохранении
-      const next = { ...values };
+      const next = { ...adjusted };
       Object.keys(values).filter(k => k.endsWith('.isSet')).forEach(isSetKey => {
         const secretKey = isSetKey.slice(0, -'.isSet'.length);
         if (values[secretKey]) { next[isSetKey] = 'true'; next[secretKey] = ''; }
@@ -236,7 +240,10 @@ export default function AdminApp() {
           aria-labelledby={`in-admin-tab-${tab}`}
         >
           <TabBoundary key={tab}>
-            {tab === 'digests' && <DigestsTab contexts={contexts} setContexts={setContexts} values={values} />}
+            {tab === 'digests' && <DigestsTab editMap={() => {
+              setTab('channels');
+              requestAnimationFrame(() => document.getElementById('digest-map')?.scrollIntoView());
+            }} contexts={contexts} setContexts={setContexts} values={values} />}
             {tab === 'actions' && (
               <ActionsTab values={values} setValue={setValue} contexts={contexts}
                           setContexts={setContexts} errors={errors} />
@@ -248,7 +255,7 @@ export default function AdminApp() {
             {tab === 'testing' && <TestingTab values={values} setValue={setValue} />}
             {tab === 'diagnostics' && <DiagnosticsTab values={values} setValue={setValue} />}
             {tab === 'channels' && (
-              <ChannelsTab values={values} setValue={setValue}
+              <ChannelsTab minimum={minimum} values={values} setValue={setValue}
                            checks={checks} setChecks={setChecks} />
             )}
           </TabBoundary>

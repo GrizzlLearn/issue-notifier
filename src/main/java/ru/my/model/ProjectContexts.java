@@ -170,6 +170,11 @@ public final class ProjectContexts {
             var rule = MAPPER.convertValue(item, DigestRule.class);
             if (raw.get("digestIdentity") instanceof List<?> ids && rules.size() < ids.size()
                     && ids.get(rules.size()) instanceof Map<?, ?> identity) {
+                if (identity.get("delivery") instanceof Map<?, ?> delivery) {
+                    var merged = (com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.valueToTree(rule);
+                    merged.setAll((com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.valueToTree(delivery));
+                    rule = MAPPER.convertValue(merged, DigestRule.class);
+                }
                 rule.id = str(identity.get("id"));
                 if (identity.get("activeFrom") instanceof Number time) rule.activeFrom = time.longValue();
                 if (identity.get("commentHours") instanceof Number hours) rule.commentHours = hours.intValue();
@@ -254,9 +259,12 @@ public final class ProjectContexts {
             for (var rule : context.digests()) {
                 com.fasterxml.jackson.databind.node.ObjectNode data = MAPPER.valueToTree(rule);
                 data.remove(List.of("id", "activeFrom", "commentHours"));
+                var delivery = MAPPER.createObjectNode();
+                for (String key : List.of("personal", "channelsEnabled", "manualChannels", "channelNames", "channelTemplate"))
+                    delivery.set(key, data.remove(key));
                 rules.add(data);
                 identities.add(Map.of("id", str(rule.id), "activeFrom", rule.activeFrom,
-                        "commentHours", rule.commentHours));
+                        "commentHours", rule.commentHours, "delivery", delivery));
             }
             raw.put("digests", rules);
             raw.put("digestIdentity", identities);

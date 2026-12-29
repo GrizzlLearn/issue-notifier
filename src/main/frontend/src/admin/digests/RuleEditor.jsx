@@ -1,5 +1,6 @@
 import React from 'react';
 import { PAGE_DATA, PROJECT_LABELS, hintStyle, validCommentHours, selectedProjectStatuses } from '../adminData';
+import ChannelOptions from './ChannelOptions';
 import ProjectStatusesField from '../recipients/ProjectStatusesField';
 import { portalSources } from '../recipients/recipientUtils';
 import RecipientLinks from '../recipients/RecipientLinks';
@@ -10,7 +11,7 @@ import TemplateFields, { activeChannels } from '../templates/TemplateFields';
 const row = { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', margin: '12px 0' };
 
 /** Редактирует расписание, получателей и шаблоны одной рассылки. */
-export default function RuleEditor({ rule, patch, selected, values, remove, copy }) {
+export default function RuleEditor({ rule, patch, selected, values, remove, copy, editMap }) {
   // Все расписания используют один набор полей шаблона. Периодичность берём
   // из правила, поэтому выбор monthlySummary здесь не задаёт частоту отправки.
   const action = PAGE_DATA.actions.find(a => a.key === 'monthlySummary');
@@ -86,14 +87,17 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
         <div style={hintStyle}>
           {rule.missingComment
             ? 'Среди задач в выбранных статусах проверяются публичные и внутренние комментарии текущего исполнителя за указанный период. Задачи без исполнителя пропускаются.'
-            : 'В рассылку попадут все доступные получателю задачи в выбранных статусах.'}
+            : 'Плагин отберёт задачи в выбранных статусах.'}
         </div>
       </fieldset>
+      <ChannelOptions rule={rule} patch={patch} values={values} selected={selected} editMap={editMap} />
+      {rule.personal !== false && <>
       <RecipientsField raw={rule.recipients} projects={activeProjects.length ? activeProjects : selected}
         onChange={recipients => patch({ recipients, portalRecipients: portalSources({ ...rule, recipients }) })} />
       <RecipientLinks rule={rule} patch={patch} projects={activeProjects.length ? activeProjects : selected} />
       <TemplateFields digest action={action} channels={liveChannels} prefix="digest"
         values={templateValues} setValue={updateTemplate} />
+      </>}
       <div style={row}>
         <button type="button" className="aui-button" onClick={copy}>Создать копию</button>
         <button type="button" className="aui-button aui-button-link" onClick={remove}>Удалить рассылку</button>

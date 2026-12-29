@@ -69,6 +69,22 @@ public class AdminSettingsResourceTest {
     }
 
     @Test
+    public void raisesLimitInSameUpdateAsChannelMap() {
+        var updates = new java.util.HashMap<String, String>();
+        updates.put("digest.channelMap", """
+                {"A":["a","b","c"],"B":["c","d","e","f"]}
+                """);
+        var saved = Map.of("contexts", """
+                [{"id":"default","digests":[{"name":"Test","channelsEnabled":true,
+                "personal":false,"enabled":true,"statuses":{"A":["1"],"B":["2"]}}]}]
+                """);
+        when(adminSettingsService.setAllIfUnchanged(anyMap(), anyMap())).thenReturn(true);
+        assertEquals(204, AdminSettingsResource.storeValidated(adminSettingsService, saved, updates).getStatus());
+        assertEquals("6", updates.get("digest.channelLimit"));
+        verify(adminSettingsService).setAllIfUnchanged(anyMap(), eq(updates));
+    }
+
+    @Test
     public void mentionRequiresBothTemplatesInSameSave() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
         when(adminSettingsService.get("mattermost.enabled", "false")).thenReturn("true");

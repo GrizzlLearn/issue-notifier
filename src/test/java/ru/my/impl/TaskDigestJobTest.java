@@ -43,6 +43,7 @@ public class TaskDigestJobTest {
     private final Instant now = Instant.parse("2026-12-01T07:00:00Z");
     private final ApplicationUser user = mock(ApplicationUser.class);
     private final CommentManager comments = mock(CommentManager.class);
+    private final ChannelDigestDelivery channels = mock(ChannelDigestDelivery.class);
     private final TaskDigestDelivery delivery = mock(TaskDigestDelivery.class);
     private final PermissionManager permissions = mock(PermissionManager.class);
     private final SearchService search = mock(SearchService.class);
@@ -78,6 +79,7 @@ public class TaskDigestJobTest {
     private Issue issue(String key, boolean visible) {
         Issue issue = mock(Issue.class);
         when(issue.getProjectId()).thenReturn(123L);
+        when(issue.getSecurityLevelId()).thenReturn(null);
         when(issue.getKey()).thenReturn(key);
         when(issue.getId()).thenReturn(Long.parseLong(key.substring(4)));
         when(issue.getStatusId()).thenReturn("11");
@@ -125,8 +127,23 @@ public class TaskDigestJobTest {
         when(journal.begin(anyString(), any(), any())).thenReturn(new DigestJournal.Claim(mock(ru.my.ao.DigestRunEntity.class), false));
         var progress = progress();
         when(journal.progress(any())).thenReturn(progress);
-        new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings, delivery, projects, null, null, journal, jsm)
+        new TaskDigestJob(null, zones, search, parser, permissions, comments, properties, settings, delivery, projects, null, null, journal, jsm, channels)
                 .runJob(request);
+    }
+
+    @Test
+    public void channelOnlySkipsSecuredIssuesWithoutResolvingPersonalRecipients() throws Exception {
+        var rule = new DigestRule();
+        rule.enabled = rule.channelsEnabled = true;
+        rule.personal = false;
+        rule.recipients = "";
+        rule.statuses = Map.of("ABC", Set.of("11"));
+        var secured = issue("ABC-2", true);
+        when(secured.getSecurityLevelId()).thenReturn(123L);
+        run(MONTHLY_SUMMARY, List.of(issue("ABC-1", true), secured), false, rule);
+        verify(channels).send(any(), eq(Map.of("ABC", Map.of(
+                1L, "ABC-1 Тема — https://jira/browse/ABC-1"))), any(), any());
+        verifyNoInteractions(delivery);
     }
 
     @Test

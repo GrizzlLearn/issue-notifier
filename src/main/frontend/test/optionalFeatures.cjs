@@ -172,3 +172,10 @@ assert.match(editor({ ...daily, commentHours: undefined }), /value="24"/);
 assert.match(editor({ ...daily, commentHours: 37 }), /value="37"/);
 assert.match(editor({ ...daily, commentHours: 0 }), /положительное целое число часов/);
 assert.doesNotMatch(editor(monthly), /Период проверки/);
+
+const { requiredLimit } = load('admin/channels/digestChannels');
+const channelOnly = { ...daily, personal: false, channelsEnabled: true, statuses: { A: ['1'], B: ['2'], C: [] } };
+assert.equal(requiredLimit([{ digests: [channelOnly] }], { A: ['a', 'b', 'c'], B: ['b', 'd', 'e', 'f'], C: ['g'] }), 6);
+assert.match(editor(channelOnly), /Шаблон сообщения в каналы/);
+assert.match(editor(channelOnly), /Изменить карту каналов/);
+assert.doesNotMatch(editor(daily), /Шаблон сообщения в каналы/);
