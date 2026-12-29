@@ -11,13 +11,22 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-/** Список отправителей собирает Spring. REST-контейнер Jira получает готовый реестр. */
+/**
+ * Передаёт REST-ресурсам отправителей, которые собрал Spring. Ресурс выбирает канал из готового реестра
+ * без повторного поиска компонентов.
+ */
 @Named
 public class NotificationSenderRegistry {
     private static final Logger log = LoggerFactory.getLogger(NotificationSenderRegistry.class);
 
     private final Map<NotificationChannel, NotificationSender> byChannel;
 
+    /**
+     * Собирает отправителей по каналу при запуске плагина. Если канал зарегистрирован повторно,
+     * сообщает о конфликте через журнал.
+     *
+     * @param senders доступные отправщики уведомлений
+     */
     @Inject
     public NotificationSenderRegistry(List<NotificationSender> senders) {
         Map<NotificationChannel, NotificationSender> map = new EnumMap<>(NotificationChannel.class);
@@ -31,6 +40,12 @@ public class NotificationSenderRegistry {
         byChannel = Map.copyOf(map);
     }
 
+    /**
+     * Предоставляет зарегистрированных отправщиков для выбора по каналу без повторного обхода
+     * компонентов.
+     *
+     * @return соответствие каналов их отправщикам
+     */
     public Map<NotificationChannel, NotificationSender> byChannel() {
         return byChannel;
     }

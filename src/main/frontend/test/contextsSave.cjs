@@ -1,9 +1,14 @@
+// Проверяем сохранение общей формы и списка контекстов. Версия должна относиться к тем данным, на
+// основании которых администратор подготовил правки.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const read = file => fs.readFileSync(path.join(__dirname, '../src', file), 'utf8');
 
+/**
+ * @returns {Promise<void>} завершается после выполнения проверок
+ */
 async function main() {
   const requests = [];
   let status = 200;
@@ -45,6 +50,10 @@ async function main() {
   assert.deepEqual(Object.keys(validation.templateErrors(values, complete)), []);
   assert.deepEqual(Object.keys(validation.templateErrors({ ...values, ...complete.templates }, context)), ['main', 'short']);
   const handler = app.slice(app.indexOf('  async function handleSave()'), app.indexOf('  function setValue('));
+  /**
+   * @param conflict имитировать ли конфликт версий настроек
+   * @returns {Promise<void>} завершается после проверки сценария сохранения
+   */
   async function scenario(conflict) {
     const events = [];
     const state = {

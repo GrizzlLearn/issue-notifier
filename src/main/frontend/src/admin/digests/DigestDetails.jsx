@@ -4,13 +4,26 @@ import DigestIssueCheck from './DigestIssueCheck';
 
 const channels = { EMAIL: 'Email', TELEGRAM: 'Telegram', MATTERMOST: 'Mattermost' };
 
+/**
+ * @param row запись о доставке из журнала запуска
+ * @returns подпись получателя со способом доставки
+ */
 function target(row) {
   const channel = /^mm-(channel|name):/.test(row.recipient);
   const name = row.recipient.replace(/^mm-(channel|name):/, '');
   return (channel ? 'Канал ' : 'Пользователь ') + name + ' · ' + (channels[row.channel] || row.channel);
 }
 
-/** Подтверждённые части и сбои отображаются отдельно, в том числе после ручного повтора. */
+/**
+ * Показываем подтверждения отдельно от ошибок. Успешная ручная попытка не должна скрывать причину
+ * исходного сбоя.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.rows записи о доставке для выбранного запуска
+ * @param props.retry обработчик повтора отдельной доставки
+ * @param props.busy признак выполнения запроса
+ * @returns {React.ReactNode} список доставок с возможностью повтора
+ */
 export function DeliveryList({ rows, retry, busy }) {
   if (!rows.length) return <p>Записей об отправке нет.</p>;
   return <div className="in-digest-deliveries">
@@ -30,6 +43,12 @@ export function DeliveryList({ rows, retry, busy }) {
   </div>;
 }
 
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.ruleId идентификатор правила рассылки
+ * @param props.runId идентификатор запуска в истории правила
+ * @returns {React.ReactNode} подробности выбранного запуска
+ */
 export default function DigestDetails({ ruleId, runId }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
@@ -46,6 +65,10 @@ export default function DigestDetails({ ruleId, runId }) {
     return () => controller.abort();
   }, [ruleId, runId, refresh]);
 
+  /**
+   * @param row запись о неудачной доставке для повтора
+   * @returns {Promise<void>} завершается после обработки запроса на повтор
+   */
   async function retry(row) {
     if (busy || !window.confirm(target(row) + '\nПовторить отправку только недоставленных задач? ' +
       'Плагин применит текущие сохранённые настройки и права.')) return;

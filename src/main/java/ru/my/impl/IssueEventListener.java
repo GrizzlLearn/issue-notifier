@@ -37,7 +37,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Сохраняет снимки событий в БД; очередь восстанавливает незавершённую рассылку. */
+/**
+ * Сохраняет данные события до возврата управления Jira. Очередь может продолжить обработку после
+ * перезапуска, когда исходный объект события уже недоступен.
+ */
 @Named
 public class IssueEventListener {
     private static final Logger log = LoggerFactory.getLogger(IssueEventListener.class);
@@ -52,6 +55,20 @@ public class IssueEventListener {
     private final AdminSettingsService adminSettingsService;
     private final JsonEntityPropertyManager entityProperties;
 
+    /**
+     * Связывает события Jira с очередью. При приёме сохраняет снимок, а для обработки загружает
+     * актуальные сведения о задаче и пользователях.
+     *
+     * @param eventPublisher служба регистрации слушателей событий Jira
+     * @param queue очередь событий с сохранением подтверждений
+     * @param issueManager служба загрузки задач Jira
+     * @param userManager служба поиска профилей Jira по ключу и логину
+     * @param applicationProperties параметры Jira для построения ссылок на задачи
+     * @param entityProperties доступ к свойствам комментариев Service Desk
+     * @param notificationService служба выбора получателей и доставки уведомлений
+     * @param adminSettingsService общие настройки плагина и каналов доставки
+     * @param intakeDiagnostics счётчики ошибок до записи события в очередь
+     */
     @Inject
     public IssueEventListener(@ComponentImport EventPublisher eventPublisher,
                               PersistentNotificationQueue queue,
@@ -73,6 +90,10 @@ public class IssueEventListener {
         this.adminSettingsService = adminSettingsService;
     }
 
+    /**
+     * Запускает обработку очереди до подписки на события Jira. К моменту поступления первого
+     * события очередь уже знает, как обработать его содержимое.
+     */
     @PostConstruct
     public void init() {
         try {
@@ -86,9 +107,10 @@ public class IssueEventListener {
     }
 
     /**
-     * Ошибка здесь уходит в диспетчер событий Jira и мешает другим слушателям,
-     * поэтому разбор события обёрнут целиком. Ошибки обработки сохранённого
-     * события передаются очереди для повторной попытки.
+     * Изолирует ошибки приёма от остальных слушателей Jira. Пока событие не записано, очередь не может
+     * его повторить. После записи за повторные попытки отвечает обработчик очереди.
+     *
+     * @param event исходное событие Jira
      */
     @EventListener
     public void onIssueEvent(IssueEvent event) {
@@ -101,10 +123,15 @@ public class IssueEventListener {
         }
     }
 
+    /**
+     * Проверяет тип события и настройки до обращения к очереди. Для отложенной обработки сохраняет
+     * значения, доступные в момент события.
+     *
+     * @param event исходное событие Jira
+     */
     private void handleIssueEvent(IssueEvent event) {
-        // bulk-операция или workflow-функция с отключёнными уведомлениями: Jira
-        // просит не рассылать, и это относится и к нашим каналам, иначе галка
-        // «без уведомлений» в массовой правке ничего не значит
+        // Jira позволяет отключить уведомления при массовом изменении и переходе по процессу. Учитываем
+        // этот выбор до постановки события в очередь, чтобы он действовал и для дополнительных каналов.
         if (!event.isSendMail()) {
             if (event.getComment() != null) {
                 log.info("Задача {}: комментарий {} пропущен, Jira передала sendMail=false",
@@ -119,7 +146,8 @@ public class IssueEventListener {
         if (UserAccess.disabled(adminSettingsService)) return;
         Issue issue = event.getIssue();
         ApplicationUser author = event.getUser();
-        // Сохраняются только значения: объект события не должен утекать в рабочий поток.
+        // Копируем значения, необходимые для рассылки. Рабочий поток может получить задание уже после
+        // завершения обработки события в Jira.
         Long typeId = event.getEventTypeId();
 
         Comment comment = event.getComment();
@@ -161,27 +189,56 @@ public class IssueEventListener {
         }
     }
 
+    /**
+     * Проверяет общий переключатель действия до выбора правил конкретного проекта.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @return {@code true}, если действие доступно на уровне установки
+     */
     private boolean enabled(NotificationAction action) {
         return AdminSettingsService.actionEnabled(adminSettingsService, action);
     }
 
+    /**
+     * Определяет, нужно ли учитывать наблюдателей при обработке очередного изменения.
+     *
+     * @return {@code true}, если включена рассылка об изменениях полей
+     */
     private boolean watchersEnabled() {
         return Boolean.parseBoolean(adminSettingsService.get(ActionTemplates.WATCHERS_ENABLED_KEY, "false"));
     }
 
+    /**
+     * Проверяет, нужно ли сохранить событие ради назначения, закрытия или уведомления наблюдателей.
+     *
+     * @param diff изменения полей на момент события
+     * @return {@code true}, если изменения могут привести к отправке
+     */
     private boolean needsFieldDelivery(DiffResult diff) {
         return watchersEnabled()
                 || (changeOf(diff, "assignee") != null && enabled(NotificationAction.ASSIGNED))
                 || (changeOf(diff, "status") != null && enabled(NotificationAction.CLOSED));
     }
 
+    /**
+     * Определяет, есть ли хотя бы один повод сохранить комментарий в очереди. При разделении
+     * комментариев JSM учитывает оба варианта видимости. Точный вариант будет известен после
+     * завершения транзакции Jira.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param comment комментарий события для проверки доступа
+     * @param typeId идентификатор типа события Jira
+     * @return {@code true}, если одно из действующих правил может потребовать отправки
+     */
     private boolean needsCommentDelivery(Issue issue, Comment comment, Long typeId) {
-        // Для правки наличие новых упоминаний уже проверено в handleIssueEvent.
+        // При изменении комментария слушатель уже проверил наличие новых упоминаний. Повторно
+        // обрабатывать прежних адресатов не нужно.
         boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(typeId);
         boolean mention = edited || MentionParser.hasMention(comment.getBody());
         var context = NotificationServiceImpl.contextOf(issue, adminSettingsService);
         if (context.separateJsm() && JsmAccess.isServiceDesk(issue)) {
-            // До фиксации транзакции свойство видимости может ещё отсутствовать.
+            // До завершения транзакции Jira свойство видимости может отсутствовать. По этому
+            // промежуточному состоянию нельзя определять доступ к комментарию.
             return (mention && (context.isEnabled(NotificationAction.EXTERNAL_MENTION)
                     || context.isEnabled(NotificationAction.INTERNAL_MENTION)))
                     || (!edited && (context.isEnabled(NotificationAction.EXTERNAL_COMMENT)
@@ -192,6 +249,16 @@ public class IssueEventListener {
                 || (ordinary && context.isEnabled(NotificationAction.COMMENT_ADDED));
     }
 
+    /**
+     * Восстанавливает событие и проверяет, существует ли задача. Ветка комментариев обрабатывает
+     * упоминания отдельно. Для полей сначала проверяем назначение, затем закрытие и только после
+     * этого оповещаем оставшихся наблюдателей. Ошибки передаются очереди после завершения всех шагов.
+     *
+     * @param payload снимок события Jira в формате JSON
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     * @throws ru.my.model.CorruptQueuedDataException если в снимке нет задачи или его невозможно
+     *     прочитать
+     */
     public void processQueuedEvent(String payload, DeliveryProgress progress) {
         QueuedIssueEvent event;
         try {
@@ -212,8 +279,8 @@ public class IssueEventListener {
         }
         DiffResult diff = event.diff();
         if (!diff.isEmpty()) {
-            // шаги изолированы: сбой в уведомлении о назначении не должен стоить
-            // уведомления о закрытии и рассылки наблюдателям
+            // Одно изменение может одновременно назначить исполнителя и закрыть задачу. Выполняем каждый
+            // шаг отдельно, чтобы ошибка первого не помешала остальным отправкам.
             List<ApplicationUser> notified = new ArrayList<>();
             DiffResult.FieldChange assigneeChange = changeOf(diff, "assignee");
             if (assigneeChange != null && enabled(NotificationAction.ASSIGNED)) {
@@ -237,11 +304,20 @@ public class IssueEventListener {
         rethrow(failures);
     }
 
-    /** Один получатель получает либо упоминание, либо уведомление о новом комментарии. */
+    /**
+     * Сначала учитываем упоминания. Если пользователь уже получил такое сообщение, исключаем его из
+     * рассылки о новом комментарии.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param author инициатор события или {@code null}, если он неизвестен
+     * @param event сохранённая версия события с исходным текстом и упоминаниями
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     */
     private void processComment(Issue issue, ApplicationUser author, QueuedIssueEvent event, DeliveryProgress progress) {
         Long commentId = event.commentId();
         boolean edited = EventType.ISSUE_COMMENT_EDITED_ID.equals(event.typeId());
-        // свойство комментария — запрос в БД, поэтому читается в рабочем потоке
+        // Для чтения свойства нужен запрос к базе. Выполняем его в рабочем потоке, чтобы не задерживать
+        // обработку события в Jira.
         boolean internal = CommentVisibility.isServiceDeskInternal(commentId, entityProperties);
         var context = NotificationServiceImpl.contextOf(issue, adminSettingsService);
         boolean split = context.separateJsm() && JsmAccess.isServiceDesk(issue);
@@ -289,6 +365,12 @@ public class IssueEventListener {
      * Внутренний комментарий Service Desk виден только команде — уведомляем
      * исполнителя. Делегирование к такому комментарию не применяется: этим
      * занимается {@link CommentScope#blocksDelegation()}.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param author инициатор события или {@code null}, если он неизвестен
+     * @param values параметры уведомления исполнителю
+     * @param scope ограничения комментария на момент события
+     * @param progress подтверждения и ограничения текущей попытки доставки
      */
     private void notifyAssigneeOnly(Issue issue, ApplicationUser author,
                                     Map<String, String> values, CommentScope scope, DeliveryProgress progress) {
@@ -300,7 +382,14 @@ public class IssueEventListener {
                 List.of(assignee), values, List.of(), scope, progress);
     }
 
-    /** @return изменение поля из changelog или {@code null}, если поле не менялось */
+    /**
+     * Находит изменение поля в истории события. Текущее значение задачи могло измениться за время
+     * ожидания в очереди.
+     *
+     * @param diff изменения полей на момент события
+     * @param fieldName имя поля в истории изменений Jira
+     * @return запись об изменении или {@code null}, если поле не менялось
+     */
     private static DiffResult.FieldChange changeOf(DiffResult diff, String fieldName) {
         return diff.getChanges().stream()
                 .filter(c -> fieldName.equalsIgnoreCase(c.fieldName()))
@@ -316,12 +405,16 @@ public class IssueEventListener {
      * задачу могли переназначить ещё раз, пока событие ждало в очереди, и тогда
      * уведомление ушло бы не тому.
      *
+     * @param issue задача Jira, к которой относится событие
+     * @param author инициатор события или {@code null}, если он неизвестен
+     * @param change запись истории о назначении нового исполнителя
+     * @param progress подтверждения и ограничения текущей попытки доставки
      * @return кому сообщение реально ушло — им не нужна вторая рассылка об изменении полей
      */
     private List<ApplicationUser> notifyAssigned(Issue issue, ApplicationUser author,
                                                  DiffResult.FieldChange change, DeliveryProgress progress) {
         if (change.toId() == null || change.toId().isBlank()) {
-            return List.of(); // исполнителя сняли
+            return List.of();
         }
         ApplicationUser assignee = userManager.getUserByKey(change.toId());
         if (assignee == null) {
@@ -333,12 +426,12 @@ public class IssueEventListener {
     }
 
     /**
-     * Закрывающим считается только статус, выбранный администратором для проекта
-     * задачи в её контексте проектов. Проект без выбранных статусов уведомлений
-     * о закрытии не шлёт — правила по категории статуса нет.
-     * <p>
-     * Статус берётся из changelog, а не из задачи: к моменту рассылки её могли
-     * перевести дальше, и закрытие бы потерялось.
+     * Сопоставляет новый статус со списком закрывающих статусов проекта. Если список пуст, категория
+     * статуса сама по себе не запускает уведомление.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param newStatusId идентификатор статуса после перехода
+     * @return {@code true}, если проект относит новый статус к закрывающим
      */
     private boolean isClosingTransition(Issue issue, String newStatusId) {
         if (newStatusId == null || newStatusId.isBlank()) {
@@ -349,6 +442,15 @@ public class IssueEventListener {
                 .isClosing(projectKey, newStatusId);
     }
 
+    /**
+     * Готовит параметры задачи до выбора разметки канала. Экранирование выполняется при подстановке в
+     * конкретный шаблон.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param extraKey имя дополнительного параметра действия
+     * @param extraValue значение дополнительного параметра действия
+     * @return значения для шаблона действия по именам параметров
+     */
     private Map<String, String> placeholders(Issue issue,
                                              String extraKey, String extraValue) {
         Map<String, String> values = placeholders(issue);
@@ -356,6 +458,13 @@ public class IssueEventListener {
         return values;
     }
 
+    /**
+     * Готовит параметры задачи до выбора разметки канала. Экранирование выполняется при подстановке в
+     * конкретный шаблон.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @return значения для шаблона действия по именам параметров
+     */
     private Map<String, String> placeholders(Issue issue) {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("issueKey", issue.getKey());
@@ -365,10 +474,23 @@ public class IssueEventListener {
         return values;
     }
 
+    /**
+     * Заменяет отсутствующее значение пустой строкой, чтобы в уведомлении не появилось слово {@code
+     * null}.
+     *
+     * @param value значение для обработки
+     * @return переданное значение или пустая строка
+     */
     private static String nullToEmpty(String value) {
         return value != null ? value : "";
     }
 
+    /**
+     * Ограничивает размер цитаты перед включением в шаблон. Сокращение обозначает многоточием.
+     *
+     * @param text исходный текст сообщения
+     * @return текст для вставки в сообщение
+     */
     private static String truncate(String text) {
         if (text == null) {
             return "";
@@ -376,11 +498,29 @@ public class IssueEventListener {
         return text.length() <= COMMENT_LIMIT ? text : TextLimit.cut(text, COMMENT_LIMIT) + "…";
     }
 
-    /** Выполняет остальные шаги после ошибки; очередь повторит событие после их завершения. */
+    /**
+     * Собирает ошибки и даёт остальным шагам завершиться. После этого очередь сможет повторить событие с
+     * учётом уже подтверждённых доставок.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param what название шага обработки для диагностики
+     * @param action операция для текущего шага рассылки
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     */
     private void step(Issue issue, String what, Runnable action, List<Exception> failures) {
         step(issue, what, action, failures, null);
     }
 
+    /**
+     * Выполняет шаг независимо от соседних действий. При частичной ошибке сохраняет адресатов,
+     * которых нужно исключить из менее приоритетных сообщений.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param what название шага обработки для диагностики
+     * @param action операция доставки, которую нужно выполнить независимо от остальных
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     * @param notified адресаты, для которых подтверждена хотя бы одна отправка
+     */
     private void step(Issue issue, String what, Runnable action, List<Exception> failures,
                       List<ApplicationUser> notified) {
         try {
@@ -394,6 +534,12 @@ public class IssueEventListener {
         }
     }
 
+    /**
+     * После завершения всех шагов сообщает очереди о накопленных ошибках. Если список пуст, обработка
+     * завершается успешно.
+     *
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     */
     private static void rethrow(List<Exception> failures) {
         if (failures.isEmpty()) return;
         IllegalStateException failure = new IllegalStateException("Не все уведомления события отправлены");
@@ -401,6 +547,10 @@ public class IssueEventListener {
         throw failure;
     }
 
+    /**
+     * Прекращает приём событий до остановки обработчиков. Незавершённые задания остаются в базе
+     * для следующего запуска.
+     */
     @PreDestroy
     public void destroy() {
         log.info("Останавливаем приём событий Jira и локальные обработчики очереди");
@@ -410,8 +560,11 @@ public class IssueEventListener {
     }
 
     /**
-     * Создание и удаление задачи не генерируют diff с изменёнными полями,
-     * поэтому их пропускаем сразу, не тратя ресурсы на парсинг changelog.
+     * Для создания и удаления задачи нет списка изменённых полей. Пропускаем эти события до чтения
+     * истории изменений.
+     *
+     * @param event исходное событие Jira
+     * @return {@code true}, если событие не требует разбора изменений полей
      */
     private boolean isIgnoredEvent(IssueEvent event) {
         Long typeId = event.getEventTypeId();

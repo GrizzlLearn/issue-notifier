@@ -32,6 +32,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/**
+ * Различает перемещение и копирование правил. Перестановка сохраняет связь с историей, а копия или
+ * повторная активация не должна создавать рассылки за прошлые периоды.
+ */
 @RunWith(MockitoJUnitRunner.class)
 public class ProjectContextResourceTest {
 
@@ -81,12 +85,27 @@ public class ProjectContextResourceTest {
         when(globalPermissionManager.hasPermission(GlobalPermissionKey.ADMINISTER, admin)).thenReturn(true);
     }
 
+    /**
+     * Передаёт форму в ресурс с версией настроек для проверки совместимости и конфликтов.
+     *
+     * @param body содержимое запроса
+     * @return ответ на сохранение контекстов
+     */
     private Response save(List<ProjectContextDto> body) {
         Response current = resource.get();
         Object tag = current.getMetadata().getFirst("ETag");
         return resource.save(body, tag == null ? null : tag.toString());
     }
 
+    /**
+     * Готовит данные редактируемой карточки до преобразования в модель.
+     *
+     * @param id идентификатор записи
+     * @param name название объекта в интерфейсе Jira
+     * @param projects ключи выбранных проектов
+     * @param categories идентификаторы категорий проектов
+     * @return представление контекста для запроса
+     */
     private static ProjectContextDto dto(String id, String name, List<String> projects, List<String> categories) {
         ProjectContextDto dto = new ProjectContextDto();
         dto.setId(id);
@@ -96,7 +115,11 @@ public class ProjectContextResourceTest {
         return dto;
     }
 
-    /** Значение, записанное в настройки последним PUT-ом. */
+    /**
+     * Читает результат последней записи, чтобы проверить его независимо от ответа REST.
+     *
+     * @return сохранённые данные контекстов
+     */
     private List<ProjectContext> saved() {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, String>> value = ArgumentCaptor.forClass(Map.class);
@@ -139,7 +162,10 @@ public class ProjectContextResourceTest {
         assertEquals(403, resource.get().getStatus());
     }
 
-    /** Свежая установка: контекстов нет, но «Остальные проекты» уже есть. */
+    /**
+     * В новой установке нет пользовательских контекстов. Встроенный раздел всё равно должен позволять
+     * настроить правила для остальных проектов.
+     */
     @Test
     public void getReturnsDefaultContextOnEmptySettings() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -181,7 +207,10 @@ public class ProjectContextResourceTest {
         assertTrue(contexts.get(1).isDefault());
     }
 
-    /** id существующего контекста должен сохраниться, иначе его настройки потеряются. */
+    /**
+     * Идентификатор связывает контекст с его настройками. Правка существующей записи не должна создавать
+     * новый контекст.
+     */
     @Test
     public void putKeepsExistingId() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -266,7 +295,10 @@ public class ProjectContextResourceTest {
         assertTrue(context.isClosing("HELP", "10001"));
     }
 
-    /** «Остальные проекты» не пришли в теле — их настройки должны сохраниться. */
+    /**
+     * Клиент не передал встроенный раздел. Сервер должен сохранить его настройки при обновлении других
+     * контекстов.
+     */
     @Test
     public void putKeepsStoredDefaultContextWhenItIsAbsentFromBody() {
         when(authContext.getLoggedInUser()).thenReturn(admin);

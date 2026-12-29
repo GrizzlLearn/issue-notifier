@@ -8,6 +8,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+/**
+ * Проверяет границу в единицах UTF-16. Если ограничение проходит внутри пары, результат должен
+ * закончиться перед всем символом.
+ */
 public class TextLimitTest {
 
     @Test
@@ -21,12 +25,15 @@ public class TextLimitTest {
         assertEquals("абвг", TextLimit.cut("абвгде", 4));
     }
 
-    /** Эмодзи — суррогатная пара: половина ломает JSON и приезжает знаком замены. */
+    /**
+     * Граница проходит между двумя частями эмодзи. Проверяем, что после сокращения не останется
+     * одиночный суррогат.
+     */
     @Test
     public void doesNotSplitSurrogatePair() {
-        String text = "аб😀вг";          // 😀 занимает два char
+        String text = "аб😀вг";
 
-        String cut = TextLimit.cut(text, 3);  // граница попадает внутрь пары
+        String cut = TextLimit.cut(text, 3);
 
         assertEquals("аб", cut);
         assertTrue(cut.codePoints().allMatch(Character::isDefined));

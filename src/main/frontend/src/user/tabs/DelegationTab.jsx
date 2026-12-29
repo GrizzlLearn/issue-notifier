@@ -9,7 +9,14 @@ import StatusBanner from '../components/StatusBanner';
 // но пользователь должен узнать предел до нажатия «Сохранить».
 const MAX_DELEGATES = 5;
 
-/** Сохраняет замещение отдельно и сообщает диалогу о несохранённых изменениях. */
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.delegation действующие настройки делегирования
+ * @param props.delegateItems выбранные заместители с подписями
+ * @param props.onSaved обработчик успешного сохранения
+ * @param props.onDirtyChange обработчик изменения признака несохранённых правок
+ * @returns {React.ReactNode} вкладка выбора заместителей и срока делегирования
+ */
 export default function DelegationTab({ delegation, delegateItems, onSaved, onDirtyChange }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -17,9 +24,8 @@ export default function DelegationTab({ delegation, delegateItems, onSaved, onDi
 
   const [toUserKeys, setToUserKeys] = useState(delegation?.toUserKeys ?? []);
   const [activeUntil, setActiveUntil] = useState(delegation?.activeUntil ?? '');
-  // AjsMultiSelect читает initialItems только при монтировании — обычный ререндер
-  // с новыми props его не обновит. Когда список получателей сбрасывается не через сам
-  // пикер (см. handleRemove), форсируем пересоздание виджета через смену key.
+  // AjsMultiSelect читает начальный список только при создании. После сброса правила создаём поле
+  // заново, чтобы виджет не показывал прежних делегатов.
   const [pickerItems, setPickerItems] = useState(delegateItems);
   const [pickerKey, setPickerKey] = useState(0);
 
@@ -42,6 +48,9 @@ export default function DelegationTab({ delegation, delegateItems, onSaved, onDi
 
   // Проверяем срок и число заместителей до отправки. Только после успешной записи
   // новый состав становится исходным для проверки несохранённых изменений.
+  /**
+   * @returns {Promise<void>} завершается после обработки запроса на сохранение
+   */
   async function handleSave() {
     if (dateInPast) {
       setError('Дата окончания уже прошла — такая делегация не работает.');
@@ -69,6 +78,9 @@ export default function DelegationTab({ delegation, delegateItems, onSaved, onDi
 
   // Сначала удаляем правило на сервере. При ошибке выбранные пользователи остаются
   // в форме, чтобы можно было повторить попытку.
+  /**
+   * @returns {Promise<void>} завершается после отмены делегирования
+   */
   async function handleRemove() {
     setSaving(true); setError(null);
     try {
@@ -94,8 +106,14 @@ export default function DelegationTab({ delegation, delegateItems, onSaved, onDi
         <label className="label" htmlFor="in-delegate">
           Получатели (не больше {MAX_DELEGATES})
         </label>
-        {/* AJS создаёт собственное поле ввода, disabled на select недостаточно. */}
-        {/* React 17 пропускает булевый inert. Пустая строка сохраняет атрибут в DOM. */}
+        {/*
+         * AJS создаёт собственное поле ввода. Блокировки исходного select недостаточно, чтобы исключить
+         * редактирование во время запроса.
+         */}
+        {/*
+         * React 17 пропускает логическое значение атрибута inert. Передаём пустую строку, чтобы браузер
+         * получил сам атрибут.
+         */}
         <div key={pickerKey} inert={saving ? '' : undefined}>
           <AjsMultiSelect id="in-delegate" initialItems={pickerItems} url={`${apiBase()}/users`}
                         ariaLabel="Получатели делегирования" onChange={keys => { if (!saving) setToUserKeys(keys); }} />

@@ -4,11 +4,24 @@ import { findUsers, userProfiles } from '../api';
 const PAGE = 20;
 const ROW_HEIGHT = 68;
 
-// Высота списка соответствует всем пользователям, но в разметке держим только
-// небольшой участок вокруг текущей позиции прокрутки.
+/**
+ * Высота списка соответствует всем пользователям, но в разметке держим только
+ * небольшой участок вокруг текущей позиции прокрутки.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.selected выбранные элементы
+ * @param props.users пользователи для отображения в колонке
+ * @param props.query строка поиска пользователей
+ * @param props.onQuery обработчик изменения поискового запроса
+ * @param props.onMove обработчик переноса пользователя между списками
+ * @param props.status состояние загрузки списка
+ * @param props.more доступны ли следующие результаты поиска
+ * @param props.atLimit достигнут ли предел выбора пользователей
+ * @param props.onMore обработчик загрузки следующей страницы
+ * @returns {React.ReactNode} список пользователей с поиском и переносом
+ */
 function UserColumn({ selected, users, query, onQuery, onMove, status, more, atLimit, onMore }) {
   const [scroll, setScroll] = useState(0);
-  // Ограничиваем число строк в DOM при длинном списке выбранных пользователей.
   const start = Math.min(Math.max(0, users.length - 20), Math.max(0, Math.floor(scroll / ROW_HEIGHT) - 5));
   const visible = users.slice(start, start + 20);
   const title = selected ? 'Выбранные пользователи' : 'Доступные пользователи';
@@ -54,8 +67,15 @@ function UserColumn({ selected, users, query, onQuery, onMove, status, more, atL
   );
 }
 
-// Список доступа хранит ключи. Для показа имён отдельно загружаем профили выбранных
-// пользователей и результаты поиска кандидатов.
+/**
+ * Список доступа хранит ключи. Для показа имён отдельно загружаем профили выбранных
+ * пользователей и результаты поиска кандидатов.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.setValue обработчик изменения поля по ключу
+ * @returns {React.ReactNode} вкладка управления доступом пользователей
+ */
 export default function UsersTab({ values, setValue }) {
   const all = values['access.all'] === 'true';
   const list = values['access.userKeys'] || '';
@@ -66,6 +86,9 @@ export default function UsersTab({ values, setValue }) {
   const mode = off ? 'off' : all ? 'all' : 'selected';
   // Список ключей сохраняем при смене режима, чтобы после временного отключения
   // администратору не пришлось заново выбирать пользователей.
+  /**
+   * @param next новый режим доступа пользователей
+   */
   function changeMode(next) {
     setValue('access.disabled', String(next === 'off'));
     setValue('access.all', String(next === 'all'));
@@ -91,6 +114,9 @@ export default function UsersTab({ values, setValue }) {
     setError(missing.length ? 'Загрузка…' : '');
     // Имена уже выбранных пользователей запрашиваем порциями, чтобы длинный список
     // ключей не превращался в один большой адрес запроса.
+    /**
+     * @returns {Promise<void>} завершается после загрузки данных для отображения
+     */
     async function load() {
       while (missing.length && !controller.signal.aborted) {
         const batch = missing.splice(0, 30);
@@ -136,6 +162,9 @@ export default function UsersTab({ values, setValue }) {
 
   // При добавлении запоминаем найденный профиль. Имя останется в правой колонке,
   // даже когда следующий поиск заменит результаты в левой.
+  /**
+   * @param user пользователь, которого переносят между списками
+   */
   function move(user) {
     const next = new Set(keys);
     if (next.has(user.value)) next.delete(user.value);

@@ -20,8 +20,16 @@ import java.util.List;
 import static org.mockito.Mockito.*;
 import static org.junit.Assert.*;
 
-/** Восстановление сохранённого события не зависит от объектов исходного Jira-события. */
+/**
+ * Проверяет восстановление работы после перезапуска. В обработчик передаётся сохранённое событие,
+ * поэтому он не может зависеть от объектов исходного вызова Jira.
+ */
 public class IssueEventListenerPoolTest {
+    /**
+     * Подготавливает общие настройки, при которых событие можно передать в очередь.
+     *
+     * @return настройки для проверки восстановления события
+     */
     private AdminSettingsService enabledSettings() {
         var settings = mock(AdminSettingsService.class);
         when(settings.get(startsWith("features."), eq("false"))).thenReturn("true");

@@ -1,17 +1,14 @@
-// Загрузчик пункта «Уведомления» в шапке Jira.
-//
-// Этот файл — единственное, что грузится на каждой странице Jira: сам диалог
-// (React + ReactDOM + модалка, ~145 КБ) подтягивается по первому клику через
-// WRM.require. Раньше в контексте atl.general лежал весь бандл, то есть React
-// разбирался при открытии любой задачи, доски и дашборда.
-
-// __PLUGIN_KEY__ подставляет webpack из pom.xml — см. webpack.config.js
+// На каждой странице Jira нужен только обработчик пункта «Уведомления». React и сам диалог загружаем
+// через WRM.require при первом обращении. Webpack подставляет ключ плагина из pom.xml, чтобы запрос
+// указывал на ресурс установленной версии.
 const BUNDLE = `wrc!${__PLUGIN_KEY__}:user-settings-resources`;
 
-// Патчим href сразу при загрузке скрипта, до любого клика пользователя.
-// Если оставить реальный URL (/jira/), Jira вызывает window.location.href до того,
-// как наш capture-handler успевает сработать, и страница перезагружается.
-// После замены на '#' навигация Jira — это hash-change текущей страницы (без reload).
+/**
+ * Заменяем адрес ссылки до первого нажатия. Иначе Jira может начать переход до вызова нашего
+ * обработчика, и пользователь потеряет текущую страницу.
+ *
+ * @returns true, если ссылка найдена и её адрес заменён
+ */
 function patchNavLink() {
   const el = document.getElementById('issue-notifier-nav-link');
   if (el) { el.setAttribute('href', '#'); return true; }
@@ -19,9 +16,8 @@ function patchNavLink() {
 }
 
 if (!patchNavLink()) {
-  // В Jira 9.x nav-бар рендерится React-ом асинхронно — ждём появления элемента.
-  // Наблюдение за всем документом дорогое, а ссылки может не быть вовсе
-  // (нет прав, другая тема) — поэтому снимаем наблюдатель по таймауту.
+  // Jira может добавить ссылку после выполнения скрипта. Ждём появления элемента ограниченное время,
+  // поскольку у пользователя без доступа этой ссылки не будет.
   const obs = new MutationObserver(() => { if (patchNavLink()) obs.disconnect(); });
   obs.observe(document.documentElement, { childList: true, subtree: true });
   setTimeout(() => obs.disconnect(), 15000);
@@ -29,17 +25,21 @@ if (!patchNavLink()) {
 
 let loading = false;
 
-// Диалог регистрирует window.ISSUE_NOTIFIER_OPEN при загрузке бандла: клик,
-// который и запустил загрузку, открывает его уже после неё.
+/**
+ * Первое нажатие запускает загрузку модуля. После регистрации ISSUE_NOTIFIER_OPEN открываем диалог без
+ * повторного нажатия.
+ */
 function openSettings() {
   if (loading) return;
   if (window.ISSUE_NOTIFIER_OPEN) { window.ISSUE_NOTIFIER_OPEN(); return; }
   loading = true;
-  // Каждый вызов имеет свой таймер. Запоздалый callback не открывает второе окно.
   let finished = false;
   const timer = setTimeout(fail, 15000);
   // Ответ загрузчика и таймер могут прийти в любом порядке. Только первый
   // завершает попытку, иначе после ошибки окно могло бы открыться само.
+  /**
+   * @returns true при первом завершении загрузки и false при повторном вызове
+   */
   function finish() {
     if (finished) return false;
     finished = true;
@@ -47,7 +47,8 @@ function openSettings() {
     loading = false;
     return true;
   }
-  // Если интерфейс Jira ещё не готов показать уведомление, используем сообщение браузера.
+  // При ранней ошибке загрузки компонент уведомлений Jira ещё может быть недоступен. В этом случае
+  // показываем сообщение средствами браузера.
   function fail() {
     if (!finish()) return;
     const message = 'Не удалось загрузить настройки уведомлений. Нажмите ещё раз.';
@@ -68,6 +69,6 @@ function openSettings() {
 document.addEventListener('click', e => {
   const link = e.target.closest && e.target.closest('#issue-notifier-nav-link');
   if (!link) return;
-  e.preventDefault(); // предотвращаем даже hash-change в адресной строке
+  e.preventDefault();
   openSettings();
 }, true);

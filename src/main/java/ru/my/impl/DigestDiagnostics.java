@@ -28,7 +28,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Читает историю по идентификатору запуска. Ключи и тексты задач не входят в список доставок. */
+/**
+ * Показывает историю конкретного запуска. Список доставок не раскрывает ключи и тексты задач. Доступ к
+ * каждой задаче проверяется при запросе подробностей.
+ */
 @Named
 public class DigestDiagnostics {
     private final ActiveObjects ao;
@@ -37,6 +40,16 @@ public class DigestDiagnostics {
     private final DigestJournal journal;
     private final TaskDigestJob job;
 
+    /**
+     * Подключает чтение журнала и повтор неудачных отправок. Доступ к задачам проверяется от имени
+     * администратора, открывшего историю.
+     *
+     * @param ao хранилище Active Objects текущей установки Jira
+     * @param issues служба загрузки задач Jira
+     * @param permissions проверка прав пользователя Jira
+     * @param journal журнал запусков и подтверждений сводок
+     * @param job планировщик сводок и ручных отправок
+     */
     @Inject
     public DigestDiagnostics(@ComponentImport ActiveObjects ao, @ComponentImport IssueManager issues,
                              @ComponentImport PermissionManager permissions, DigestJournal journal, TaskDigestJob job) {
@@ -47,6 +60,13 @@ public class DigestDiagnostics {
         this.job = job;
     }
 
+    /**
+     * Проверяет принадлежность запуска правилу и срок хранения до чтения подробностей.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @param id идентификатор запуска, принадлежащего указанному правилу
+     * @return запись запуска или {@code null}, если она недоступна
+     */
     private DigestRunEntity find(String ruleId, int id) {
         var run = ao.get(DigestRunEntity.class, id);
         if (run == null || !ruleId.equals(run.getRuleId()) || run.getStartedAt() == null
@@ -54,7 +74,14 @@ public class DigestDiagnostics {
         return run;
     }
 
-    /** Показывает подтверждённые части и ошибки. После успешного повтора исходная ошибка остаётся в истории. */
+    /**
+     * Показывает ошибки вместе с подтверждениями отправки. Успешный повтор дополняет историю и сохраняет
+     * сведения о первоначальном сбое.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @param id идентификатор запуска, принадлежащего указанному правилу
+     * @return подтверждения и сбои или {@code null}, если запуск недоступен
+     */
     public List<Map<String, Object>> deliveries(String ruleId, int id) {
         var run = find(ruleId, id);
         if (run == null) return null;
@@ -80,7 +107,17 @@ public class DigestDiagnostics {
         return rows;
     }
 
-    /** Права проверяем сейчас, результат отбора читаем на момент попытки. Не пересчитываем прошлое. */
+    /**
+     * Решение об отборе берём из журнала попытки. Права проверяем при просмотре, поскольку пользователь
+     * мог потерять доступ к задаче.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @param id идентификатор запуска, принадлежащего указанному правилу
+     * @param key текущий ключ проверяемой задачи
+     * @param admin администратор, от имени которого проверяется доступ к задачам
+     * @return решения по попыткам, пустой список при отсутствии записей или {@code null} при
+     *     недоступности данных
+     */
     public List<Map<String, Object>> explain(String ruleId, int id, String key, ApplicationUser admin) {
         var run = find(ruleId, id);
         if (run == null || key == null || key.isBlank() || key.length() > 255) return null;
@@ -100,6 +137,12 @@ public class DigestDiagnostics {
         return List.copyOf(decisions.values());
     }
 
+    /**
+     * Разрешает повтор для незавершённой доставки с подходящим состоянием запуска.
+     *
+     * @param run запись запуска сводки в журнале
+     * @return {@code true}, если запуск завершился ошибкой или ожидает повтора
+     */
     private static boolean retryable(DigestRunEntity run) {
         return "FAILED".equals(run.getOutcome()) || "RETRY".equals(run.getOutcome());
     }
@@ -107,6 +150,12 @@ public class DigestDiagnostics {
     /**
      * Блокировка общая с планировщиком. После её получения перечитываем подтверждения.
      * Ручная попытка не изменяет плановое время и число автоматических попыток.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @param id идентификатор запуска, принадлежащего указанному правилу
+     * @param failureId идентификатор записи о неудачной доставке
+     * @param admin администратор, от имени которого проверяется доступ к задачам
+     * @return описание причины отказа или {@code null} после успешной обработки
      */
     public String retry(String ruleId, int id, int failureId, ApplicationUser admin) {
         var lock = journal.lock();

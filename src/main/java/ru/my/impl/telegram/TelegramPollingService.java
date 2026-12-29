@@ -48,10 +48,16 @@ public class TelegramPollingService implements JobRunner {
     private static final JobId JOB_ID = JobId.of("ru.noname.atlassian.jira.in.telegram-polling");
     private static final long INTERVAL_MS = 5_000;
 
-    /** Первый опрос не сразу: на старте плагина AO и настройки ещё поднимаются. */
+    /**
+     * Даём Jira время загрузить Active Objects и настройки плагина. Первый опрос запускаем после этой
+     * задержки.
+     */
     private static final long INITIAL_DELAY_MS = 30_000;
 
-    /** Префикс ключа offset: суффикс — публичный числовой id бота, не секрет токена. */
+    /**
+     * Для каждого бота сохраняем отдельную позицию чтения. В ключ включаем публичный номер бота, чтобы
+     * не записывать секретную часть токена.
+     */
     public static final String OFFSET_KEY = "telegram.pollOffset";
 
     private static final Pattern START = Pattern.compile("/start(?:@[A-Za-z0-9_]+)?(?:\\s+.*)?", Pattern.DOTALL);
@@ -60,6 +66,14 @@ public class TelegramPollingService implements JobRunner {
     private final AdminSettingsService adminSettings;
     private final SchedulerService schedulerService;
 
+    /**
+     * Подключает обработчик команд бота к кластерному планировщику. Позиция чтения хранится в общих
+     * настройках.
+     *
+     * @param client клиент внешнего сервиса для поиска адресата и отправки
+     * @param adminSettings общие настройки плагина и каналов доставки
+     * @param schedulerService планировщик заданий Jira
+     */
     @Inject
     public TelegramPollingService(TelegramClient client,
                                   AdminSettingsService adminSettings,
@@ -69,6 +83,10 @@ public class TelegramPollingService implements JobRunner {
         this.schedulerService = schedulerService;
     }
 
+    /**
+     * Регистрирует обработчик на текущем узле. В каждом интервале только один узел кластера
+     * запрашивает обновления Telegram.
+     */
     @PostConstruct
     public void start() {
         schedulerService.registerJobRunner(RUNNER_KEY, this);
@@ -80,28 +98,48 @@ public class TelegramPollingService implements JobRunner {
             log.info("Опрос Telegram запланирован: каждые {} мс, первый запуск через {} мс",
                     INTERVAL_MS, INITIAL_DELAY_MS);
         } catch (SchedulerServiceException e) {
-            // Не оставляем успешно инициализированный bean без расписания.
-            // Общее задание не удаляем: его могут использовать другие ноды.
+            // Без расписания компонент не сможет получать команды. Сообщаем об ошибке инициализации
+            // сразу при регистрации задания.
+            // Расписание действует на весь кластер. При остановке этого узла оставляем задание остальным
+            // узлам Jira.
             schedulerService.unregisterJobRunner(RUNNER_KEY);
             throw new IllegalStateException("Не удалось запланировать опрос Telegram", e);
         }
     }
 
+    /**
+     * Снимает локальный обработчик опроса. Остальные узлы продолжают использовать общее
+     * расписание.
+     */
     @PreDestroy
     public void destroy() {
-        // Расписание общее: остановка этой ноды не должна выключать остальные.
+        // Расписание действует на весь кластер. При остановке этого узла оставляем задание остальным
+        // узлам Jira.
         schedulerService.unregisterJobRunner(RUNNER_KEY);
         log.info("Опрос Telegram остановлен");
     }
 
+    /**
+     * Обрабатывает вызов планировщика Jira. Результат относится к текущему выполнению задания.
+     *
+     * @param request данные запроса
+     * @return состояние выполнения для планировщика Jira
+     */
     @Nullable
     @Override
     public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
         return pollOnce() ? JobRunnerResponse.success() : JobRunnerResponse.failed("Ошибка опроса Telegram");
     }
 
+    /**
+     * Читает новые команды одного бота и сохраняет позицию после обработки. Выключенный канал не
+     * требует сетевого запроса.
+     *
+     * @return {@code true}, если опрос не требуется или завершился без ошибки
+     */
     public boolean pollOnce() {
-        // канал выключен администратором — бот не отвечает и на /start
+        // Отключение канала останавливает и обработку входящих команд. Даже на /start бот в этом режиме
+        // не отвечает.
         if (!adminSettings.isChannelEnabled(NotificationChannel.TELEGRAM)) {
             log.debug("Опрос Telegram пропущен — канал выключен администратором");
             return true;
@@ -120,7 +158,8 @@ public class TelegramPollingService implements JobRunner {
             if (!updates.isArray()) {
                 throw new TelegramClient.TelegramException("Некорректный ответ getUpdates: ожидается массив result");
             }
-            // Без корректного id нельзя безопасно подтвердить эту и последующие записи.
+            // Для подтверждения нужен корректный номер обновления. Если перейти к следующему номеру,
+            // Telegram сочтёт пропущенную запись обработанной.
             for (JsonNode update : updates) {
                 JsonNode id = update.path("update_id");
                 if ((!id.isInt() && !id.isLong())
@@ -140,9 +179,9 @@ public class TelegramPollingService implements JobRunner {
                 }
                 String chatId = String.valueOf(chat.longValue());
 
-                // Ошибку ответа глотаем на этом апдейте: иначе offset не сдвинется,
-                // тот же апдейт придёт снова, и /start перестанет работать у всех —
-                // достаточно одному человеку написать боту и заблокировать его
+                // Пользователь может заблокировать бота сразу после команды. Регистрируем ошибку ответа
+                // и продолжаем чтение, иначе одна недоставленная реплика остановит обработку команд
+                // остальных пользователей.
                 try {
                     client.sendMessage(chatId,
                             "Ваш Telegram chat_id: <code>" + chatId + "</code>\n\n" +
@@ -153,7 +192,8 @@ public class TelegramPollingService implements JobRunner {
                     log.warn("Не удалось ответить на /start в чате {}: {}", chatId, e.getMessage());
                 }
             }
-            // пишем только когда offset реально сдвинулся — иначе запись в БД на каждый опрос
+            // Обновляем позицию только после продвижения по списку. Пустой опрос не требует записи в
+            // базу.
             if (nextOffset != offset) {
                 adminSettings.set(offsetKey, String.valueOf(nextOffset));
                 log.debug("Опрос Telegram: offset {} → {}", offset, nextOffset);
@@ -165,6 +205,13 @@ public class TelegramPollingService implements JobRunner {
         }
     }
 
+    /**
+     * Восстанавливает позицию чтения бота из общих настроек. Некорректное значение позволяет начать
+     * чтение с доступных обновлений.
+     *
+     * @param offsetKey ключ позиции чтения для выбранного бота
+     * @return неотрицательная позиция или ноль
+     */
     private long readOffset(String offsetKey) {
         String raw = adminSettings.get(offsetKey, "0");
         try {

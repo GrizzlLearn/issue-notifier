@@ -2,7 +2,13 @@ import { PAGE_DATA, baseTemplateAction } from '../adminData';
 
 export const templateActions = PAGE_DATA.actions.filter(a => !['dailyReminder', 'monthlySummary'].includes(a.key));
 
-/** Снимок эффективных текстов, включая наследуемые и отключённые каналы. */
+/**
+ * Копируем тексты, которые фактически использует правило, включая унаследованные. Учитываем отключённые
+ * каналы, поскольку их можно включить позже.
+ *
+ * @param source исходный контекст с шаблонами
+ * @returns копия шаблонов для нового контекста
+ */
 export function templateSnapshot(source) {
   const templates = {};
   if (source) {
@@ -23,6 +29,14 @@ export function templateSnapshot(source) {
 
 const fields = { subjectKey: 'Тема письма', templateKey: 'Сообщение', templateKeyNoText: 'Без текста комментария' };
 
+/**
+ * @param source исходный контекст с шаблонами
+ * @param target контекст, в который копируются шаблоны
+ * @param actions действия, доступные для настройки
+ * @param channels каналы, участвующие в операции
+ * @param overwrite разрешена ли замена заполненных полей
+ * @returns список изменений с исходными и предлагаемыми значениями
+ */
 export function copyPlan(source, target, actions, channels, overwrite) {
   const plan = { rows: [], empty: 0, same: 0, protected: 0, inherited: 0 };
   if (!source || !target || source.id === target.id) return plan;
@@ -37,7 +51,8 @@ export function copyPlan(source, target, actions, channels, overwrite) {
         if (!key) continue;
         const before = target.templates?.[key] || '';
         const after = texts[key] || '';
-        // Не меняем скрытые собственные тексты наследника и не перенаправляем запись в базовое действие.
+        // При наследовании собственный текст временно скрыт. Оставляем его и исходный шаблон без
+        // изменений, чтобы копирование не затронуло другие действия.
         if (parent(action)) plan.inherited++;
         else if (!after.trim()) plan.empty++;
         else if (before === after) plan.same++;
@@ -49,13 +64,26 @@ export function copyPlan(source, target, actions, channels, overwrite) {
   return plan;
 }
 
+/**
+ * @param contexts контексты проектов в текущей конфигурации
+ * @param target контекст, в который копируются шаблоны
+ * @param rows выбранные строки плана копирования
+ * @returns контексты после копирования только выбранных полей
+ */
 export function applyCopy(contexts, target, rows) {
   if (!rows.length) return contexts;
   const patch = Object.fromEntries(rows.map(row => [row.key, row.after]));
   return contexts.map(c => c.id === target.id ? { ...c, templates: { ...c.templates, ...patch } } : c);
 }
 
-// Сравниваем слова, теги и переменные. Для больших писем ограничиваем размер матрицы.
+/**
+ * Сравниваем слова, теги и параметры как отдельные элементы. Ограничиваем размер матрицы, чтобы большие
+ * письма не заняли всю память страницы.
+ *
+ * @param before исходный текст шаблона
+ * @param after предлагаемый текст шаблона
+ * @returns две последовательности фрагментов с отмеченными отличиями
+ */
 export function compareText(before, after) {
   const tokens = text => text.match(/<[^<>]+>|\{[^{}]+\}|[\p{L}\p{N}_]+|\s+|./gu) || [];
   const a = tokens(before);

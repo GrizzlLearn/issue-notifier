@@ -23,7 +23,10 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.function.Function;
 
-/** История рассылок доступна администраторам Jira. Проверка задачи требует права на её просмотр. */
+/**
+ * Предоставляет историю рассылок администраторам Jira. Для проверки конкретной задачи дополнительно
+ * требуется право на её просмотр.
+ */
 @Named
 @Path("/admin/digest-history")
 @Produces(MediaType.APPLICATION_JSON)
@@ -34,6 +37,16 @@ public class DigestHistoryResource {
     private final DigestDiagnostics diagnostics;
     private final ru.my.impl.TaskDigestJob job;
 
+    /**
+     * Подключает историю, предпросмотр и запуск сводок. Права администратора проверяются до обращения
+     * к данным задач.
+     *
+     * @param auth контекст текущего пользователя Jira
+     * @param permissions проверка прав пользователя Jira
+     * @param journal журнал запусков и подтверждений сводок
+     * @param diagnostics служба чтения истории и адресных повторов
+     * @param job планировщик сводок и ручных отправок
+     */
     @Inject
     public DigestHistoryResource(@ComponentImport JiraAuthenticationContext auth,
                                  @ComponentImport GlobalPermissionManager permissions, DigestJournal journal,
@@ -45,6 +58,13 @@ public class DigestHistoryResource {
         this.diagnostics = diagnostics;
     }
 
+    /**
+     * Проверяет глобальное право до выполнения операции с историей. Передаёт действующего
+     * администратора для проверки отдельных задач.
+     *
+     * @param action операция, разрешённая администратору
+     * @return ответ операции либо HTTP 401 или 403
+     */
     private Response admin(Function<ApplicationUser, Response> action) {
         var user = auth.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
@@ -52,12 +72,21 @@ public class DigestHistoryResource {
         return action.apply(user);
     }
 
+    /**
+     * Различает отсутствие доступной записи и успешную выборку без элементов.
+     *
+     * @param data данные успешного ответа REST
+     * @return ответ с данными либо HTTP 404 при недоступности записи
+     */
     private Response result(Object data) {
         return (data == null ? Response.status(404).entity(Map.of("error", "Запуск или задача недоступны."))
                 : Response.ok(data)).header("Cache-Control", "no-store").build();
     }
 
-    /** Черновик используется только при просмотре. Ручная отправка не принимает произвольный текст. */
+    /**
+     * Принимает черновик только для предпросмотра. Реальная отправка использует сохранённое правило,
+     * поэтому через этот запрос нельзя разослать произвольный текст.
+     */
     public static final class Draft {
         @com.fasterxml.jackson.annotation.JsonProperty public java.util.List<ProjectContextDto> contexts;
         @com.fasterxml.jackson.annotation.JsonProperty public String contextId;
@@ -65,7 +94,13 @@ public class DigestHistoryResource {
         @com.fasterxml.jackson.annotation.JsonProperty public String channelMap = "{}";
     }
 
-    /** Проверяет доступ администратора до поиска задач в Jira. */
+    /**
+     * Проверяет полномочия администратора до поиска задач. Запрос без нужных прав не должен запускать
+     * выборку от имени планировщика.
+     *
+     * @param draft контексты, правило и карта каналов из несохранённой формы
+     * @return результат предпросмотра либо ответ с причиной отказа
+     */
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     @Path("/preview")
@@ -83,7 +118,16 @@ public class DigestHistoryResource {
         });
     }
 
-    /** Подтверждение относится к версии контекстов, загруженной администратором. */
+    /**
+     * Связывает подтверждение запуска с версией открытой формы. Если правило изменилось, администратору
+     * нужно проверить его заново.
+     *
+     * @param id идентификатор сохранённого правила рассылки
+     * @param personal включать ли личные сообщения в ручную отправку
+     * @param channels отправлять ли сводку в каналы Mattermost
+     * @param tag версия настроек из заголовка {@code If-Match}
+     * @return HTTP 202 при регистрации запуска или HTTP 409 при конфликте версии или состояния
+     */
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     @Path("/{ruleId}/launch")
@@ -100,21 +144,42 @@ public class DigestHistoryResource {
         });
     }
 
-    /** Возвращает последние запуски правила без подробностей доставки. */
+    /**
+     * Возвращает последние запуски правила без списка доставок. Адресатов загружаем отдельно для
+     * выбранного запуска.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @return история за последние 30 дней при наличии прав администратора
+     */
     @GET
     @Path("/{ruleId}")
     public Response history(@PathParam("ruleId") String ruleId) {
         return admin(user -> result(journal.history(ruleId, Instant.now())));
     }
 
-    /** Загружает адресатов только при открытии конкретного запуска. */
+    /**
+     * Загружает подробности одного запуска. Пока администратор просматривает общий список, данные
+     * адресатов не требуются.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @param runId идентификатор запуска выбранного правила
+     * @return сведения о доставленных частях и ошибках выбранного запуска
+     */
     @GET
     @Path("/{ruleId}/{runId}/deliveries")
     public Response deliveries(@PathParam("ruleId") String ruleId, @PathParam("runId") int runId) {
         return admin(user -> result(diagnostics.deliveries(ruleId, runId)));
     }
 
-    /** Возвращает сохранённые результаты проверки по текущему ключу задачи. */
+    /**
+     * Ищет задачу по текущему ключу и читает сохранённое решение. Изменения задачи после запуска не
+     * должны влиять на объяснение прошлого результата.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @param runId идентификатор запуска выбранного правила
+     * @param key текущий ключ проверяемой задачи
+     * @return сохранённые решения по задаче при наличии права на её просмотр
+     */
     @GET
     @Path("/{ruleId}/{runId}/explain")
     public Response explain(@PathParam("ruleId") String ruleId, @PathParam("runId") int runId,
@@ -122,7 +187,15 @@ public class DigestHistoryResource {
         return admin(user -> result(diagnostics.explain(ruleId, runId, key, user)));
     }
 
-    /** В запросе нет произвольных адресов доставки и текста сообщения. */
+    /**
+     * Запускает повтор по идентификатору ошибки. Адрес и текст определяет сервер, поэтому клиент не
+     * может подменить получателя.
+     *
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @param runId идентификатор запуска выбранного правила
+     * @param failureId идентификатор записи о неудачной доставке
+     * @return ответ о завершении повтора либо причина отказа
+     */
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     @Path("/{ruleId}/{runId}/retry/{failureId}")

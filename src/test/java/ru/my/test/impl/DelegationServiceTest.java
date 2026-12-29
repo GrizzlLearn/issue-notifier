@@ -27,6 +27,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет выбор получателей с учётом срока и состояния учётных записей. Список в базе может
+ * пережить удаление сотрудника, поэтому наличие ключа ещё не означает, что ему можно отправить
+ * уведомление.
+ */
 public class DelegationServiceTest {
 
     @Mock
@@ -74,7 +79,6 @@ public class DelegationServiceTest {
         assertEquals(List.of(bob), result);
     }
 
-    /** Делегация на нескольких получателей — все активные делегаты должны вернуться. */
     @Test
     public void returnsAllDelegatesWhenMultipleAreSet() {
         NotificationDelegationEntity entity = delegationEntity("bob,carol", null);
@@ -88,7 +92,6 @@ public class DelegationServiceTest {
         assertEquals(List.of(bob, carol), result);
     }
 
-    /** Если один из делегатов удалён из Jira — пропускаем его, но остальные возвращаем. */
     @Test
     public void skipsMissingDelegateButKeepsOthers() {
         NotificationDelegationEntity entity = delegationEntity("deleted-user,carol", null);
@@ -103,8 +106,8 @@ public class DelegationServiceTest {
     }
 
     /**
-     * Если activeUntil в прошлом — делегация истекла,
-     * уведомления возвращаются оригинальному пользователю.
+     * Срок действия истёк, хотя запись ещё есть в базе. Следующее уведомление должен получить сам
+     * владелец подписки.
      */
     @Test
     public void returnsOriginalUserWhenDelegationExpired() {
@@ -167,13 +170,11 @@ public class DelegationServiceTest {
         assertFalse(result.isPresent());
     }
 
-    /** Делегирование самому себе должно быть отклонено — бессмысленно и маскирует ошибки UI. */
     @Test(expected = IllegalArgumentException.class)
     public void throwsWhenDelegatingToSelf() {
         service.setDelegation(alice, List.of(alice), null);
     }
 
-    /** Делегирование самому себе среди прочих получателей — тоже отклоняется. */
     @Test(expected = IllegalArgumentException.class)
     public void throwsWhenDelegatingToSelfAmongOthers() {
         service.setDelegation(alice, List.of(bob, alice), null);
@@ -184,10 +185,16 @@ public class DelegationServiceTest {
         service.setDelegation(alice, List.of(), null);
     }
 
+    /**
+     * Воспроизводит формат Active Objects до преобразования даты и списка ключей в модель.
+     *
+     * @param toUserKeysCsv строка ключей делегатов через запятую
+     * @param activeUntil последний день делегирования или {@code null} для бессрочного правила
+     * @return сохранённая запись делегирования
+     */
     private NotificationDelegationEntity delegationEntity(String toUserKeysCsv, Instant activeUntil) {
         NotificationDelegationEntity entity = mock(NotificationDelegationEntity.class);
         when(entity.getToUserKey()).thenReturn(toUserKeysCsv);
-        // AO возвращает java.util.Date — имитируем конвертацию на границе слоя
         when(entity.getActiveUntil()).thenReturn(activeUntil != null ? Date.from(activeUntil) : null);
         return entity;
     }

@@ -33,6 +33,10 @@ import java.util.Map;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет настройки как единое изменение. Для включения канала нужна проверка тех же параметров, а
+ * для связанных шаблонов и лимитов важен результат применения всех правок вместе.
+ */
 @RunWith(MockitoJUnitRunner.class)
 public class AdminSettingsResourceTest {
 
@@ -43,7 +47,6 @@ public class AdminSettingsResourceTest {
     @Mock private com.atlassian.jira.user.util.UserManager userManager;
 
     private AdminSettingsResource resource;
-    /** Канал тестов проверки: единственный зарегистрированный отправщик — Telegram. */
     private static final String TELEGRAM = "TELEGRAM";
 
     private final MockApplicationUser admin = new MockApplicationUser("admin");
@@ -120,7 +123,6 @@ public class AdminSettingsResourceTest {
                 ru.my.model.ProjectContexts.parse(v.get(ru.my.model.ProjectContexts.KEY)).get(0).templates().equals(context.getTemplates())));
     }
 
-    // --- GET ---
 
     @Test
     public void mandatoryChannelMustBeKnownAndEnabled() {
@@ -172,7 +174,6 @@ public class AdminSettingsResourceTest {
         @SuppressWarnings("unchecked")
         Map<String, String> body = (Map<String, String>) resource.get().getEntity();
 
-        // секрет никогда не возвращается — write-only
         assertEquals("", body.get(ChannelKeys.MATTERMOST_TOKEN));
     }
 
@@ -222,11 +223,9 @@ public class AdminSettingsResourceTest {
         @SuppressWarnings("unchecked")
         Map<String, String> body = (Map<String, String>) resource.get().getEntity();
 
-        // botId — публичный идентификатор, не секрет
         assertEquals("bot-abc-123", body.get(ChannelKeys.MATTERMOST_BOT_ID));
     }
 
-    // --- PUT ---
 
     @Test
     public void putReturns401WhenNotLoggedIn() {
@@ -267,7 +266,6 @@ public class AdminSettingsResourceTest {
 
         assertEquals(400, resource.set(Map.of("email.enabled", "yes")).getStatus());
         assertEquals(400, resource.set(Map.of("mattermost.enabled", "1")).getStatus());
-        // пустая строка — не ошибка, а «не задано»: см. putIgnoresBlankBooleanInsteadOfRejecting
     }
 
     @Test
@@ -278,7 +276,10 @@ public class AdminSettingsResourceTest {
         assertEquals(204, resource.set(Map.of("mattermost.enabled", "false")).getStatus());
     }
 
-    /** Включить канал без проверки нельзя — иначе настройку сохраняют «на глаз». */
+    /**
+     * Входящий запрос включает ранее отключённый канал. Без успешной проверки этих параметров сервер
+     * должен отклонить изменение.
+     */
     @Test
     public void putRejectsEnablingChannelWithoutTest() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -289,7 +290,10 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService, never()).set(eq("telegram.enabled"), anyString());
     }
 
-    /** Проверка прошла с этими же настройками — включаем. */
+    /**
+     * Сохраняем те же параметры, с которыми прошла пробная отправка. Повторять проверку перед включением
+     * канала не требуется.
+     */
     @Test
     public void putEnablesChannelAfterSuccessfulTest() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -301,8 +305,8 @@ public class AdminSettingsResourceTest {
     }
 
     /**
-     * Проверили один токен, а включают канал с другим в том же запросе — отпечаток
-     * не сойдётся. Иначе запрет обходился бы одним PUT.
+     * Между проверкой и сохранением токен изменился. Предыдущий отпечаток не должен разрешать включение
+     * новой конфигурации.
      */
     @Test
     public void putRejectsEnablingWithConfigThatWasNotTested() {
@@ -318,7 +322,10 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService, never()).set(eq("telegram.enabled"), anyString());
     }
 
-    /** Уже включённый канал проверки не требует: правка домена не должна её просить. */
+    /**
+     * Канал уже включён в сохранённых настройках. Проверка перехода во включённое состояние не должна
+     * блокировать обычную правку домена.
+     */
     @Test
     public void putAllowsEditingAlreadyEnabledChannel() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -333,8 +340,8 @@ public class AdminSettingsResourceTest {
     }
 
     /**
-     * null дошёл бы до БД, а потом cache.put(key, null) ронял бы каждый get
-     * этого ключа — рассылка молча ломалась бы до перезапуска.
+     * Кеш не принимает null в качестве значения. Проверяем отказ до записи, чтобы следующая попытка
+     * чтения не завершилась ошибкой.
      */
     @Test
     public void putReturns400ForNullValue() {
@@ -358,7 +365,6 @@ public class AdminSettingsResourceTest {
 
     @Test
     public void putDoesNotOverwriteSecretWithBlankValue() {
-        // пустое значение секрета = "не менять существующий" (write-only семантика)
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
         resource.set(Map.of(ChannelKeys.MATTERMOST_TOKEN, "", "email.enabled", "false"));
@@ -378,7 +384,6 @@ public class AdminSettingsResourceTest {
 
     @Test
     public void putIgnoresIsSetKeys() {
-        // .isSet ключи read-only — PUT должен их игнорировать
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
         resource.set(Map.of(ChannelKeys.MATTERMOST_TOKEN + AdminSettingsResource.IS_SET_SUFFIX, "true"));
@@ -401,7 +406,6 @@ public class AdminSettingsResourceTest {
 
     @Test
     public void putAllowsClearingNonSecretFieldWithEmptyString() {
-        // не-секретные поля (domain) очищать можно
         when(authContext.getLoggedInUser()).thenReturn(admin);
 
         resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, ""));
@@ -409,7 +413,6 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_DOMAIN), "")));
     }
 
-    // --- шаблоны действий ---
 
     @Test
     public void rejectsGlobalTemplateWrites() {
@@ -419,9 +422,11 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService, never()).setAllIfUnchanged(anyMap(), anyMap());
     }
 
-    // --- «не задано» у булевых ключей ---
 
-    /** Галка, которой нет в базе, должна приходить как "false": клиент вернёт это значение в PUT. */
+    /**
+     * Для нового переключателя в базе может отсутствовать строка. Сервер должен вернуть форме допустимое
+     * значение, которое можно передать обратно при сохранении.
+     */
     @Test
     public void getAsksFalseAsDefaultForBooleanKeys() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -433,7 +438,10 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService).get(ChannelKeys.MATTERMOST_DOMAIN, "");
     }
 
-    /** Страница, открытая до обновления плагина, шлёт пустую строку — это не ошибка. */
+    /**
+     * Старая форма может отправить пустую строку вместо значения переключателя. Пропускаем такой ключ,
+     * чтобы сохранить совместимость при обновлении плагина.
+     */
     @Test
     public void putIgnoresBlankBooleanInsteadOfRejecting() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -450,7 +458,10 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ChannelKeys.MATTERMOST_DOMAIN), "https://mm.example.com")));
     }
 
-    /** Кривой домен ломает URI.create в клиенте — ловим на сохранении, а не в логе отправки. */
+    /**
+     * Клиент строит адрес запроса из сохранённого домена. Проверяем отказ при сохранении, чтобы ошибка
+     * не обнаружилась только во время рассылки.
+     */
     @Test
     public void putReturns400WhenMattermostDomainIsNotAbsoluteUrl() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -477,7 +488,6 @@ public class AdminSettingsResourceTest {
         assertEquals(400, resource.set(Map.of(ChannelKeys.MATTERMOST_DOMAIN, "/")).getStatus());
     }
 
-    // --- POST /test ---
 
     @Test
     public void testReturns403ForNonAdmin() {
@@ -492,7 +502,10 @@ public class AdminSettingsResourceTest {
         assertEquals(400, resource.test(request("ICQ", Map.of())).getStatus());
     }
 
-    /** Канала без отправщика быть не должно, но 500 из-за него админ видеть не обязан. */
+    /**
+     * Известный канал может остаться без зарегистрированного отправщика. Проверяем, что администратор
+     * получит объяснение вместо внутренней ошибки сервера.
+     */
     @Test
     public void testReturns400WhenChannelHasNoSender() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -512,9 +525,8 @@ public class AdminSettingsResourceTest {
     }
 
     /**
-     * Значения из формы не сохраняются: проверка идёт до записи настроек.
-     * Пишется только отметка о том, какая конфигурация проверена — по ней PUT
-     * решает, можно ли включать канал.
+     * Проверяем параметры подключения до их сохранения. В базе должен измениться только отпечаток
+     * успешной проверки.
      */
     @Test
     public void testSavesOnlyTestedMarker() {
@@ -528,7 +540,10 @@ public class AdminSettingsResourceTest {
                 eq(AdminSettingsResource.testedKey(NotificationChannel.TELEGRAM)), anyString());
     }
 
-    /** Через проверку нельзя подсунуть отправщику произвольную настройку. */
+    /**
+     * Лишние поля запроса не относятся к проверке канала. Отправщик должен получить только разрешённые
+     * параметры подключения.
+     */
     @Test
     public void testPassesOnlyKnownKeysToSender() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -544,7 +559,6 @@ public class AdminSettingsResourceTest {
                 argThat(settings -> "123:ABC".equals(settings.get(ChannelKeys.TELEGRAM_BOT_TOKEN)) && !settings.containsKey("какой-то.мусор")));
     }
 
-    /** Проверка выбранному пользователю Jira: ищем по логину. */
     @Test
     public void testSendsToChosenJiraUser() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -557,7 +571,10 @@ public class AdminSettingsResourceTest {
         verify(telegramSender).sendTest(eq(target), anyString(), anyMap());
     }
 
-    /** Логина нет — ищем по ключу: админ копирует то, что видит в профиле. */
+    /**
+     * Администратор может указать ключ пользователя вместо логина. Проверяем поиск по ключу, когда по
+     * логину совпадений нет.
+     */
     @Test
     public void testFindsJiraUserByKeyWhenNameDoesNotMatch() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -587,7 +604,6 @@ public class AdminSettingsResourceTest {
         verify(telegramSender).sendTestTo(eq("-12345"), anyString(), anyMap());
     }
 
-    /** Проверка на произвольный адрес идёт мимо пользователей Jira. */
     @Test
     public void testSendsToPlainEmailAddress() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -608,7 +624,10 @@ public class AdminSettingsResourceTest {
         verify(telegramSender, never()).sendTestTo(anyString(), anyString(), anyMap());
     }
 
-    /** Канал, который не умеет отправку на адрес, отвечает понятным текстом, а не 500. */
+    /**
+     * Не каждый канал принимает произвольный адрес. При неподдерживаемом способе проверки сервер должен
+     * сообщить причину отказа администратору.
+     */
     @Test
     public void testReturns400WhenChannelCannotSendToAddress() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -629,19 +648,24 @@ public class AdminSettingsResourceTest {
         assertEquals(400, resource.test(request(Map.of(ChannelKeys.TELEGRAM_BOT_TOKEN, "123:ABC"), "всем", "")).getStatus());
     }
 
-    /** Письмо проверки отличается от уведомления темой и телом. */
+    /**
+     * Пробное письмо должно отличаться от уведомления о задаче. Проверяем и тему в списке входящих, и
+     * содержимое самого письма.
+     */
     @Test
     public void emailTestUsesItsOwnLetter() {
         String letter = TestMessages.forChannel(NotificationChannel.EMAIL, "Иван");
 
         assertTrue(letter.contains("Иван"));
         assertTrue(letter.contains("проверочное письмо"));
-        // каркас как у настоящих писем плагина — см. EmailMessageFormatter
         assertTrue(letter.startsWith("<html><body"));
         assertTrue(letter.endsWith("</body></html>"));
     }
 
-    /** Разметка проверки — своя на канал: Markdown, HTML и письмо не взаимозаменяемы. */
+    /**
+     * Каналы поддерживают разные правила разметки. Проверяем выбор формата для Markdown, HTML Telegram и
+     * почтового клиента.
+     */
     @Test
     public void testMessageMarkupMatchesChannel() {
         assertTrue(TestMessages.forChannel(NotificationChannel.MATTERMOST, "Иван")
@@ -652,17 +676,22 @@ public class AdminSettingsResourceTest {
                 .startsWith("<html><body"));
     }
 
-    /** Угловая скобка в имени сломала бы разбор HTML в Telegram. */
+    /**
+     * В имени администратора есть угловая скобка. Telegram должен получить её как текст внутри
+     * сообщения, а не как начало тега.
+     */
     @Test
     public void telegramTestEscapesInitiatorName() {
         assertTrue(TestMessages.forChannel(NotificationChannel.TELEGRAM, "<Иван>")
                 .contains("&lt;Иван&gt;"));
-        // в Mattermost экранирования нет: обратные слэши получатель бы увидел
         assertTrue(TestMessages.forChannel(NotificationChannel.MATTERMOST, "<Иван>")
                 .contains("<Иван>"));
     }
 
-    /** Ошибку канала показываем администратору текстом, а не 500-й страницей. */
+    /**
+     * Сбой внешнего канала допустим при проверке настроек. Форма должна получить объяснение в
+     * предусмотренном для неё формате ответа.
+     */
     @Test
     public void testReturns400WithChannelErrorMessage() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -722,7 +751,10 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService).setAllIfUnchanged(anyMap(), argThat(values -> java.util.Objects.equals(values.get(ActionTemplates.WATCHERS_ENABLED_KEY), "true")));
     }
 
-    /** Старый инвертированный ключ больше не известен — запись по нему не проходит. */
+    /**
+     * Прежний ключ задавал обратный смысл переключателя. Проверяем, что запрос старого клиента не
+     * изменит текущую настройку.
+     */
     @Test
     public void putIgnoresLegacyWatchersDisabledKey() {
         when(authContext.getLoggedInUser()).thenReturn(admin);
@@ -732,7 +764,6 @@ public class AdminSettingsResourceTest {
         verify(adminSettingsService, never()).set(eq("watchers.disabled"), any());
     }
 
-    // --- режим текста комментария ---
 
     @Test
     public void putRejectsUnknownCommentTextMode() {
@@ -757,8 +788,8 @@ public class AdminSettingsResourceTest {
     }
 
     /**
-     * Проверка канала прошла с текущими сохранёнными настройками: отметку считает
-     * сам ресурс, поэтому берём её из его же ответа на проверку.
+     * Для проверки включения нужен отпечаток фактической конфигурации. Получаем его через пробную
+     * отправку, чтобы тест не дублировал алгоритм ресурса.
      */
     private void rememberTest() {
         String key = AdminSettingsResource.testedKey(NotificationChannel.TELEGRAM);
@@ -768,7 +799,14 @@ public class AdminSettingsResourceTest {
         when(adminSettingsService.get(key, "")).thenReturn(marker.getValue());
     }
 
-    /** Проверка с выбранным получателем — во всех таких тестах канал один. */
+    /**
+     * Собирает параметры пробной отправки без изменения сохранённых настроек канала.
+     *
+     * @param settings общие настройки плагина
+     * @param recipientType способ адресации проверочного сообщения
+     * @param recipient фактический получатель сообщения
+     * @return тело запроса для проверки канала
+     */
     private static ChannelTestDto request(Map<String, String> settings,
                                          String recipientType, String recipient) {
         ChannelTestDto dto = request(TELEGRAM, settings);
@@ -777,6 +815,13 @@ public class AdminSettingsResourceTest {
         return dto;
     }
 
+    /**
+     * Собирает параметры пробной отправки без изменения сохранённых настроек канала.
+     *
+     * @param channel канал, для которого выполняется операция
+     * @param settings общие настройки плагина
+     * @return тело запроса для проверки канала
+     */
     private static ChannelTestDto request(String channel, Map<String, String> settings) {
         ChannelTestDto dto = new ChannelTestDto();
         dto.setChannel(channel);

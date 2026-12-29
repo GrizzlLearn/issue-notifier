@@ -1,9 +1,8 @@
 package ru.my.model;
 
 /**
- * Ключи настроек каналов уведомлений в {@link ru.my.api.AdminSettingsService}.
- * Единственный источник правды для строковых ключей — чтобы клиенты каналов
- * и AdminSettingsResource ссылались на одни и те же константы.
+ * Задаёт ключи настроек подключения в {@link ru.my.api.AdminSettingsService}. REST и клиенты каналов
+ * используют одни константы, чтобы проверка формы и отправка читали одинаковые параметры.
  */
 public final class ChannelKeys {
 

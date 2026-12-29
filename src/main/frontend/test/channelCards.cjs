@@ -1,9 +1,15 @@
+// Проверяем карточки каналов в разных состояниях формы. Введённые параметры и результат пробной
+// отправки должны относиться к одному и тому же каналу.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const components = require('./helpers/loadFrontend.cjs')()('admin/channels/ChannelsTab');
 
+/**
+ * @param checks результаты проверок каналов
+ * @returns HTML карточек с указанными результатами
+ */
 function render(checks = {}) {
   return renderToStaticMarkup(React.createElement(components.default, {
     values: { 'email.enabled': 'true', 'telegram.botToken.isSet': 'true' },

@@ -7,11 +7,26 @@ import net.java.ao.Query;
 
 import java.util.function.Consumer;
 
-/** Сохраняет строку по уникальному ключу, включая конкурентное первое создание. */
+/**
+ * Создаёт или обновляет запись по уникальному ключу. Если два узла одновременно создают первую запись,
+ * повторно ищет строку после конфликта.
+ */
 public final class AoUpsert {
     private AoUpsert() {
     }
 
+    /**
+     * Обновляет строку по уникальному ключу. Если создание завершилось ошибкой, проверяет в новой
+     * транзакции, не создал ли строку другой узел. При отсутствии строки передаёт исходную ошибку
+     * выше.
+     *
+     * @param <T> тип объекта, с которым работает операция
+     * @param ao хранилище Active Objects текущей установки Jira
+     * @param type класс сохраняемой сущности Active Objects
+     * @param column имя столбца с уникальным ключом записи
+     * @param key значение уникального столбца для поиска или создания строки
+     * @param update операция заполнения найденной или новой записи
+     */
     public static <T extends Entity> void save(ActiveObjects ao, Class<T> type,
                                               String column, String key, Consumer<T> update) {
         try {
@@ -32,7 +47,8 @@ public final class AoUpsert {
                 return null;
             });
         } catch (CreateFailed failure) {
-            // После rollback читаем заново: другая нода могла создать строку первой.
+            // За время отката другой узел мог создать строку с тем же ключом. Повторяем чтение вне
+            // отменённой транзакции.
             ao.executeInTransaction(() -> {
                 T[] rows = ao.find(type, Query.select().where(column + " = ?", key));
                 if (rows.length == 0) {
@@ -46,6 +62,11 @@ public final class AoUpsert {
     }
 
     private static final class CreateFailed extends RuntimeException {
+        /**
+         * Отмечает сбой именно при создании строки. Повторный поиск нужен только на этом этапе.
+         *
+         * @param cause исходное исключение для диагностики причины
+         */
         private CreateFailed(RuntimeException cause) {
             super(cause);
         }

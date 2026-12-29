@@ -20,13 +20,25 @@ const descriptions = {
   assignee: 'исполнитель', status: 'новый статус',
 };
 
-// В метаданных свойство записано как author.email, в тексте шаблона — {author}.{email}.
+/**
+ * Каталог хранит составные поля в виде author.email. При вставке преобразуем имя в синтаксис шаблона
+ * {author}.{email}.
+ *
+ * @param name имя параметра шаблона без фигурных скобок
+ * @returns запись параметра в синтаксисе шаблона
+ */
 export function placeholderText(name) {
   return '{' + name.replace('.', '}.{') + '}';
 }
 
-// Каждый пример содержит ключ поля, подпись и текст. По ключу форма определяет,
-// куда вставить пример, даже если рядом есть тема и два варианта сообщения.
+/**
+ * Каждый пример содержит ключ поля, подпись и текст. По ключу форма определяет,
+ * куда вставить пример, даже если рядом есть тема и два варианта сообщения.
+ *
+ * @param action описание действия и его каналов
+ * @param ch описание канала и поддерживаемого формата сообщения
+ * @returns примеры заполнения полей для выбранного действия и канала
+ */
 export function examples(action, ch) {
   const markdown = ch.channel === 'MATTERMOST';
   const email = ch.channel === 'EMAIL';
@@ -79,12 +91,24 @@ export function examples(action, ch) {
   return blocks;
 }
 
-// В отдельной справке пример можно скопировать. При открытии из редактора
-// родитель также может передать обработчик вставки текста в нужное поле.
+/**
+ * В отдельной справке пример можно скопировать. При открытии из редактора
+ * родитель также может передать обработчик вставки текста в нужное поле.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.title заголовок раздела или примера
+ * @param props.text исходный текст для обработки
+ * @param props.insert обработчик вставки примера в шаблон
+ * @returns {React.ReactNode} пример шаблона с кнопкой вставки
+ */
 export function Example({ title, text, insert }) {
   const code = useRef(null);
   const [notice, setNotice] = useState('');
-  // Если браузер запретил запись в буфер, выделяем текст для ручного копирования.
+  // Браузер может запретить доступ к буферу обмена. В этом случае выделяем текст, чтобы его можно было
+  // скопировать вручную.
+  /**
+   * @returns {Promise<void>} завершается после копирования текста
+   */
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -113,8 +137,17 @@ export function Example({ title, text, insert }) {
   );
 }
 
-// Для рассылок показываем несколько вариантов одного шаблона. Для событий
-// набор примеров зависит от действия и доступных полей канала.
+/**
+ * Для рассылок показываем несколько вариантов одного шаблона. Для событий
+ * набор примеров зависит от действия и доступных полей канала.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.action описание действия и его каналов
+ * @param props.ch описание канала и поддерживаемого формата сообщения
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.setValue обработчик изменения поля по ключу
+ * @returns {React.ReactNode} справка по параметрам и примерам шаблонов
+ */
 export function TemplateGuide({ action, ch, values, setValue }) {
   const digest = action.key === 'monthlySummary' || action.key === 'dailyReminder';
   const blocks = digest ? [
@@ -149,8 +182,13 @@ export function TemplateGuide({ action, ch, values, setValue }) {
   );
 }
 
-// Один и тот же пример доступен в диалоге и по прямой ссылке. В ссылку
-// включаем только ключ шаблона, без текущего содержимого формы.
+/**
+ * Один и тот же пример доступен в диалоге и по прямой ссылке. В ссылку
+ * включаем только ключ шаблона, без текущего содержимого формы.
+ *
+ * @param props действие, канал, значения формы и обработчик изменения шаблона
+ * @returns {React.ReactNode} элементы управления показом справки
+ */
 export default function TemplateHelp(props) {
   const dialog = useRef(null);
   const [visible, setVisible] = useState(false);
@@ -160,6 +198,9 @@ export default function TemplateHelp(props) {
   url.searchParams.set('templateHelp', props.ch.templateKey);
   // Обычный клик открывает диалог. Для открытия в новой вкладке и браузеров
   // без showModal сохраняем стандартное поведение ссылки.
+  /**
+   * @param e событие перехода по ссылке на справку
+   */
   function open(e) {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !dialog.current?.showModal) return;
     e.preventDefault();

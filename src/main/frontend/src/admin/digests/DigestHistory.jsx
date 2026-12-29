@@ -9,7 +9,14 @@ const outcomes = {
   RUNNING: 'Выполняется', SUPERSEDED: 'Объединено с более поздним запуском',
 };
 
-/** Загружает историю запусков выбранного правила. */
+/**
+ * Загружаем историю для выбранного правила. При смене правила результаты прежнего запроса больше не
+ * относятся к открытой карточке.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.ruleId идентификатор правила рассылки
+ * @returns {React.ReactNode} история запусков правила
+ */
 export default function DigestHistory({ ruleId }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');

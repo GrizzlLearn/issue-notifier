@@ -2,18 +2,26 @@ import React from 'react';
 import { PAGE_DATA, DEFAULT_CONTEXT, CATEGORY_LABELS, hintStyle, contextProjects } from '../adminData';
 import ItemPicker from './ItemPicker';
 
-// Карточка одного контекста: имя, состав (категории, SD-проекты, остальные через
-// пикер) и удаление. У встроенного контекста «Остальные проекты» состава нет —
-// в него попадает всё, что не попало в явные контексты.
+/**
+ * В обычном контексте администратор выбирает проекты и категории. Состав «Остальных проектов» зависит от
+ * всех других карточек, поэтому здесь его нельзя менять вручную.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.context контекст, для которого действуют настройки
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.projects проекты, доступные в текущем контексте
+ * @param props.labels подписи элементов по ключам
+ * @param props.onChange обработчик изменения значения
+ * @param props.onRemove обработчик удаления выбранного элемента
+ * @returns {React.ReactNode} карточка контекста с выбором проектов и категорий
+ */
 export default function ContextCard({ context, contexts, projects, labels, onChange, onRemove }) {
   const categories = PAGE_DATA.categories || [];
   const chosenCategories = context.categories || [];
   const selected = context.projects || [];
 
-  // проект, попавший в контекст через категорию, отмечен, но снимается только категорией —
-  // иначе галка возвращалась бы сама и это выглядело бы сбоем
-  // Выбор категории задаёт исходный список. Из него могут выбыть проекты,
-  // которые администратор явно закрепил за другим контекстом.
+  // Выбор категории включает её проекты, кроме тех, которые явно отнесены к другому контексту.
+  // Показываем источник выбора, чтобы было понятно, какое правило нужно изменить.
   const effective = new Set(contextProjects(context, contexts));
   const overrides = projects.filter(p => p.category && chosenCategories.includes(p.category) && !effective.has(p.value));
   const viaCategory = new Set(projects

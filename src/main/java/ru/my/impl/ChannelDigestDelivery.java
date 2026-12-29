@@ -18,13 +18,23 @@ import java.util.function.BooleanSupplier;
 
 import static ru.my.model.NotificationChannel.MATTERMOST;
 
-/** Собирает задачи по ID канала. Имя и ID одного канала дают одну публикацию. */
+/**
+ * Группирует задачи по идентификатору канала Mattermost. Если два проекта ссылаются на один канал по
+ * имени и по идентификатору, их задачи попадут в общую сводку.
+ */
 @Named
 public class ChannelDigestDelivery {
     private static final Logger log = LoggerFactory.getLogger(ChannelDigestDelivery.class);
     private final AdminSettingsService admin;
     private final MattermostClient client;
 
+    /**
+     * Подключает публикацию сводок к Mattermost. Общие настройки определяют карту каналов и
+     * доступность интеграции.
+     *
+     * @param admin служба общих настроек каналов
+     * @param client клиент внешнего сервиса для поиска адресата и отправки
+     */
     @Inject
     public ChannelDigestDelivery(AdminSettingsService admin, MattermostClient client) {
         this.admin = admin;

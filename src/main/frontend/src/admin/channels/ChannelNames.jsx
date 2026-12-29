@@ -1,6 +1,13 @@
 import React, { useRef, useState } from 'react';
 
-/** Разбирает список из буфера обмена. При ошибке сохраняет весь ввод для исправления. */
+/**
+ * Проверяем весь вставленный список до добавления каналов. Если один элемент неверен, оставляем исходный
+ * текст для исправления.
+ *
+ * @param names уже добавленные имена и идентификаторы каналов
+ * @param text введённые имена или идентификаторы каналов
+ * @returns результат добавления уникальных каналов или описание ошибки ввода
+ */
 export function addChannels(names, text) {
   const values = text.split(/[,;\r\n]+/).map(s => s.trim()).filter(Boolean);
   if (!values.length) return { error: 'Введите системное имя или ID канала.' };
@@ -11,12 +18,25 @@ export function addChannels(names, text) {
   return { next };
 }
 
-/** Черновик хранится отдельно. Изменить уже добавленный канал можно только через удаление. */
+/**
+ * Храним ввод отдельно от добавленных каналов. Для замены сохранённого имени нужно удалить его из списка
+ * и добавить новое.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.id идентификатор элемента
+ * @param props.names уже добавленные имена и идентификаторы каналов
+ * @param props.change обработчик изменения списка каналов
+ * @param props.label подпись поля
+ * @returns {React.ReactNode} редактор списка каналов Mattermost
+ */
 export default function ChannelNames({ id, names = [], change, label }) {
   const input = useRef(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
 
+  /**
+   * @param text текст для добавления в список каналов
+   */
   function add(text) {
     const result = addChannels(names, text);
     setError(result.error || '');

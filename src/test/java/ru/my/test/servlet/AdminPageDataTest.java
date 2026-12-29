@@ -20,14 +20,35 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Проверяет справочники, которые сервлет встраивает в страницу. Данные должны сохранить связь
+ * проектов со статусами и полями, а имена из Jira должны остаться строками внутри скрипта.
+ */
 public class AdminPageDataTest {
 
+    /**
+     * Создаёт проект для проверки доступности и отображения в справочнике Jira.
+     *
+     * @param id идентификатор записи
+     * @param key ключ проекта Jira
+     * @param name название объекта в интерфейсе Jira
+     * @param typeKey ключ типа объекта Jira
+     * @return проект с заданным ключом и названием
+     */
     private static Project project(long id, String key, String name, String typeKey) {
         MockProject p = new MockProject(id, key, name);
         p.setProjectTypeKey(typeKey);
         return p;
     }
 
+    /**
+     * Связывает рабочий статус с категорией для проверки данных формы.
+     *
+     * @param id идентификатор записи
+     * @param name название объекта в интерфейсе Jira
+     * @param categoryKey ключ категории статуса Jira
+     * @return статус Jira с заданной категорией
+     */
     private static Status status(String id, String name, String categoryKey) {
         StatusCategory category = mock(StatusCategory.class);
         when(category.getKey()).thenReturn(categoryKey);
@@ -38,6 +59,15 @@ public class AdminPageDataTest {
         return status;
     }
 
+    /**
+     * Связывает поле со списком проектов для проверки доступности источника получателей.
+     *
+     * @param id идентификатор записи
+     * @param name название объекта в интерфейсе Jira
+     * @param typeKey ключ типа объекта Jira
+     * @param projects ключи выбранных проектов
+     * @return пользовательское поле с заданной областью действия
+     */
     private static CustomField customField(String id, String name, String typeKey, List<Project> projects) {
         MockCustomFieldType type = new MockCustomFieldType();
         type.setKey(typeKey);
@@ -55,7 +85,6 @@ public class AdminPageDataTest {
         assertTrue(json.contains("{\"value\":\"SUP\",\"label\":\"Поддержка (SUP)\",\"serviceDesk\":true,\"category\":null}"));
         assertTrue(json.contains("{\"value\":\"DEV\",\"label\":\"Разработка (DEV)\",\"serviceDesk\":false,\"category\":null}"));
         assertTrue(json.contains("\"projectStatuses\":{\"SUP\":[\"3\"]}"));
-        // сортировка по названию: «Поддержка» раньше «Разработки»
         assertTrue(json.indexOf("SUP") < json.indexOf("DEV"));
     }
 
@@ -78,7 +107,10 @@ public class AdminPageDataTest {
         assertTrue(json.contains("\"placeholders\":[\"issueKey\",\"issueUrl\",\"summary\",\"project\",\"author\",\"status\",\"portalUrl\",\"reporter\",\"recipient\",\"author.displayName\",\"author.email\",\"author.username\",\"reporter.displayName\",\"reporter.email\",\"reporter.username\",\"recipient.displayName\",\"recipient.email\",\"recipient.username\"]"));
     }
 
-    /** В списке получателей нужны только поля с пользователями. */
+    /**
+     * Адресаты берутся только из полей с пользователями. Поля другого типа не должны появляться среди
+     * источников получателей.
+     */
     @Test
     public void jsonContainsOnlyUserPickerFields() {
         String json = AdminPageData.toJson(List.of(), List.of(), List.of(
@@ -93,7 +125,10 @@ public class AdminPageDataTest {
         assertFalse(json.contains("customfield_10200"));
     }
 
-    /** Поле без привязки к проектам доступно везде. */
+    /**
+     * У поля без ограничения по проектам нет перечня привязок. Форма должна предлагать его в любом
+     * контексте.
+     */
     @Test
     public void globalUserPickerFieldIsMarkedAsAllProjects() {
         String json = AdminPageData.toJson(List.of(), List.of(), List.of(
@@ -104,7 +139,10 @@ public class AdminPageDataTest {
         assertTrue(json.contains("\"scope\":\"все проекты\",\"global\":true,\"projects\":[]"));
     }
 
-    /** Получатели настраиваются не у всех действий — экран должен знать, у каких. */
+    /**
+     * У некоторых действий адресата определяет само событие. Проверяем, что редактор получит признак
+     * доступности ручного выбора.
+     */
     @Test
     public void jsonMarksActionsWithConfigurableRecipients() {
         String json = AdminPageData.toJson(List.of(), List.of(), List.of(), List.of(), Map.of());
@@ -115,7 +153,10 @@ public class AdminPageDataTest {
                 + "\"recipientsConfigurable\":false"));
     }
 
-    /** Категория проекта нужна экрану, чтобы разворачивать её в список проектов. */
+    /**
+     * Для выбора целой категории клиенту нужна связь с проектами. Проверяем наличие этой связи в
+     * исходных данных страницы.
+     */
     @Test
     public void jsonContainsCategoriesAndProjectCategory() {
         ProjectCategory category = mock(ProjectCategory.class);
@@ -133,7 +174,10 @@ public class AdminPageDataTest {
         assertTrue(json.contains("\"DEV\",\"label\":\"Разработка (DEV)\",\"serviceDesk\":false,\"category\":null"));
     }
 
-    /** Название проекта не должно уметь закрыть script-тег страницы. */
+    /**
+     * Имя проекта встраивается в скрипт начальной загрузки. Специально включаем в имя закрывающий тег,
+     * чтобы проверить границу между данными и разметкой.
+     */
     @Test
     public void embedEscapesClosingTagSequence() {
         String json = AdminPageData.toJson(

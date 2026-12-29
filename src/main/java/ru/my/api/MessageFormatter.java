@@ -5,9 +5,8 @@ import ru.my.model.DiffResult;
 import ru.my.model.NotificationChannel;
 
 /**
- * Форматирует нейтральный {@link DiffResult} в текст сообщения для конкретного канала.
- * Каждый канал имеет свою реализацию с нужной разметкой:
- * Mattermost — markdown diff-блок, Telegram — HTML, Email — HTML со стилями.
+ * Преобразует {@link DiffResult} в сообщение для одного канала. Отправщик получает готовый текст с
+ * разметкой, которую понимает этот канал.
  */
 public interface MessageFormatter {
 
@@ -21,8 +20,10 @@ public interface MessageFormatter {
     String format(Issue issue, DiffResult diff);
 
     /**
-     * Канал, для которого предназначен этот форматтер.
-     * Используется для построения маппинга в {@link ru.my.impl.NotificationServiceImpl}.
+     * Указывает канал форматирования. По нему {@link ru.my.impl.NotificationServiceImpl} подбирает
+     * форматирование для выбранного способа доставки.
+     *
+     * @return канал, для которого подготовлена разметка
      */
     NotificationChannel channel();
 }

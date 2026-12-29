@@ -15,17 +15,16 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * От этого класса зависит, увидит ли заказчик Service Desk внутреннюю переписку
- * команды, поэтому проверяются все ветки — включая «свойства нет» и «internal:false».
+ * Проверяет видимость комментариев Service Desk. Отсутствие свойства, явный внешний комментарий и ошибка
+ * чтения требуют отдельных сценариев, поскольку от результата зависит доступ к внутренней переписке.
  */
 public class CommentVisibilityTest {
 
     private final JsonEntityPropertyManager properties = mock(JsonEntityPropertyManager.class);
 
     /**
-     * Ограничений нет. Оба уровня задаются явно: у мока {@code getRoleLevelId()}
-     * возвращает 0, а не null, и без этих стабов «комментарий без ограничений»
-     * в тесте на самом деле был бы ограниченным.
+     * Явно задаёт отсутствие ограничений по группе и роли. Mockito может вернуть нулевой идентификатор
+     * роли, и тогда тест проверит закрытый комментарий вместо общедоступного.
      */
     @Test
     public void commentWithoutLevelsIsNotRestricted() {
@@ -53,7 +52,6 @@ public class CommentVisibilityTest {
         assertTrue(CommentVisibility.isRestrictedByLevel(comment));
     }
 
-    /** Без id комментария в БД идти незачем: считаем комментарий внешним. */
     @Test
     public void nullCommentIdIsNotInternalAndDoesNotTouchDatabase() {
         assertFalse(CommentVisibility.isServiceDeskInternal(null, properties));
@@ -79,7 +77,6 @@ public class CommentVisibilityTest {
         assertTrue(CommentVisibility.isServiceDeskInternal(42L, propertyValued("{\"internal\":true}")));
     }
 
-    /** Пробелы в JSON: Service Desk пишет свойство не в одном формате. */
     @Test
     public void internalTrueWithSpacesIsInternal() {
         assertTrue(CommentVisibility.isServiceDeskInternal(42L, propertyValued("{ \"internal\" : true }")));
@@ -90,6 +87,12 @@ public class CommentVisibilityTest {
         assertFalse(CommentVisibility.isServiceDeskInternal(42L, propertyValued("{\"internal\":false}")));
     }
 
+    /**
+     * Подставляет исходные данные свойства JSM для проверки разбора видимости.
+     *
+     * @param value значение для обработки
+     * @return свойство с переданным содержимым
+     */
     private static JsonEntityPropertyManager propertyValued(String value) {
         EntityProperty property = mock(EntityProperty.class);
         when(property.getValue()).thenReturn(value);

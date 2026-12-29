@@ -12,6 +12,10 @@ import ru.my.impl.DigestJournal;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет доступ к истории рассылок через REST. Обычная авторизация в Jira не должна давать доступ
+ * к сведениям о запусках других пользователей.
+ */
 public class DigestHistoryResourceTest {
     @Test
     public void onlyAdministratorsCanReadHistory() {

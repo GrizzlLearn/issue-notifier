@@ -7,7 +7,15 @@ const fields = {
   duedate: 'Срок исполнения', updated: 'Последнее обновление', days_in_status: 'Полных суток в статусе',
 };
 
-/** Один формат для всех способов доставки. Разметку сообщения задают отдельно. */
+/**
+ * Формат строки задачи общий для всех способов доставки. Обрамление списка задаёт отдельный шаблон
+ * каждого канала.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.rule параметры правила рассылки
+ * @param props.patch обработчик изменения отдельных полей правила
+ * @returns {React.ReactNode} редактор строки задачи в сводке
+ */
 export default function RowTemplate({ rule, patch }) {
   const value = rule.rowTemplate ?? standard;
   const invalid = !value.trim() || /[{}]/.test(value.replace(/\{(\w+)}/g,

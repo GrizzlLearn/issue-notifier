@@ -5,10 +5,19 @@ const { transformFileSync } = require('@babel/core');
 
 const root = path.resolve(__dirname, '../../src');
 
-// Справочники читаются из window при первом импорте. Отдельный кеш не даёт
-// проектам и действиям из одного теста попасть в другой.
+// Справочники читают window при первом импорте. Создаём отдельный кеш для каждого загрузчика, чтобы
+// проекты и действия из одного теста не влияли на следующий.
+/**
+ * @param window объект окна с зависимостями теста
+ * @returns функция загрузки модулей в изолированном окружении
+ */
 module.exports = function createLoader(window = {}) {
   const cache = new Map();
+  /**
+   * @param name путь или имя модуля
+   * @param directory каталог для разрешения относительного пути
+   * @returns экспорт запрошенного модуля
+   */
   function load(name, directory = root) {
     const base = path.resolve(directory, name);
     const file = require.resolve(base + (fs.existsSync(base + '.js') ? '.js' : '.jsx'));

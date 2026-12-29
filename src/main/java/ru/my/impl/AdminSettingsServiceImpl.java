@@ -52,7 +52,10 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
 
     private static final Logger log = LoggerFactory.getLogger(AdminSettingsServiceImpl.class);
 
-    /** Сентинел в кеше: ключ отсутствует в БД — вернуть defaultValue вызывающему. */
+    /**
+     * Отмечает в кеше отсутствие строки в базе. Каждый вызов может вернуть своё значение по умолчанию
+     * для одного и того же ключа.
+     */
     private static final String ABSENT = "\0";
 
     private static final String MM_CONFIG = "delivery";
@@ -65,6 +68,15 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
     private final PluginLogging pluginLogging;
     private final ClusterLockService clusterLockService;
 
+    /**
+     * Настраивает чтение общих параметров через кеш. Запись согласуется между узлами и обновляет
+     * уровни журналирования.
+     *
+     * @param ao хранилище Active Objects текущей установки Jira
+     * @param cacheManager менеджер кешей Jira для повторного чтения настроек
+     * @param pluginLogging служба применения настроек журналирования
+     * @param clusterLockService служба общих блокировок узлов Jira
+     */
     @Inject
     public AdminSettingsServiceImpl(@ComponentImport ActiveObjects ao,
                                     @ComponentImport CacheManager cacheManager,
@@ -105,6 +117,11 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         }
     }
 
+    /**
+     * Собирает все действующие переключатели перед обновлением уровней журналов.
+     *
+     * @return набор включённых областей диагностики
+     */
     private Set<Area> enabledLogAreas() {
         Set<Area> enabled = EnumSet.noneOf(Area.class);
         Arrays.stream(Area.values())
@@ -113,18 +130,38 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         return enabled;
     }
 
+    /**
+     * Читает параметр через кеш. При отсутствии строки каждый вызов использует своё начальное
+     * значение.
+     *
+     * @param key ключ настройки
+     * @param defaultValue значение при отсутствии ключа в хранилище
+     * @return сохранённое значение или {@code defaultValue}
+     */
     @Override
     public String get(String key, String defaultValue) {
         String value = cache.get(key);
         return ABSENT.equals(value) ? defaultValue : value;
     }
 
+    /**
+     * Загружает один параметр из Active Objects для кеша.
+     *
+     * @param key ключ настройки
+     * @return значение строки или внутренний признак отсутствующего ключа
+     */
     private String load(String key) {
         AdminSettingsEntity[] rows = ao.find(AdminSettingsEntity.class,
                 Query.select().where("SETTING_KEY = ?", key));
         return rows.length > 0 ? rows[0].getSettingValue() : ABSENT;
     }
 
+    /**
+     * Сохраняет один параметр через общий механизм записи настроек.
+     *
+     * @param key ключ настройки
+     * @param value новое значение общей настройки
+     */
     @Override
     public void set(String key, String value) {
         Lock lock = configurationLock();
@@ -137,6 +174,11 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         applyLoggingIfNeeded(key);
     }
 
+    /**
+     * Согласует чтение с записью настроек на остальных узлах.
+     *
+     * @return снимок всех сохранённых ключей
+     */
     @Override
     public java.util.Map<String, String> snapshot() {
         Lock lock = configurationLock();
@@ -148,12 +190,24 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         }
     }
 
+    /**
+     * Читает настройки одного подключения из кеша. Снимок сохраняет согласованность параметров до
+     * завершения отправки.
+     *
+     * @return параметры Mattermost для текущей отправки
+     */
     @Override
     public Map<String, String> mattermostConfiguration() {
         return mattermost.get(MM_CONFIG);
     }
 
-    // Одна выборка всех полей: домен и токен должны относиться к одной версии настроек.
+    // Читаем домен и токен одной выборкой. Иначе параллельное сохранение может подставить токен от
+    // другого сервера.
+    /**
+     * Загружает связанные параметры подключения без последовательного чтения отдельных ключей.
+     *
+     * @return снимок подключения для кеша Mattermost
+     */
     private Map<String, String> loadMattermost() {
         Map<String, String> values = new HashMap<>();
         String params = String.join(",", java.util.Collections.nCopies(MM_KEYS.size(), "?"));
@@ -164,11 +218,23 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         return Map.copyOf(values);
     }
 
+    /**
+     * Удаляет устаревшие значения после операции записи. Связанные параметры Mattermost должны
+     * обновляться вместе.
+     *
+     * @param keys ключи записей для поиска
+     */
     private void invalidate(Set<String> keys) {
         if (keys.stream().anyMatch(MM_KEYS::contains)) mattermost.remove(MM_CONFIG);
         keys.forEach(cache::remove);
     }
 
+    /**
+     * Читает весь набор в одной транзакции. Обновление соседних полей не должно разделять версии
+     * формы.
+     *
+     * @return неизменяемая карта сохранённых параметров
+     */
     private java.util.Map<String, String> loadSnapshot() {
         return ao.executeInTransaction(() -> {
                 java.util.Map<String, String> values = new java.util.HashMap<>();
@@ -179,6 +245,12 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
             });
     }
 
+    /**
+     * Согласует пакетное сохранение с остальными узлами и обновляет зависимые настройки
+     * журналирования.
+     *
+     * @param values новые значения общих настроек по ключам
+     */
     @Override
     public void setAll(java.util.Map<String, String> values) {
         Lock lock = configurationLock();
@@ -191,6 +263,12 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         values.keySet().forEach(this::applyLoggingIfNeeded);
     }
 
+    /**
+     * Записывает переданный набор в одной транзакции. При сбое отдельного ключа изменения всего
+     * набора откатываются.
+     *
+     * @param values новые значения общих настроек по ключам
+     */
     private void storeAll(java.util.Map<String, String> values) {
             ao.executeInTransaction(() -> {
                 values.forEach((key, value) -> {
@@ -205,6 +283,14 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
             });
     }
 
+    /**
+     * Под общей блокировкой повторно читает настройки. При расхождении хотя бы одного ожидаемого
+     * значения оставляет все данные без изменений.
+     *
+     * @param expected значения проверяемых ключей до изменения
+     * @param values новые значения общих настроек по ключам
+     * @return {@code true}, если изменения записаны
+     */
     @Override
     public boolean setAllIfUnchanged(java.util.Map<String, String> expected, java.util.Map<String, String> values) {
         Lock lock = configurationLock();
@@ -220,6 +306,15 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         return true;
     }
 
+    /**
+     * Проверяет значение в базе под кластерной блокировкой. Отсутствующая строка при сравнении
+     * соответствует пустой строке.
+     *
+     * @param key ключ настройки
+     * @param expectedValue значение, с которым нужно сравнить текущую запись
+     * @param value новое значение общей настройки
+     * @return {@code true}, если ожидаемое значение совпало и новое записано
+     */
     @Override
     public boolean compareAndSet(String key, String expectedValue, String value) {
         Lock lock = configurationLock();
@@ -238,22 +333,45 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         return true;
     }
 
+    /**
+     * Использует общее имя блокировки для всех узлов, изменяющих настройки.
+     *
+     * @return блокировка конфигурации плагина
+     */
     private Lock configurationLock() {
         return clusterLockService.getLockForName(AdminSettingsServiceImpl.class.getName() + ".configuration");
     }
 
+    /**
+     * Обновляет существующую строку или создаёт её при первом сохранении ключа.
+     *
+     * @param key ключ настройки
+     * @param value новое значение общей настройки
+     */
     private void store(String key, String value) {
         AoUpsert.save(ao, AdminSettingsEntity.class, "SETTING_KEY", key,
                 entity -> entity.setSettingValue(value));
         invalidate(Set.of(key));
     }
 
+    /**
+     * После изменения переключателя диагностики повторно применяет весь набор областей. Остальные
+     * параметры не меняют уровень журналов.
+     *
+     * @param key ключ настройки
+     */
     private void applyLoggingIfNeeded(String key) {
         if (Area.byKey(key).isPresent()) {
             pluginLogging.applyAreas(enabledLogAreas());
         }
     }
 
+    /**
+     * Проверяет общий переключатель независимо от личного выбора пользователя.
+     *
+     * @param channel канал, для которого выполняется операция
+     * @return {@code true}, если администратор включил канал
+     */
     @Override
     public boolean isChannelEnabled(NotificationChannel channel) {
         return Boolean.parseBoolean(get(channel.enabledKey(), "false"));

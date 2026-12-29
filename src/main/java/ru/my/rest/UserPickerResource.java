@@ -61,6 +61,18 @@ public class UserPickerResource {
     private final AdminSettingsService settings;
     private final ActiveObjects ao;
 
+    /**
+     * Подключает поиск и постраничное чтение каталога. Для проверки доступности Telegram
+     * дополнительно нужны сохранённые номера чатов.
+     *
+     * @param authContext контекст текущего пользователя Jira
+     * @param globalPermissionManager проверка глобальных прав Jira
+     * @param userSearchService средство поиска доступных пользователей Jira
+     * @param userManager служба поиска профилей Jira по ключу и логину
+     * @param crowdService служба постраничного чтения каталога пользователей
+     * @param settings общие настройки плагина
+     * @param ao хранилище Active Objects текущей установки Jira
+     */
     @Inject
     public UserPickerResource(
             @ComponentImport JiraAuthenticationContext authContext,
@@ -78,14 +90,20 @@ public class UserPickerResource {
         this.userManager = userManager;
     }
 
+    /**
+     * Проверяет право на просмотр каталога до поиска активных пользователей Jira.
+     *
+     * @param query введённая часть имени или ключа
+     * @return варианты выбора для формы либо ошибка доступа
+     */
     @GET
     public Response search(@QueryParam("query") String query) {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
         if (!UserAccess.allows(settings, user)
                 && !globalPermissionManager.hasPermission(com.atlassian.jira.permission.GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
-        // без этой проверки поиск отдавал бы ключи и имена всех активных
-        // пользователей любому авторизованному, включая клиентов Service Desk
+        // Вход в Jira сам по себе не даёт права просматривать каталог. До поиска проверяем право на
+        // просмотр пользователей, в том числе для клиентов Service Desk.
         log.debug("{} ищет пользователей по запросу '{}'", user.getKey(), query);
         if (!globalPermissionManager.hasPermission(GlobalPermissionKey.USER_PICKER, user)) {
             return UserSettingsResource.forbidden();
@@ -106,7 +124,13 @@ public class UserPickerResource {
         return Response.ok(results).build();
     }
 
-    /** Проверяем список из формы, включая ещё не сохранённые изменения доступа. */
+    /**
+     * Учитываем изменения доступа из открытой формы. Администратор может выбрать получателя до
+     * сохранения нового списка.
+     *
+     * @param access выбранная в форме область доступа к плагину
+     * @return число активных пользователей без номера чата в выбранной области доступа
+     */
     @javax.ws.rs.POST
     @javax.ws.rs.Consumes(MediaType.APPLICATION_JSON)
     @Path("/admin/telegram-coverage")
@@ -132,7 +156,14 @@ public class UserPickerResource {
         return Response.ok(Map.of("missing", missing)).build();
     }
 
-    // Поиск Jira ограничен 100 результатами. Для всего каталога читаем Crowd постранично.
+    // Поиск Jira ограничивает выдачу сотней записей. Для просмотра всего каталога запрашиваем страницы
+    // Crowd.
+    /**
+     * Проверяет доступных пользователей, в том числе за пределами первой страницы каталога.
+     *
+     * @param configured параметры доступа для подсчёта пользователей без Chat ID
+     * @return число активных пользователей без номера чата Telegram
+     */
     private long countMissingChatIds(java.util.Set<String> configured) {
         var names = configured.stream().map(userManager::getUserByKey).filter(Objects::nonNull)
                 .map(ApplicationUser::getName).collect(Collectors.toSet());
@@ -150,7 +181,15 @@ public class UserPickerResource {
         }
     }
 
-    /** Админка загружает выбранных пользователей пакетами, отдельно от результатов поиска. */
+    /**
+     * Загружаем профили выбранных пользователей пакетами. Тогда форма покажет их имена независимо от
+     * текущего поискового запроса.
+     *
+     * @param query введённая часть имени или ключа
+     * @param keys ключи уже выбранных пользователей для загрузки профилей
+     * @param offset число записей, которые нужно пропустить перед этой страницей
+     * @return профили по указанным ключам либо страница результатов поиска
+     */
     @GET
     @Path("/admin/directory")
     public Response directory(@QueryParam("query") String query, @QueryParam("key") List<String> keys,
@@ -170,7 +209,8 @@ public class UserPickerResource {
         if (offset < 0 || offset >= DIRECTORY_LIMIT || offset % MAX_RESULTS != 0) {
             return UserSettingsResource.badRequest("Некорректное смещение");
         }
-        // Поиск идёт по всему каталогу. Запасная запись показывает, нужна ли следующая страница.
+        // Запрашиваем одну дополнительную запись. По ней определяем, нужна ли следующая страница, без
+        // подсчёта всего каталога.
         int end = offset + MAX_RESULTS;
         UserSearchParams params = UserSearchParams.builder(Math.min(end + 1, DIRECTORY_LIMIT))
                 .allowEmptyQuery(true).includeActive(true).includeInactive(false).sorted(true).build();
@@ -181,6 +221,12 @@ public class UserPickerResource {
                 "atLimit", matches.size() >= DIRECTORY_LIMIT)).build();
     }
 
+    /**
+     * Связывает сохраняемый ключ пользователя с именами, которые администратор видит в списке.
+     *
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @return данные пользователя для строки каталога
+     */
     private static Map<String, String> profile(ApplicationUser user) {
         return Map.of("value", user.getKey(), "label", Objects.toString(user.getDisplayName(), user.getName()),
                 "username", user.getName());
@@ -190,6 +236,9 @@ public class UserPickerResource {
      * Резолв одного ключа в имя. Право «Browse users» проверяется так же, как в
      * {@link #search}: иначе перебор ключей отдавал бы имена всех пользователей
      * тому, кому поиск по ним закрыт.
+     *
+     * @param key ключ пользователя Jira
+     * @return сведения о доступном пользователе или ответ об отсутствии доступа или записи
      */
     @GET
     @Path("/{key}")

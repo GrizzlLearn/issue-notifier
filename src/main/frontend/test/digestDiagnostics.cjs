@@ -1,3 +1,5 @@
+// Проверяем связь истории с выбранной рассылкой. При просмотре подробностей важно сохранить
+// идентификаторы правила и запуска, даже если их названия совпадают.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const React = require('react');

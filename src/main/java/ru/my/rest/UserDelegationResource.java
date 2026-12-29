@@ -24,6 +24,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * Управляет списком делегатов текущего пользователя и общим сроком замещения. При сохранении
+ * проверяет доступность сотрудников, а доступ к каждой задаче проверяется позднее при отправке.
+ */
 @Named
 @Path("/user/delegation")
 @Produces(MediaType.APPLICATION_JSON)
@@ -37,6 +41,15 @@ public class UserDelegationResource {
     private final AdminSettingsService settings;
     private final UserManager userManager;
 
+    /**
+     * Подключает правила делегирования текущего пользователя. Каталог Jira нужен для проверки
+     * выбранных коллег перед сохранением.
+     *
+     * @param authContext контекст текущего пользователя Jira
+     * @param userManager служба поиска профилей Jira по ключу и логину
+     * @param delegationService служба выбора получателей на время замещения
+     * @param settings общие настройки плагина
+     */
     @Inject
     public UserDelegationResource(
             @ComponentImport JiraAuthenticationContext authContext,
@@ -48,6 +61,12 @@ public class UserDelegationResource {
         this.delegationService = delegationService;
     }
 
+    /**
+     * Читает правило текущего пользователя. При общем запрете на делегирование скрывает выбор,
+     * сохраняя его в базе.
+     *
+     * @return ответ с режимом делегирования и доступными параметрами либо ошибкой доступа
+     */
     @GET
     public Response get() {
         ApplicationUser user = authContext.getLoggedInUser();
@@ -69,9 +88,14 @@ public class UserDelegationResource {
         return Response.ok(new DelegationDto(info.getToUserKeys(), activeUntilStr)).build();
     }
 
-    /** Делегирование — это отпуск, а не рассылка на отдел. */
     public static final int MAX_DELEGATES = 5;
 
+    /**
+     * Проверяет делегатов и дату до замены правила. Ошибка одного адресата отклоняет весь запрос.
+     *
+     * @param dto данные, полученные из формы пользователя
+     * @return HTTP 204 после записи либо ответ с причиной отказа
+     */
     @PUT
     public Response set(DelegationDto dto) {
         ApplicationUser user = authContext.getLoggedInUser();
@@ -83,8 +107,8 @@ public class UserDelegationResource {
         if (dto == null || dto.getToUserKeys() == null || dto.getToUserKeys().isEmpty()) {
             return UserSettingsResource.badRequest("Поле toUserKeys обязательно и не может быть пустым");
         }
-        // предел как у списка проектов: без него делегирование на сотни человек
-        // превращает одно событие в сотни синхронных отправок
+        // Каждый делегат увеличивает число отправок одного события. Проверяем размер списка до загрузки
+        // профилей пользователей.
         if (dto.getToUserKeys().size() > MAX_DELEGATES) {
             return UserSettingsResource.badRequest(
                     "Получателей не больше " + MAX_DELEGATES + ", сохранить нельзя");
@@ -96,9 +120,8 @@ public class UserDelegationResource {
             if (delegate == null) {
                 return UserSettingsResource.notFound("Пользователь не найден: " + key);
             }
-            // право на задачу проверяется при рассылке (BROWSE_PROJECTS), но про
-            // неактивного делегата лучше сказать сразу: иначе делегирование
-            // молча не работало бы
+            // О неактивном делегате сообщаем при сохранении. Право на просмотр конкретной задачи
+            // проверим при отправке, когда задача уже известна.
             if (!delegate.isActive()) {
                 return UserSettingsResource.badRequest(
                         "Пользователь неактивен и не может получать уведомления: "
@@ -113,9 +136,8 @@ public class UserDelegationResource {
         Instant activeUntil = null;
         if (dto.getActiveUntil() != null) {
             try {
-                // конец выбранного дня, а не его начало: пользователь выбирает «до
-                // такого-то числа включительно», а isAfter(now) на начале суток
-                // выключал делегирование за день до срока
+                // Выбранный день входит в срок делегирования. Если сравнивать с началом этого дня,
+                // уведомления перестанут перенаправляться на сутки раньше.
                 activeUntil = LocalDate.parse(dto.getActiveUntil())
                         .plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
             } catch (Exception e) {
@@ -131,6 +153,11 @@ public class UserDelegationResource {
         return Response.noContent().build();
     }
 
+    /**
+     * Отменяет перенаправление для владельца текущей сессии. Личные каналы пользователя сохраняются.
+     *
+     * @return HTTP 204 после отмены либо ошибка доступа
+     */
     @DELETE
     public Response remove() {
         ApplicationUser user = authContext.getLoggedInUser();

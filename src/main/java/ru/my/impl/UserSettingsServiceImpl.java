@@ -42,11 +42,19 @@ public class UserSettingsServiceImpl implements UserSettingsService {
     private final ActiveObjects ao;
     private final Cache<String, UserSettings> cache;
 
+    /**
+     * Подключает хранилище профилей и кеш по ключу пользователя. После изменения профиля старая
+     * запись кеша больше не должна участвовать в отправке.
+     *
+     * @param ao хранилище Active Objects текущей установки Jira
+     * @param cacheManager менеджер кешей Jira для повторного чтения настроек
+     */
     @Inject
     public UserSettingsServiceImpl(@ComponentImport ActiveObjects ao,
                                    @ComponentImport CacheManager cacheManager) {
         this.ao = ao;
-        // maxEntries обязателен: без границы кеш растёт по числу пользователей инстанса
+        // Число записей растёт вместе с числом пользователей Jira. Ограничиваем размер кеша, чтобы редко
+        // используемые профили не занимали память постоянно.
         this.cache = cacheManager.getCache(
                 UserSettingsServiceImpl.class.getName() + ".settings",
                 this::loadFromAO,
@@ -57,11 +65,25 @@ public class UserSettingsServiceImpl implements UserSettingsService {
                         .build());
     }
 
+    /**
+     * Читает настройки пользователя через кеш. Отсутствие профиля и сбой чтения обрабатываются
+     * раздельно.
+     *
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @return сохранённые или начальные личные настройки
+     */
     @Override
     public UserSettings getSettings(ApplicationUser user) {
         return cache.get(user.getKey());
     }
 
+    /**
+     * Сохраняет личные параметры и сбрасывает прежнее значение в кеше. Следующее чтение должно
+     * увидеть новую версию.
+     *
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @param settings сохраняемые личные настройки пользователя
+     */
     @Override
     public void saveSettings(ApplicationUser user, UserSettings settings) {
         log.debug("Настройки {}: дополнительные каналы {}, каналы {}, проектов {}, текст комментария {}",
@@ -80,6 +102,13 @@ public class UserSettingsServiceImpl implements UserSettingsService {
         cache.remove(user.getKey());
     }
 
+    /**
+     * Ищет профиль по постоянному ключу Jira. Для пользователя без записи применяет начальные
+     * настройки.
+     *
+     * @param userKey ключ пользователя Jira
+     * @return личные настройки пользователя
+     */
     private UserSettings loadFromAO(String userKey) {
         UserNotificationSettingsEntity[] rows = ao.find(
                 UserNotificationSettingsEntity.class,
@@ -87,7 +116,13 @@ public class UserSettingsServiceImpl implements UserSettingsService {
         return rows.length == 0 ? UserSettings.defaultSettings() : toModel(rows[0]);
     }
 
-    /** Конвертирует AO-сущность в модель. */
+    /**
+     * Восстанавливает личные настройки из строки Active Objects. Списки в хранилище записаны как текст,
+     * а сервис доставки работает с отдельными значениями.
+     *
+     * @param entity запись личных настроек из Active Objects
+     * @return личные настройки с восстановленными списками каналов и проектов
+     */
     private UserSettings toModel(UserNotificationSettingsEntity entity) {
         return UserSettings.builder()
                 .enabled(entity.isEnabled())
@@ -98,7 +133,13 @@ public class UserSettingsServiceImpl implements UserSettingsService {
                 .build();
     }
 
-    /** Разбирает строку через запятую в список строк; пустая строка → список из "*". */
+    /**
+     * Разбирает список проектов по запятым. Для совместимости с прежними настройками пустая строка
+     * означает выбор всех проектов.
+     *
+     * @param raw исходное значение из хранилища
+     * @return ключи проектов или список с {@code *} для пустой настройки
+     */
     private List<String> parseList(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of("*");
@@ -113,6 +154,9 @@ public class UserSettingsServiceImpl implements UserSettingsService {
      * Разбирает строку через запятую в список каналов; пустая строка → пустой список.
      * Неизвестные значения (удалённый канал, опечатка при ручной правке) пропускаются
      * с предупреждением — пользователь не теряет оставшиеся каналы.
+     *
+     * @param raw исходное значение из хранилища
+     * @return известные каналы без устаревших имён или пустой список
      */
     private List<NotificationChannel> parseChannels(String raw) {
         if (raw == null || raw.isBlank()) {

@@ -20,6 +20,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+/**
+ * Отличает первый вход без сохранённых настроек от ошибки чтения. После ошибки сервис должен снова
+ * обратиться к базе, чтобы временный сбой не закрепил начальные значения в кеше.
+ */
 @RunWith(MockitoJUnitRunner.class)
 public class UserSettingsServiceTest {
 

@@ -30,6 +30,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+/**
+ * Подготавливает страницу настроек для администратора Jira. Сначала проверяет полномочия, затем
+ * подключает ресурсы и передаёт интерфейсу справочники проектов, полей и действий.
+ */
 @Named
 public class AdminSettingsServlet extends HttpServlet {
 
@@ -42,9 +46,25 @@ public class AdminSettingsServlet extends HttpServlet {
     private final WorkflowSchemeManager schemes;
     private final ConstantsManager constantsManager;
     private final CustomFieldManager customFieldManager;
-    /** Ключ плагина из манифеста бандла — из него строятся URL web-resource'ов. */
+    /**
+     * Получаем ключ плагина из манифеста. Он нужен для полных адресов ресурсов, которые Jira
+     * зарегистрировала при установке.
+     */
     private final String pluginKey;
 
+    /**
+     * Подключает проверку прав и источники справочников. Сведения о процессах нужны для выбора
+     * статусов конкретного проекта.
+     *
+     * @param authContext контекст текущего пользователя Jira
+     * @param globalPermissionManager проверка глобальных прав Jira
+     * @param projectManager справочник проектов Jira
+     * @param workflows каталог рабочих процессов Jira
+     * @param schemes схемы рабочих процессов проектов
+     * @param constantsManager справочник статусов Jira
+     * @param customFieldManager справочник пользовательских полей Jira
+     * @param pluginRetrievalService доступ к установленному экземпляру плагина
+     */
     @Inject
     public AdminSettingsServlet(
             @ComponentImport JiraAuthenticationContext authContext,
@@ -65,6 +85,14 @@ public class AdminSettingsServlet extends HttpServlet {
         this.pluginKey = pluginRetrievalService.getPlugin().getKey();
     }
 
+    /**
+     * Проверяет права до построения страницы. Для гостя выполняет переход ко входу, для пользователя
+     * без полномочий возвращает HTTP 403.
+     *
+     * @param req запрос страницы настроек
+     * @param resp ответ со страницей, перенаправлением или ошибкой доступа
+     * @throws IOException если не удалось записать ответ HTTP
+     */
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         ApplicationUser user = authContext.getLoggedInUser();
@@ -80,8 +108,8 @@ public class AdminSettingsServlet extends HttpServlet {
 
         log.debug("{} открыл админ-страницу плагина", user.getKey());
 
-        // справочники страницы отдаём сразу в HTML — данные лежат в этом же
-        // процессе Jira, ходить за ними из браузера незачем
+        // Включаем справочники в начальную страницу. Сервлет уже имеет доступ к данным Jira, поэтому
+        // браузеру не нужен дополнительный запрос.
         var projects = projectManager.getProjectObjects();
         String pageData = AdminPageData.toJson(
                 projects,
@@ -114,7 +142,13 @@ public class AdminSettingsServlet extends HttpServlet {
         out.println("</html>");
     }
 
-    /** Только опубликованные процессы типов задач проекта. Общий workflow читаем один раз на запрос. */
+    /**
+     * Отбираем опубликованные процессы для типов задач проекта. Если процесс используется несколькими
+     * типами, читаем его один раз за запрос.
+     *
+     * @param projects проекты Jira, для которых нужно собрать статусы
+     * @return идентификаторы статусов опубликованных рабочих процессов по ключам проектов
+     */
     public Map<String, Set<String>> projectStatuses(Collection<Project> projects) {
         Map<String, Set<String>> result = new HashMap<>();
         Map<String, Set<String>> byWorkflow = new HashMap<>();

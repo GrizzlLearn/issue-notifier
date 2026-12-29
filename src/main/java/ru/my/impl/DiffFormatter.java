@@ -10,11 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Преобразует changelog из события Jira в нейтральный {@link DiffResult}.
- * Статический утилитный класс — не является Spring-бином.
- * <p>
- * Работает с полями {@code field}, {@code oldstring}, {@code newstring} из
- * дочерних записей {@code ChildChangeItem} в таблице change-log Jira.
+ * Преобразует записи {@code ChildChangeItem} в {@link DiffResult}. Текстовые значения нужны для
+ * отображения, а идентификаторы позволяют определить назначение и смену статуса без повторного чтения
+ * задачи.
  */
 public final class DiffFormatter {
 
@@ -24,9 +22,8 @@ public final class DiffFormatter {
     }
 
     /**
-     * Разбирает changelog события и возвращает список изменённых полей.
-     * Если changelog отсутствует или его чтение бросило {@link GenericEntityException},
-     * возвращает пустой {@link DiffResult}; прочие ошибки передаются вызывающему коду.
+     * Читает изменения полей из истории события. Если история отсутствует или Jira возвращает {@link
+     * GenericEntityException}, результат пуст. Остальные ошибки передаются вызывающему коду.
      *
      * @param changeLog объект changelog из {@code IssueEvent.getChangeLog()}, может быть null
      * @return набор изменений, никогда не null
@@ -45,8 +42,8 @@ public final class DiffFormatter {
     }
 
     /**
-     * Парсит отдельные записи ChildChangeItem.
-     * Вынесен в отдельный метод для unit-тестирования без GenericValue.
+     * Преобразует записи {@code ChildChangeItem} в изменения полей. Отдельный метод позволяет проверить
+     * преобразование без загрузки журнала из Jira.
      *
      * @param items записи ChildChangeItem
      * @return набор изменений, никогда не null
@@ -60,12 +57,11 @@ public final class DiffFormatter {
             }
             String oldString = item.getString("oldstring");
             String newString = item.getString("newstring");
-            // newvalue — идентификатор нового значения (ключ пользователя, id статуса);
-            // по нему логика действий узнаёт, что именно изменилось, не заглядывая
-            // в текущее состояние задачи
+            // Сохраняем идентификатор из истории. К моменту обработки очереди у задачи уже может быть
+            // другой исполнитель или статус.
             String newValue = item.getString("newvalue");
-            // fieldtype: "custom" у кастомных полей, "jira" у системных —
-            // по нему админская галка «Кастомные поля» отличает одни от других
+            // Системное и пользовательское поля могут называться одинаково. Для фильтрации по группе
+            // используем тип поля из истории.
             boolean custom = "custom".equalsIgnoreCase(item.getString("fieldtype"));
             changes.add(new DiffResult.FieldChange(field, oldString, newString, newValue, custom));
         }

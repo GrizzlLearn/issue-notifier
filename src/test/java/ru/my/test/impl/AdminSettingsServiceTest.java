@@ -23,6 +23,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет, как чтение настроек связано с кешем и журналированием. После записи новое чтение должно
+ * увидеть сохранённые данные. Изменение уровня диагностики должно действовать без перезапуска.
+ */
 public class AdminSettingsServiceTest {
 
     @Mock
@@ -97,7 +101,6 @@ public class AdminSettingsServiceTest {
         assertTrue(service.isChannelEnabled(NotificationChannel.EMAIL));
     }
 
-    /** Второй вызов get() с тем же ключом не должен обращаться к АО повторно. */
     @Test
     public void secondGetHitsCacheNotDatabase() {
         AdminSettingsEntity entity = mock(AdminSettingsEntity.class);
@@ -111,7 +114,6 @@ public class AdminSettingsServiceTest {
         verify(ao, times(1)).find(eq(AdminSettingsEntity.class), any(Query.class));
     }
 
-    /** После set() следующий get() должен снова пойти в АО (кеш инвалидирован). */
     @Test
     public void getAfterSetBypassesCache() {
         when(ao.find(eq(AdminSettingsEntity.class), any(Query.class)))
@@ -125,7 +127,6 @@ public class AdminSettingsServiceTest {
         verify(ao, times(2)).find(eq(AdminSettingsEntity.class), any(Query.class));
     }
 
-    /** Ни одна область не включена — применяется пустой набор, то есть только INFO и выше. */
     @Test
     public void appliesEmptyAreaSetWhenNothingEnabled() {
         when(ao.executeInTransaction(any())).thenReturn(null);
@@ -138,8 +139,8 @@ public class AdminSettingsServiceTest {
     }
 
     /**
-     * Сохранение галочки области применяет весь набор включённых областей, а не
-     * только изменённую: иначе снятая ранее галочка осталась бы действовать.
+     * После отключения области повторно применяем весь набор настроек. Иначе прежний уровень продолжит
+     * действовать до перезапуска плагина.
      */
     @Test
     public void appliesAllEnabledAreasTogether() {
@@ -154,7 +155,6 @@ public class AdminSettingsServiceTest {
         verify(pluginLogging).applyAreas(EnumSet.allOf(Area.class));
     }
 
-    /** Остальные настройки уровень логирования не трогают. */
     @Test
     public void otherSettingsDoNotTouchLoggingLevel() {
         when(ao.executeInTransaction(any())).thenReturn(null);
@@ -329,7 +329,8 @@ public class AdminSettingsServiceTest {
             snapshot.put("mattermost.domain", "changed");
             fail("snapshot must be immutable");
         } catch (UnsupportedOperationException expected) {
-            // Нельзя менять конфигурацию уже выполняющейся отправки.
+            // Меняем настройки после получения снимка. Уже начатая отправка должна использовать прежнюю
+            // пару адреса и токена.
         }
     }
 

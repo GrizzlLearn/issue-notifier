@@ -17,13 +17,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Получатели уведомления о действии — настройка вида
- * {@code "reporter,assignee,customfield_10100"}.
- * <p>
- * Источник — либо встроенное поле задачи, либо id кастомного поля с пользователем.
- * Разбивки по проектам и типам задач нет намеренно: поле, которого нет в схеме
- * экрана конкретной задачи, просто не даёт получателя, поэтому один плоский
- * список работает для разных workflow.
+ * Выбирает адресатов по источникам из контекста. Строка {@code reporter,assignee,customfield_10100}
+ * объединяет автора, исполнителя и пользователей из указанного поля. Если человек встречается несколько
+ * раз, достаточно одной записи.
  */
 public final class IssueRecipients {
 
@@ -35,14 +31,10 @@ public final class IssueRecipients {
     public static final String WATCHERS = "watchers";
 
     /**
-     * Админ снял все галки. Отдельное значение нужно потому, что пустая настройка
-     * означает наблюдателей — иначе снятые галки и рассылка наблюдателям
-     * противоречили бы друг другу.
+     * Обозначает явный отказ от всех получателей. Пустое значение уже используется для выбора
+     * наблюдателей в старых настройках.
      */
     public static final String NONE = "none";
-
-    /** Встроенные источники — те же значения используются чекбоксами админ-страницы. */
-    public static final List<String> BUILT_IN = List.of(REPORTER, CREATOR, ASSIGNEE, WATCHERS);
 
     private IssueRecipients() {
     }
@@ -56,6 +48,9 @@ public final class IssueRecipients {
      * и автором, и исполнителем.
      *
      * @param raw значение настройки; пустое или {@code null} — наблюдатели
+     * @param issue задача Jira, к которой относится событие
+     * @param watcherManager служба чтения списка наблюдателей задачи
+     * @param customFieldManager справочник пользовательских полей Jira
      * @return получатели в порядке источников; пустой список — отправлять некому
      */
     public static List<ApplicationUser> resolve(String raw, Issue issue,
@@ -69,7 +64,7 @@ public final class IssueRecipients {
                 case CREATOR  -> add(unique, issue.getCreator());
                 case ASSIGNEE -> add(unique, issue.getAssignee());
                 case WATCHERS -> watcherManager.getWatchers(issue, Locale.ROOT).forEach(w -> add(unique, w));
-                case NONE -> { /* получатели не выбраны */ }
+                case NONE -> { }
                 default -> addCustomField(unique, issue, customFieldManager, source);
             }
         }
@@ -80,7 +75,13 @@ public final class IssueRecipients {
         return List.copyOf(unique.values());
     }
 
-    /** Источники настройки; пустое значение — наблюдатели. */
+    /**
+     * Разбирает список источников получателей. Если настройка отсутствует или пуста, сохраняет прежнее
+     * поведение и выбирает наблюдателей.
+     *
+     * @param raw исходное значение из хранилища
+     * @return источники адресатов с учётом прежнего выбора наблюдателей по умолчанию
+     */
     private static List<String> sources(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of(WATCHERS);
@@ -96,8 +97,13 @@ public final class IssueRecipients {
     }
 
     /**
-     * Значение кастомного поля: user picker отдаёт одного пользователя,
-     * multi user picker — коллекцию. Поле, которого нет в задаче, даёт {@code null}.
+     * Извлекает пользователей из значения поля. Поле с одиночным выбором возвращает пользователя, с
+     * множественным — коллекцию. У незаполненного поля значение может быть {@code null}.
+     *
+     * @param unique уже выбранные получатели по ключам Jira
+     * @param issue задача Jira, к которой относится событие
+     * @param customFieldManager справочник пользовательских полей Jira
+     * @param fieldId идентификатор пользовательского поля с получателями
      */
     private static void addCustomField(Map<String, ApplicationUser> unique, Issue issue,
                                        CustomFieldManager customFieldManager, String fieldId) {
@@ -117,6 +123,13 @@ public final class IssueRecipients {
         }
     }
 
+    /**
+     * Объединяет совпадающие источники по ключу Jira. Сохранённая ранее запись исключает вторую
+     * отправку тому же человеку.
+     *
+     * @param unique уже выбранные получатели по ключам Jira
+     * @param user пользователь Jira, для которого выполняется проверка
+     */
     private static void add(Map<String, ApplicationUser> unique, ApplicationUser user) {
         if (user != null) {
             unique.putIfAbsent(user.getKey(), user);

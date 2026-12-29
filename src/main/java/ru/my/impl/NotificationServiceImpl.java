@@ -51,29 +51,15 @@ import ru.my.model.TestingSettings;
 import static ru.my.impl.util.NotificationErrors.login;
 
 /**
- * Оркестратор уведомлений.
+ * Выбирает получателей и каналы для уведомлений о действиях и об изменениях полей.
  * <p>
- * Pipeline обработки одного события:
- * <ol>
- *   <li>Проверяем diff — если пуст, выходим. Парсинг выполнен в потоке Jira-события.</li>
- *   <li>Снимаем кеш admin-флагов каналов один раз на всё событие.</li>
- *   <li>Обходим наблюдателей: пропускаем неактивных, автора события, отключённых,
- *       тех, кто не следит за этим проектом.</li>
- *   <li>Определяем эффективного получателя через делегирование.</li>
- *   <li>Дедуплицируем: каждый получатель обрабатывается ровно один раз,
- *       даже если на него делегировали несколько наблюдателей.</li>
- *   <li>Для каждого уникального получателя: проверяем его enabled,
- *       берём его каналы, форматируем и отправляем.</li>
- *   <li>Сбой одного канала не останавливает остальные.</li>
- * </ol>
+ * Сначала сервис определяет исходных адресатов. После делегирования несколько адресатов могут указывать
+ * на одного коллегу. Сервис объединяет такие записи и проверяет права фактического получателя. Для
+ * прямого упоминания с ограниченным доступом предусмотрено отдельное сообщение без данных задачи.
  * <p>
- * Форматтеры ({@link MessageFormatter}) и отправщики ({@link NotificationSender})
- * инжектируются Spring-ом как {@code List<>} через конструктор: Spring собирает все
- * бины нужного типа из контекста плагина. Если их не окажется ни одного, контекст
- * не поднимется вовсе — обязательная зависимость на пустую коллекцию бросает
- * {@code NoSuchBeanDefinitionException}, так что через Spring карты пустыми не бывают.
- * Проверка на пустоту в {@link #processEvent} остаётся страховкой для тестового
- * конструктора. Карты строятся в конструкторе и после этого неизменяемы.
+ * Для каждого канала сервис выбирает {@link MessageFormatter} и {@link NotificationSender}. Ошибка
+ * одного канала не прерывает остальные отправки. При повторе {@link DeliveryProgress} позволяет
+ * пропустить уже подтверждённые доставки.
  */
 @Named
 @ExportAsService(NotificationService.class)
@@ -94,6 +80,23 @@ public class NotificationServiceImpl implements NotificationService {
     private final Map<NotificationChannel, MessageFormatter> formatters;
     private final Map<NotificationChannel, NotificationSender> senders;
 
+    /**
+     * Собирает службы отбора получателей и доставки. При обработке события сервис использует
+     * зарегистрированные для каждого канала компоненты.
+     *
+     * @param watcherManager служба чтения списка наблюдателей задачи
+     * @param customFieldManager справочник пользовательских полей Jira
+     * @param permissionManager проверка прав пользователя Jira
+     * @param commentManager служба чтения комментариев Jira
+     * @param commentPermissionManager проверка доступа к комментариям с ограничением по группе или
+     *     роли
+     * @param userSettingsService служба чтения личных настроек получателей
+     * @param delegationService служба выбора получателей на время замещения
+     * @param adminSettingsService общие настройки плагина и каналов доставки
+     * @param formatters средства подготовки текста по каналам
+     * @param senders доступные отправщики уведомлений
+     * @param jsm служба проверки доступа к комментариям и порталу JSM
+     */
     @Inject
     public NotificationServiceImpl(
             @ComponentImport WatcherManager watcherManager,
@@ -121,7 +124,23 @@ public class NotificationServiceImpl implements NotificationService {
                 this.formatters.keySet(), this.senders.keySet());
     }
 
-    /** Конструктор для unit-тестов — принимает готовые карты, обходя Spring-инжекцию. */
+    /**
+     * Позволяет тестам передать готовые наборы отправщиков и форматировщиков. Так можно проверить
+     * отсутствие конкретного канала без запуска Spring.
+     *
+     * @param watcherManager служба чтения списка наблюдателей задачи
+     * @param customFieldManager справочник пользовательских полей Jira
+     * @param permissionManager проверка прав пользователя Jira
+     * @param commentManager служба чтения комментариев Jira
+     * @param commentPermissionManager проверка доступа к комментариям с ограничением по группе или
+     *     роли
+     * @param userSettingsService служба чтения личных настроек получателей
+     * @param delegationService служба выбора получателей на время замещения
+     * @param adminSettingsService общие настройки плагина и каналов доставки
+     * @param formatters средства подготовки текста по каналам
+     * @param senders доступные отправщики уведомлений
+     * @param jsm служба проверки доступа к комментариям и порталу JSM
+     */
     public NotificationServiceImpl(
             WatcherManager watcherManager,
             CustomFieldManager customFieldManager,
@@ -146,6 +165,13 @@ public class NotificationServiceImpl implements NotificationService {
         this.senders = Map.copyOf(senders);
     }
 
+    /**
+     * Индексирует форматировщики до начала рассылки. Канал сообщения определяет используемую
+     * разметку.
+     *
+     * @param list список форматировщиков, зарегистрированных в Spring
+     * @return форматировщики по каналам доставки
+     */
     private static Map<NotificationChannel, MessageFormatter> buildFormatterMap(List<MessageFormatter> list) {
         Map<NotificationChannel, MessageFormatter> map = new EnumMap<>(NotificationChannel.class);
         for (MessageFormatter f : list) {
@@ -158,6 +184,16 @@ public class NotificationServiceImpl implements NotificationService {
         return Map.copyOf(map);
     }
 
+    /**
+     * Отбирает поля для наблюдателей, затем применяет личные настройки и исключения предыдущих шагов.
+     * Подтверждения сохраняются для каждой успешной отправки.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param author инициатор события или {@code null}, если он неизвестен
+     * @param diff изменения полей на момент события
+     * @param exclude адресаты более приоритетного уведомления в этом событии
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     */
     @Override
     public void processEvent(Issue issue, ApplicationUser author, DiffResult diff,
                              Collection<ApplicationUser> exclude, DeliveryProgress progress) {
@@ -171,9 +207,8 @@ public class NotificationServiceImpl implements NotificationService {
             return;
         }
 
-        // Группы полей, которые админ отключил, в сообщение не попадают. Фильтр стоит
-        // только здесь: логика действий смотрит в changelog сама (исполнитель, статус),
-        // и снятая галка «Прочие поля» не должна выключать уведомление о назначении.
+        // Фильтр групп полей влияет только на текст для наблюдателей. Назначение и смену статуса
+        // определяем по полной истории, даже если администратор скрыл эти поля.
         DiffResult watched = WatchedFields.filter(adminSettingsService.get(WatchedFields.KEY, ""), diff);
         if (watched.isEmpty()) {
             log.debug("Задача {}: все изменённые поля исключены настройкой отслеживаемых полей",
@@ -188,7 +223,8 @@ public class NotificationServiceImpl implements NotificationService {
 
         List<ApplicationUser> watchers = watcherManager.getWatchers(issue, Locale.ROOT);
 
-        // admin-флаги читаются один раз на всё событие, а не на каждого получателя
+        // Читаем общие настройки каналов один раз. Все адресаты этого шага получают одинаковый набор
+        // доступных каналов.
         Map<NotificationChannel, Boolean> channelCache = buildChannelCache();
 
         Set<String> excludedKeys = exclude.stream().map(ApplicationUser::getKey).collect(Collectors.toSet());
@@ -197,16 +233,16 @@ public class NotificationServiceImpl implements NotificationService {
         Collection<Recipient> selected = collectRecipients(issue, author, watchers, RecipientSource.WATCHERS, false,
                 CommentScope.NONE, null, failures, channelCache);
 
-        // текст сообщения одинаков для всех получателей канала, а построчный diff
-        // считается алгоритмом LCS — форматируем один раз на канал, а не на получателя
+        // Построчное сравнение длинных значений зависит от канала и содержимого изменения. Сохраняем
+        // результат для остальных адресатов с тем же форматом сообщения.
         Map<NotificationChannel, String> messages = new EnumMap<>(NotificationChannel.class);
         log.debug("Задача {}: наблюдателей {}, получателей после отбора {}, исключено ранее уведомлённых {}",
                 issue.getKey(), watchers.size(), selected.size(), excludedKeys.size());
 
         for (Recipient r : selected) {
             checkInterrupted();
-            // тому, кому по этому событию уже ушло уведомление о действии,
-            // второе сообщение об изменении полей не отправляем
+            // Уведомление о действии имеет приоритет. Если адресат уже получил его, пропускаем общее
+            // сообщение об изменениях этого события.
             if (excludedKeys.contains(r.user().getKey())) {
                 log.debug("{} уже получил уведомление о действии по задаче {}, изменения полей не дублируем",
                         login(r.user()), issue.getKey());
@@ -217,18 +253,39 @@ public class NotificationServiceImpl implements NotificationService {
         requireDelivered(failures, List.of());
     }
 
+    /**
+     * Связывает диагностическое сообщение с действием, которое сейчас обрабатывает сервис.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @param message текст сообщения для канала или шаблон записи журнала
+     * @param args значения для подстановки в сообщение журнала
+     */
     private static void logAction(NotificationAction action, String message, Object... args) {
         if (action.isMention()) log.info(message, args);
         else log.debug(message, args);
     }
 
+    /**
+     * Проверяет правила проекта и доступ к комментарию перед подстановкой значений. Учитывает
+     * подтверждения предыдущих попыток этого события.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param author инициатор события или {@code null}, если он неизвестен
+     * @param action действие, для которого формируется уведомление
+     * @param recipients исходные получатели до делегирования
+     * @param placeholders значения для подстановки по именам параметров без фигурных скобок
+     * @param exclude адресаты более приоритетного уведомления в этом событии
+     * @param scope ограничения комментария на момент события
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     * @return получатели с доставкой хотя бы по одному каналу
+     */
     @Override
     public List<ApplicationUser> processAction(Issue issue, ApplicationUser author, NotificationAction action,
                                                List<ApplicationUser> recipients, Map<String, String> placeholders,
                                                Collection<ApplicationUser> exclude, CommentScope scope, DeliveryProgress progress) {
         Objects.requireNonNull(progress, "progress");
-        // всё про «где и кому» лежит в контексте проектов задачи: одно чтение
-        // настроек вместо чтения флага, области и получателей по отдельности
+        // Выбираем контекст один раз для задачи. Из него берём согласованные правила действия и
+        // источники получателей.
         ProjectContext context = contextOf(issue, adminSettingsService);
         if (!AdminSettingsService.actionEnabled(adminSettingsService, action) || !context.isEnabled(action)) {
             logAction(action, "Задача {}: действие {} выключено в контексте проектов «{}»",
@@ -242,8 +299,8 @@ public class NotificationServiceImpl implements NotificationService {
                         || action == NotificationAction.INTERNAL_MENTION))) return List.of();
         if (action.isMention() && (recipients == null || recipients.isEmpty())) return List.of();
 
-        // явный список получателей (например, упомянутые в комментарии) имеет
-        // приоритет над настройкой — он относится к конкретному событию
+        // Упоминание адресовано конкретному человеку. Явный список из события имеет приоритет над общими
+        // правилами проекта.
         List<ApplicationUser> base = (recipients == null || recipients.isEmpty())
                 ? IssueRecipients.resolve(context.recipients(action),
                         issue, watcherManager, customFieldManager)
@@ -254,24 +311,24 @@ public class NotificationServiceImpl implements NotificationService {
         List<ApplicationUser> notified = new ArrayList<>();
         Set<String> excludedKeys = exclude.stream().map(ApplicationUser::getKey).collect(Collectors.toSet());
 
-        // текст комментария запрещён администратором — или его нет в значениях,
-        // например у комментария с ограничением по группе или роли
+        // Для шаблона с текстом нужны разрешение администратора и доступное тело комментария. При
+        // отсутствии любого из условий выбираем вариант без текста.
         CommentTextMode textMode = CommentTextMode.resolve(
                 adminSettingsService.get(CommentTextMode.KEY, ""));
 
-        // комментарий с ограничением по группе или роли виден не всем: каждый
-        // получатель проверяется на право видеть именно этот комментарий, а не
-        // только проект задачи
+        // Доступа к задаче недостаточно для чтения комментария с ограничением по группе или роли.
+        // Проверяем права каждого конечного адресата.
         Comment comment = commentOf(scope);
         if (scope != null && scope.commentId() != null && comment == null) {
-            // комментарий удалён или не прочитан: рассказывать не о чем, а рассылка
-            // без него молча осталась бы без проверки прав на него
+            // Без исходного комментария нельзя проверить права на него. Если комментарий удалён,
+            // прекращаем эту рассылку.
             logAction(action, "Задача {}: комментарий {} недоступен, уведомления о действии {} не рассылаем",
                     issue.getKey(), scope.commentId(), action);
             return List.of();
         }
 
-        // При повторе не рассылаем старый текст и не добавляем адресатов из новой редакции.
+        // После правки комментария прежний текст мог устареть. При повторе не показываем его и не
+        // добавляем пользователей, которых упомянули только в новой редакции.
         String currentBody = comment == null ? null : comment.getBody();
         boolean changed = comment != null && scope.changedSinceEvent(currentBody);
         if (changed && action.isMention()) {
@@ -281,22 +338,25 @@ public class NotificationServiceImpl implements NotificationService {
             if (base.isEmpty()) return List.of();
         }
         List<ApplicationUser> reserved = new ArrayList<>();
-        // Поля автора берём из Jira и для прямых вызовов сервиса через OSGi.
+        // Загружаем данные автора из Jira. Так прямой вызов через OSGi использует тот же источник, что и
+        // обработка события из очереди.
         placeholders = new LinkedHashMap<>(placeholders);
         ApplicationUser commentAuthor = comment == null ? null : comment.getAuthorApplicationUser();
         putUserFields(placeholders, "author", commentAuthor == null ? author : commentAuthor);
         putUserFields(placeholders, "reporter", issue.getReporter());
         if (action == NotificationAction.ASSIGNED && recipients != null && !recipients.isEmpty()) {
-            // Исполнитель из события назначения, до подстановки делегатов.
+            // Проверяем назначение до подстановки делегатов. Иначе личность нового исполнителя может
+            // подмениться получателем уведомления.
             putUserFields(placeholders, "assignee", recipients.get(0));
         }
 
-        // Ограничение могло появиться, пока событие ждало в очереди.
+        // За время ожидания в очереди автор мог ограничить доступ к комментарию. Учитываем ограничения,
+        // действующие в момент отправки.
         boolean textAllowed = !changed && placeholders.containsKey("comment") && textMode != CommentTextMode.HIDDEN
                 && (comment == null || !CommentVisibility.isRestrictedByLevel(comment));
 
-        // Пользовательский фильтр проектов здесь не применяется: он относится
-        // к наблюдению за изменениями задач, а область действий задаёт администратор.
+        // Область действия задаёт администратор. Личный список проектов влияет только на уведомления об
+        // изменениях полей.
         List<Exception> failures = new ArrayList<>();
         RecipientSource source = action.isMention()
                 ? RecipientSource.MENTION : RecipientSource.ACTION;
@@ -307,15 +367,18 @@ public class NotificationServiceImpl implements NotificationService {
             if (excludedKeys.contains(r.user().getKey())) {
                 continue;
             }
-            // Техническая ошибка JSM оставляет доставку на повтор только для этого адресата.
+            // При ошибке JSM доступ конкретного адресата остаётся неизвестным. Отмечаем сбой для повтора
+            // и продолжаем проверять остальных.
             try {
                 if (comment != null && JsmAccess.isServiceDesk(issue)
                         && !jsm.canRead(r.user(), comment, scope.isServiceDeskInternal())) continue;
-                // в режиме SHOWN личная настройка не спрашивается: текст получают все
+                // В режиме SHOWN показ текста задаёт администратор. Личный выбор учитываем только в
+                // режиме, который это разрешает.
                 boolean withText = !r.linkOnly() && textAllowed
                         && (textMode == CommentTextMode.SHOWN || !r.settings().isCommentTextHidden());
                 Map<String, String> values = new LinkedHashMap<>(placeholders);
-                // Не раскрываем комментарий даже при ошибке в шаблоне без текста.
+                // В шаблоне без текста может остаться параметр комментария. Убираем само значение, чтобы
+                // ошибка шаблона не раскрыла текст.
                 if (!withText && values.containsKey("comment")) values.put("comment", "");
                 putUserFields(values, "recipient", r.user());
                 if (r.channels().isEmpty()) {
@@ -325,7 +388,8 @@ public class NotificationServiceImpl implements NotificationService {
                 }
                 boolean sent = false;
                 int before = failures.size();
-                // Set защищает от двойной отправки при дублях в List<NotificationChannel>
+                // Список каналов может содержать повторы. Множество оставляет одну отправку на канал для
+                // этого адресата.
                 for (NotificationChannel channel : r.channels()) {
                     checkInterrupted();
                     if (Boolean.TRUE.equals(channelCache.get(channel))) {
@@ -335,7 +399,8 @@ public class NotificationServiceImpl implements NotificationService {
                                 action, login(r.user()), channel);
                     }
                 }
-                // sendAction добавляет ошибку только для применимого шаблона и канала.
+                // Ошибки применимых каналов уже собирает sendAction. Отсутствие подходящего шаблона само
+                // по себе не требует повторной попытки.
                 if (sent || failures.size() > before) reserved.add(r.user());
                 if (sent) {
                     notified.add(r.user());
@@ -356,8 +421,9 @@ public class NotificationServiceImpl implements NotificationService {
     /**
      * Комментарий события — один запрос в БД на всю рассылку, а не на получателя.
      *
-     * @return {@code null}, если комментария нет в событии или его удалили;
-     *         ошибки чтения пробрасываются для повторной обработки события
+     * @param scope ограничения комментария на момент события
+     * @return {@code null}, если комментария нет в событии или его удалили; ошибки чтения
+     *     пробрасываются для повторной обработки события
      */
     private Comment commentOf(CommentScope scope) {
         if (scope == null || scope.commentId() == null) {
@@ -377,6 +443,10 @@ public class NotificationServiceImpl implements NotificationService {
      * Статический и с сервисом в параметрах, потому что тем же контекстом
      * пользуется {@link IssueEventListener} при проверке закрывающего статуса:
      * правило выбора контекста должно быть одно на оба места.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param adminSettingsService общие настройки плагина и каналов доставки
+     * @return контекст проекта с учётом категории и правил для остальных проектов
      */
     static ProjectContext contextOf(Issue issue, AdminSettingsService adminSettingsService) {
         var project = issue.getProjectObject();
@@ -387,6 +457,14 @@ public class NotificationServiceImpl implements NotificationService {
                 category != null ? category.getId() : null);
     }
 
+    /**
+     * Добавляет параметры пользователя под именем его роли в шаблоне. Отдельные имена позволяют
+     * одновременно вывести автора и конечного получателя.
+     *
+     * @param values значения для подстановки по именам параметров
+     * @param role имя параметра пользователя, например {@code author}
+     * @param user пользователь Jira, для которого выполняется проверка
+     */
     static void putUserFields(Map<String, String> values, String role, ApplicationUser user) {
         String name = user == null ? "" : Objects.toString(user.getDisplayName(), "");
         values.put(role, name);
@@ -395,9 +473,22 @@ public class NotificationServiceImpl implements NotificationService {
         values.put(role + ".username", user == null ? "" : Objects.toString(user.getName(), ""));
     }
 
-    /** @return {@code true} — сообщение ушло; иначе шаблон пуст, канала нет или отправка упала. */
-    // В логах — ключ пользователя, а не имя и не email: WARN в issue-notifier.log доступен
-    // всем, кто читает логи, а связка «кто получает уведомления + его email» лишняя
+    /**
+     * Проверяет подтверждение перед отправкой сообщения о действии. При повторной обработке прежнее
+     * подтверждение также считается успехом.
+     *
+     * @param context настройки контекста проекта
+     * @param issue задача Jira, к которой относится событие
+     * @param action действие, для которого формируется уведомление
+     * @param channel канал, для которого выполняется операция
+     * @param recipient фактический получатель сообщения
+     * @param placeholders значения для подстановки по именам параметров без фигурных скобок
+     * @param withText разрешено ли включить текст комментария в сообщение
+     * @param linkOnly ограничить ли сообщение ключом и ссылкой на задачу
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     * @return {@code true}, если доставка подтверждена сейчас или ранее
+     */
     private boolean sendAction(ProjectContext context, Issue issue, NotificationAction action, NotificationChannel channel,
                                ApplicationUser recipient, Map<String, String> placeholders,
                                boolean withText, boolean linkOnly, List<Exception> failures, DeliveryProgress progress) {
@@ -419,7 +510,8 @@ public class NotificationServiceImpl implements NotificationService {
         }
         try {
             if (linkOnly) {
-                // Не используем ни тему, ни тело из настроек: оба могут содержать данные задачи.
+                // Оба шаблона могут раскрыть сведения о задаче. Для ограниченного сообщения формируем
+                // отдельно и тему, и тело.
                 String url = Objects.toString(placeholders.get("issueUrl"), "");
                 String body = ActionTemplates.render("{issueKey} — {issueUrl}",
                         Map.of("issueKey", issueKey, "issueUrl", url), channel);
@@ -433,6 +525,8 @@ public class NotificationServiceImpl implements NotificationService {
                 deliver(sender, recipient, subject == null ? null : ActionTemplates.renderPlain(subject, placeholders),
                         ActionTemplates.render(template, placeholders, channel));
             }
+            // Записываем успех сразу после возврата отправщика. Если прервать работу между этими
+            // шагами, журнал не сможет отличить уже принятое каналом сообщение от неотправленного.
             progress.record(action, channel, recipient.getKey());
             log.info("Задача {}: {} отправлено через {} для {}", issueKey, action, channel, login(recipient));
             return true;
@@ -445,10 +539,12 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * Тема письма для действия: настроенная администратором либо дефолтная.
-     * Остальные каналы темы не имеют, и настройку для них мы не читаем — это
-     * лишний запрос на каждый канал и каждого получателя.
+     * Выбирает тему письма из настроек действия. Если тема не задана, использует стандартную. Для чатов
+     * настройка темы не нужна.
      *
+     * @param context настройки контекста проекта
+     * @param action действие, для которого формируется уведомление
+     * @param channel канал, для которого выполняется операция
      * @return {@code null} для канала без темы
      */
     private String subjectTemplate(ProjectContext context, NotificationAction action, NotificationChannel channel) {
@@ -463,9 +559,11 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * Тема письма об изменениях полей. Раньше у всех таких писем была одна
-     * константа, и по ящику нельзя было понять, какая задача изменилась.
+     * Добавляет данные задачи в тему письма об изменениях полей. Так получатель может различить
+     * уведомления в списке входящих.
      *
+     * @param issue задача Jira, к которой относится событие
+     * @param channel канал, для которого выполняется операция
      * @return {@code null} для канала без темы
      */
     private static String subjectFor(Issue issue, NotificationChannel channel) {
@@ -478,8 +576,13 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * Отправка: с темой — только туда, где тема есть. У чатов вызываем обычный
-     * {@code send}, чтобы канал не получал параметр, которого у него не бывает.
+     * Передаёт тему отдельно от тела письма. Для чатов вызывает обычный метод отправки, чтобы заголовок
+     * не повторялся в сообщении.
+     *
+     * @param sender отправщик для выбранного канала
+     * @param recipient фактический получатель сообщения
+     * @param subject тема письма
+     * @param message текст сообщения для канала или шаблон записи журнала
      */
     private static void deliver(NotificationSender sender, ApplicationUser recipient,
                                 String subject, String message) {
@@ -501,9 +604,16 @@ public class NotificationServiceImpl implements NotificationService {
      * Исключение для упоминаний относится только к самому упомянутому пользователю.
      * Делегатам и остальным получателям по-прежнему нужен доступ к задаче.
      *
+     * @param issue задача Jira, к которой относится событие
+     * @param author инициатор события или {@code null}, если он неизвестен
+     * @param candidates исходные адресаты до проверки прав и делегирования
      * @param source источник получателей определяет правила доступа и фильтрации проектов
-     * @param scope   ограничения комментария события
+     * @param allowSelf разрешено ли уведомить автора о собственном действии
+     * @param scope ограничения комментария события
      * @param comment сам комментарий или {@code null}, если событие не про комментарий
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     * @param channelCache признаки доступности каналов для этой рассылки
+     * @return уникальные адресаты с их настройками и ограничениями на текст сообщения
      */
     private Collection<Recipient> collectRecipients(Issue issue, ApplicationUser author,
                                                     List<ApplicationUser> candidates,
@@ -523,8 +633,8 @@ public class NotificationServiceImpl implements NotificationService {
                 collectCandidate(issue, author, candidate, source,
                         allowDelegation, allowSelf, required, comment, uniqueRecipients);
             } catch (Exception e) {
-                // сбой у одного кандидата (чтение настроек, делегирование, права)
-                // не должен стоить уведомлений всем остальным
+                // Проверка прав или настроек одного кандидата может завершиться ошибкой. Сохраняем её
+                // для повтора и продолжаем отбор остальных адресатов.
                 log.warn("Задача {}: кандидат {} пропущен из-за ошибки: {}",
                         issue.getKey(), login(candidate), NotificationErrors.summarize(e));
                 failures.add(NotificationErrors.context("Отбор получателей; пользователь " + login(candidate), e));
@@ -533,6 +643,21 @@ public class NotificationServiceImpl implements NotificationService {
         return uniqueRecipients.values();
     }
 
+    /**
+     * Разделяет настройки исходного адресата и фактического получателя. Область наблюдения определяет
+     * владелец подписки. После делегирования проверяем права коллеги и выбираем его каналы. Ключ
+     * коллеги в общей карте исключает повтор, даже если его выбрали несколько владельцев подписок.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param author инициатор события или {@code null}, если он неизвестен
+     * @param candidate исходный адресат до применения делегирования
+     * @param source источник адресата в правиле
+     * @param allowDelegation разрешено ли перенаправление этого сообщения коллегам
+     * @param allowSelf разрешено ли уведомить автора о собственном действии
+     * @param required обязательный канал доставки или {@code null}, если он не задан
+     * @param comment комментарий события для проверки доступа
+     * @param uniqueRecipients уже выбранные получатели по ключам Jira
+     */
     private void collectCandidate(Issue issue, ApplicationUser author, ApplicationUser candidate,
                                   RecipientSource source, boolean allowDelegation, boolean allowSelf, NotificationChannel required,
                                   Comment comment, Map<String, Recipient> uniqueRecipients) {
@@ -557,21 +682,22 @@ public class NotificationServiceImpl implements NotificationService {
             return;
         }
 
-        // внутренний комментарий Service Desk делегату не уходит: право видеть
-        // его даёт роль агента, а делегат её не обязан иметь
+        // Внутреннюю заметку направляем без делегирования. Полномочия агента Service Desk не переходят к
+        // коллеге вместе с уведомлениями.
         List<ApplicationUser> effective = allowDelegation
                 ? delegationService.getEffectiveRecipients(candidate).stream()
                         .filter(user -> UserAccess.allows(adminSettingsService, user)).toList()
                 : List.of(candidate);
-        // Все делегаты удалены, деактивированы или лишены доступа к плагину.
+        // Если ни один делегат недоступен, возвращаемся к исходному получателю. Он проходит те же
+        // проверки прав, что и остальные адресаты.
         if (effective.isEmpty()) effective = List.of(candidate);
 
         for (ApplicationUser recipient : effective) {
             if (uniqueRecipients.containsKey(recipient.getKey())) {
                 continue;
             }
-            // автор отсеивается и среди делегатов: иначе B, которому A делегировал
-            // уведомления, получал бы сообщение о своём же комментарии
+            // Повторно проверяем автора после делегирования. Иначе автор может получить собственный
+            // комментарий как заместитель другого пользователя.
             if (!isAuthor && author != null && Objects.equals(recipient.getKey(), author.getKey())) {
                 log.debug("Делегат {} отсеян: это автор изменения", login(recipient));
                 continue;
@@ -584,8 +710,8 @@ public class NotificationServiceImpl implements NotificationService {
                         login(recipient), issue.getKey());
                 continue;
             }
-            // Прямое упоминание без доступа получает только ключ и ссылку.
-            // Ограничения комментария по группе и роли остаются в силе.
+            // Для прямого упоминания без доступа допускаются только ключ и ссылка. Ограничения
+            // комментария по группе и роли проверяем и в этом случае.
             if (comment != null && (!directMention || CommentVisibility.isRestrictedByLevel(comment))
                     && !commentPermissionManager.hasBrowsePermission(recipient, comment)) {
                 log.debug("У {} нет прав на комментарий по задаче {}, уведомление не отправляем",
@@ -593,7 +719,8 @@ public class NotificationServiceImpl implements NotificationService {
                 continue;
             }
 
-            // переиспользуем настройки кандидата, если делегирования нет
+            // Если получатель не изменился, его настройки уже загружены. Для делегата нужны собственные
+            // параметры доставки.
             UserSettings recipientSettings = Objects.equals(recipient.getKey(), candidate.getKey())
                     ? candidateSettings
                     : userSettingsService.getSettings(recipient);
@@ -602,7 +729,8 @@ public class NotificationServiceImpl implements NotificationService {
                 log.debug("{} получит уведомление вместо {} (делегирование)",
                         login(recipient), login(candidate));
             }
-            // Обязательная доставка не меняет личный выбор и не включает другие каналы.
+            // Добавляем обязательный канал только для текущей отправки. Личный выбор пользователя
+            // сохраняется и не включает лишние каналы.
             Set<NotificationChannel> channels = new LinkedHashSet<>();
             if (recipientSettings.isEnabled()) channels.addAll(recipientSettings.getChannels());
             if (required != null) channels.add(required);
@@ -610,11 +738,25 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
+    /**
+     * Обходит каналы одного получателя с учётом общих переключателей. Ошибки собирает отдельно, чтобы
+     * продолжить доставку остальным адресатам.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param diff изменения полей на момент события
+     * @param recipient фактический получатель сообщения
+     * @param channels выбранные каналы доставки
+     * @param channelCache признаки доступности каналов для этой рассылки
+     * @param messages готовые сообщения по каналам для повторного использования
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     */
     private void sendToRecipient(Issue issue, DiffResult diff, ApplicationUser recipient,
                                  Set<NotificationChannel> channels, Map<NotificationChannel, Boolean> channelCache,
                                  Map<NotificationChannel, String> messages, List<Exception> failures,
                                  DeliveryProgress progress) {
-        // Set защищает от двойной отправки при дублях в List<NotificationChannel>
+        // Список каналов может содержать повторы. Множество оставляет одну отправку на канал для этого
+        // адресата.
         for (NotificationChannel channel : channels) {
             checkInterrupted();
             if (Boolean.TRUE.equals(channelCache.get(channel))) {
@@ -623,6 +765,18 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
+    /**
+     * Проверяет подтверждение до подготовки текста. При первой отправке сохраняет результат
+     * форматирования для других получателей этого канала.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param diff изменения полей на момент события
+     * @param recipient фактический получатель сообщения
+     * @param channel канал, для которого выполняется операция
+     * @param messages готовые сообщения по каналам для повторного использования
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     */
     private void sendViaChannel(Issue issue, DiffResult diff, ApplicationUser recipient,
                                 NotificationChannel channel, Map<NotificationChannel, String> messages,
                                 List<Exception> failures, DeliveryProgress progress) {
@@ -649,8 +803,10 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * Снимает флаги включённости каналов один раз на событие.
-     * Защищает от N×M запросов в БД при большом числе наблюдателей.
+     * Читает признаки доступности каналов до обхода получателей. Число обращений к настройкам не зависит
+     * от числа наблюдателей.
+     *
+     * @return признаки включения каналов для повторного использования при обходе получателей
      */
     private Map<NotificationChannel, Boolean> buildChannelCache() {
         Map<NotificationChannel, Boolean> cache = new EnumMap<>(NotificationChannel.class);
@@ -660,6 +816,14 @@ public class NotificationServiceImpl implements NotificationService {
         return cache;
     }
 
+    /**
+     * Сопоставляет проект задачи с личным фильтром наблюдателя. Специальный ключ разрешает все
+     * проекты.
+     *
+     * @param settings личный фильтр исходного наблюдателя
+     * @param issue задача Jira, к которой относится событие
+     * @return {@code true}, если пользователь подписан на изменения этого проекта
+     */
     private boolean isProjectIncluded(UserSettings settings, Issue issue) {
         List<String> projects = settings.getProjects();
         if (projects.contains("*")) {
@@ -673,17 +837,33 @@ public class NotificationServiceImpl implements NotificationService {
         return projects.contains(project.getKey());
     }
 
+    /**
+     * Прерывает обработку перед следующим шагом доставки. Флаг прерывания остаётся доступным
+     * вызывающему коду.
+     *
+     * @throws java.util.concurrent.CancellationException если поток получил сигнал прерывания
+     */
     private static void checkInterrupted() {
         if (Thread.currentThread().isInterrupted()) {
             throw new java.util.concurrent.CancellationException("Обработка уведомления прервана");
         }
     }
 
+    /**
+     * Передаёт накопленные сбои очереди после обхода адресатов. Успешные отправки при этом сохраняют
+     * приоритет над следующими действиями.
+     *
+     * @param failures ошибки, накопленные на предыдущих шагах обработки
+     * @param notified адресаты, для которых подтверждена хотя бы одна отправка
+     */
     private static void requireDelivered(List<Exception> failures, List<ApplicationUser> notified) {
         if (!failures.isEmpty()) throw new NotificationDeliveryException(failures, notified);
     }
 
-    /** Пара (получатель, его настройки) для однократной отправки. */
+    /**
+     * Связывает конечного получателя с его настройками и ограничением на содержание сообщения. После
+     * делегирования эти данные могут отличаться от настроек исходного адресата.
+     */
     private record Recipient(ApplicationUser user, UserSettings settings, Set<NotificationChannel> channels,
                              boolean linkOnly) {}
 }

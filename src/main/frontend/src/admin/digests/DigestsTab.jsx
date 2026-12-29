@@ -5,7 +5,16 @@ import DigestHistory from './DigestHistory';
 import RuleEditor from './RuleEditor';
 import { scheduleLabel, createRule } from './rules';
 
-/** Управляет правилами рассылок в выбранном контексте. */
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.setContexts обработчик обновления списка контекстов
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.editMap обработчик перехода к привязке каналов к проектам
+ * @param props.dirty есть ли в форме несохранённые изменения
+ * @param props.etag версия конфигурации для проверки конкурентных изменений
+ * @returns {React.ReactNode} вкладка управления правилами рассылок
+ */
 export default function DigestsTab({ contexts, setContexts, values, editMap, dirty, etag }) {
   const [contextId, setContextId] = useState(contexts[0]?.id);
   const [revision, refresh] = useState(0);
@@ -23,10 +32,15 @@ export default function DigestsTab({ contexts, setContexts, values, editMap, dir
   const selected = contextProjects(context, contexts);
   // Правила принадлежат конкретному контексту. Записываем их в общий черновик,
   // чтобы переключение проектов до сохранения не сбрасывало изменения.
+  /**
+   * @param digests обновлённые правила текущего контекста
+   */
   function update(digests) {
     setContexts(contexts.map(c => c === context ? { ...c, digests } : c));
   }
-  // Новое правило дописываем в конец. Его индекс равен длине списка до добавления.
+  /**
+   * @param rule правило, которое добавляют в контекст
+   */
   function add(rule) {
     update([...rules, rule]);
     setOpen(rules.length);

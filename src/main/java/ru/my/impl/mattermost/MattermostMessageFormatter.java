@@ -16,6 +16,10 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import java.util.List;
 
+/**
+ * Готовит описание изменений в Markdown. Короткие значения помещаются в таблицу, а для длинных
+ * текстов получатель видит добавленные и удалённые строки в отдельном блоке.
+ */
 @Named
 @ExportAsService(MessageFormatter.class)
 public class MattermostMessageFormatter implements MessageFormatter {
@@ -24,11 +28,24 @@ public class MattermostMessageFormatter implements MessageFormatter {
 
     private final ApplicationProperties applicationProperties;
 
+    /**
+     * Подключает настройки адреса Jira. Они нужны для ссылки на задачу в готовом уведомлении.
+     *
+     * @param applicationProperties параметры Jira для построения ссылок на задачи
+     */
     @Inject
     public MattermostMessageFormatter(@ComponentImport ApplicationProperties applicationProperties) {
         this.applicationProperties = applicationProperties;
     }
 
+    /**
+     * Преобразует изменения полей в разметку канала. Отдельно обрабатывает короткие значения и
+     * многострочные фрагменты.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param diff изменения полей на момент события
+     * @return готовый текст уведомления о задаче
+     */
     @Override
     public String format(Issue issue, DiffResult diff) {
         StringBuilder sb = new StringBuilder();
@@ -49,9 +66,9 @@ public class MattermostMessageFormatter implements MessageFormatter {
             }
         }
 
-        // внутри блока ```diff разметка не экранируется, но забор блока
-        // нейтрализуется: иначе строка с тремя кавычками закрывает блок, и дальше
-        // текст задачи рендерится как разметка (ссылки, картинка с внешнего хоста)
+        // Внутри блока diff символы разметки выводятся буквально. Разрываем последовательности обратных
+        // кавычек, иначе текст задачи может закрыть блок и превратить оставшийся текст в ссылку или
+        // изображение.
         for (DiffResult.FieldChange c : longChanges) {
             sb.append("\n**").append(mdEsc(c.fieldName())).append(":**\n```diff\n");
             for (TextDiff.Line line : TextDiff.diff(c.fromValue(), c.toValue())) {
@@ -64,6 +81,11 @@ public class MattermostMessageFormatter implements MessageFormatter {
         return sb.toString();
     }
 
+    /**
+     * Позволяет выбрать этот компонент при подготовке или отправке сообщения.
+     *
+     * @return канал, который обслуживает компонент
+     */
     @Override
     public NotificationChannel channel() {
         return NotificationChannel.MATTERMOST;
@@ -73,6 +95,9 @@ public class MattermostMessageFormatter implements MessageFormatter {
      * Экранирует то, что ломает вёрстку Mattermost: {@code |} рвёт строку таблицы,
      * а квадратные скобки в заголовке задачи превращаются в ссылку-обрубок рядом
      * с настоящей ссылкой на задачу.
+     *
+     * @param s исходная строка
+     * @return текст поля для вставки в разметку Mattermost
      */
     private static String mdEsc(String s) {
         if (s == null) return "";

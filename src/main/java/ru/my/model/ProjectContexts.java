@@ -68,14 +68,19 @@ public final class ProjectContexts {
             }
         }
 
-        // «Остальные проекты» существуют всегда: вкладка «Действия» не должна
-        // оставаться без единого контекста, а «все проекты, кроме отмеченных»
-        // иначе было бы нечем настроить
+        // Контекст «Остальные проекты» нужен даже при пустом списке настроек. Он задаёт правила для
+        // проектов, которые администратор не выбрал явно или по категории.
         result.add(defaultContext != null ? defaultContext : emptyDefault());
         return result;
     }
 
-    /** Значение настройки для списка контекстов; {@link #DEFAULT_ID} сохраняется как обычный. */
+    /**
+     * Преобразует список контекстов в значение общей настройки. Встроенный контекст {@link #DEFAULT_ID}
+     * сохраняется вместе с остальными, чтобы не потерять его правила.
+     *
+     * @param contexts список контекстов для определения правил проекта
+     * @return список контекстов в формате JSON для записи в настройки
+     */
     public static String format(List<ProjectContext> contexts) {
         List<Map<String, Object>> raw = new ArrayList<>();
         for (ProjectContext context : contexts) {
@@ -84,7 +89,6 @@ public final class ProjectContexts {
         try {
             return MAPPER.writeValueAsString(raw);
         } catch (IOException e) {
-            // структура собрана здесь же из строк, коллекций и boolean — писать нечему падать
             throw new IllegalStateException("Не удалось сохранить контексты проектов", e);
         }
     }
@@ -123,7 +127,14 @@ public final class ProjectContexts {
         return defaultContext != null ? defaultContext : emptyDefault();
     }
 
-    /** Контекст по id; {@code null} — такого контекста нет. */
+    /**
+     * Ищет контекст по идентификатору. Если запись удалена, возвращает {@code null} без подстановки
+     * правил другого контекста.
+     *
+     * @param contexts список контекстов для определения правил проекта
+     * @param id идентификатор искомого контекста
+     * @return найденный контекст или {@code null}, если такого идентификатора нет
+     */
     public static ProjectContext byId(List<ProjectContext> contexts, String id) {
         for (ProjectContext context : contexts) {
             if (context.id().equals(id)) {
@@ -133,12 +144,24 @@ public final class ProjectContexts {
         return null;
     }
 
-    /** Пустой встроенный контекст: ничего не включено, то есть плагин молчит. */
+    /**
+     * Создаёт контекст для остальных проектов без включённых действий. При первой установке плагин не
+     * начинает рассылку до настройки правил.
+     *
+     * @return встроенный контекст без включённых действий
+     */
     public static ProjectContext emptyDefault() {
         return new ProjectContext(DEFAULT_ID, "Остальные проекты",
                 Set.of(), Set.of(), Map.of(), Map.of());
     }
 
+    /**
+     * Разбирает внешний массив настроек. Ошибка чтения старого формата не должна прерывать открытие
+     * формы.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return элементы массива или пустой список при ошибке
+     */
     private static List<?> readArray(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
@@ -151,6 +174,12 @@ public final class ProjectContexts {
         }
     }
 
+    /**
+     * Проверяет идентификатор до загрузки вложенных правил.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return контекст либо {@code null} для записи без идентификатора
+     */
     private static ProjectContext toContext(Map<?, ?> raw) {
         String id = str(raw.get("id"));
         if (id.isEmpty()) {
@@ -163,6 +192,12 @@ public final class ProjectContexts {
                 Boolean.TRUE.equals(raw.get("separateJsm")), Boolean.TRUE.equals(raw.get("selfAssignment")));
     }
 
+    /**
+     * Читает правила и связанные с ними данные прежних версий.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return список правил или пустой список при отсутствии раздела
+     */
     private static List<DigestRule> digestRules(Map<?, ?> raw) {
         if (!(raw.get("digests") instanceof List<?> list)) return List.of();
         List<DigestRule> rules = new ArrayList<>();
@@ -187,6 +222,12 @@ public final class ProjectContexts {
         return rules;
     }
 
+    /**
+     * Отличает отсутствующую карту старого формата от явно сохранённой пустой карты.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return строковые значения по ключам или {@code null} для другого типа
+     */
     private static Map<String, String> stringMap(Object raw) {
         if (!(raw instanceof Map<?, ?> values)) return null;
         Map<String, String> result = new LinkedHashMap<>();
@@ -196,6 +237,13 @@ public final class ProjectContexts {
         return result;
     }
 
+    /**
+     * Восстанавливает параметры известных действий. Пропускает устаревшие ключи, которые не
+     * поддерживает текущая версия.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return настройки по ключам действий
+     */
     private static Map<String, ProjectContext.ActionSetting> actions(Object raw) {
         Map<String, ProjectContext.ActionSetting> result = new LinkedHashMap<>();
         if (!(raw instanceof Map)) {
@@ -203,8 +251,8 @@ public final class ProjectContexts {
         }
         ((Map<?, ?>) raw).forEach((key, value) -> {
             String actionKey = str(key);
-            // действие, которого в плагине нет, пропускаем: иначе опечатка
-            // в ключе жила бы в настройках и путала при отладке
+            // Пропускаем неизвестное действие при разборе. Иначе опечатка в ключе будет переходить из
+            // одной сохранённой версии в другую.
             if (NotificationAction.byKey(actionKey) == null || !(value instanceof Map<?, ?> setting)) {
                 return;
             }
@@ -216,6 +264,12 @@ public final class ProjectContexts {
         return result;
     }
 
+    /**
+     * Группирует выбранные статусы по ключам проектов.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return идентификаторы статусов каждого проекта
+     */
     private static Map<String, Set<String>> statusMap(Object raw) {
         Map<String, Set<String>> result = new LinkedHashMap<>();
         if (!(raw instanceof Map)) {
@@ -231,6 +285,12 @@ public final class ProjectContexts {
         return result;
     }
 
+    /**
+     * Преобразует значения из настроек в уникальный набор с устойчивым порядком.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return множество строк без повторов
+     */
     private static Set<String> stringSet(Object raw) {
         Set<String> result = new LinkedHashSet<>();
         if (!(raw instanceof List)) {
@@ -245,17 +305,29 @@ public final class ProjectContexts {
         return result;
     }
 
+    /**
+     * Приводит значение настройки к текстовому представлению.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return строковое значение для модели контекста
+     */
     private static String str(Object raw) {
         return raw == null ? "" : String.valueOf(raw).trim();
     }
 
+    /**
+     * Собирает представление контекста для сохранения вместе с правилами и шаблонами.
+     *
+     * @param context настройки контекста проекта
+     * @return поля контекста для сериализации в JSON
+     */
     private static Map<String, Object> toMap(ProjectContext context) {
         Map<String, Object> raw = new LinkedHashMap<>();
         raw.put("id", context.id());
         if (context.separateJsm()) raw.put("separateJsm", true);
         if (context.selfAssignment()) raw.put("selfAssignment", true);
-        // Старые узлы строго десериализуют DigestRule. Метаданные сохраняем рядом
-        // с массивом правил в том же атомарном снимке, чтобы старый Jackson их пропускал.
+        // Старые узлы отклоняют неизвестные поля DigestRule. Сохраняем метаданные рядом с массивом
+        // правил в одной транзакции, чтобы прежняя версия могла прочитать правила.
         if (!context.digests().isEmpty()) {
             List<Object> rules = new ArrayList<>();
             List<Object> identities = new ArrayList<>();
@@ -306,7 +378,13 @@ public final class ProjectContexts {
         return raw;
     }
 
-    /** Версия общей конфигурации для ETag формы и проверки отложенного запуска. */
+    /**
+     * Определяет версию общей конфигурации для ETag. По этой же версии можно обнаружить изменение
+     * настроек между запросом и выполнением отложенного запуска.
+     *
+     * @param raw исходные данные контекстов до преобразования в модель
+     * @return значение версии для сравнения снимков конфигурации
+     */
     public static String version(String raw) {
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")

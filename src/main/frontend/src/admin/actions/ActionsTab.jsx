@@ -5,32 +5,53 @@ import ActionsPanel from './ActionsPanel';
 import { contextAction } from './contextAction';
 import IssueChangesSection from './IssueChangesSection';
 
-// Положительный ключ: пустая настройка — не уведомляем (рассылка по всем полям шумная).
+// Отсутствие настройки означает, что рассылка выключена. При первой установке пользователь не должен
+// получать сообщения о каждом изменённом поле.
 const WATCHERS_ENABLED_KEY = 'features.watchers';
 const COMMENT_TEXT_MODE_KEY = 'comment.textMode';
 
-// Режимы текста комментария — как CommentTextMode на бэкенде.
+// Значения формы передаём без преобразования. Они должны совпадать с ключами CommentTextMode, чтобы
+// сервер распознал выбранный режим.
 const COMMENT_TEXT_MODES = [
   ['hidden', 'Всегда без текста комментария', 'Текста не будет ни у кого.'],
   ['shown', 'Всегда с текстом', 'Текст получат все; личная настройка пользователя не спрашивается.'],
   ['user', 'Пусть каждый выбирает сам', 'В настройках пользователя появляется галка.'],
 ];
 
-// Что включено в контексте — строкой в свёрнутой шапке, чтобы не раскрывать
-// каждый контекст ради ответа «а тут что-нибудь настроено?».
+/**
+ * В заголовке показываем включённые действия. Администратор может сравнить правила проектов, не
+ * раскрывая каждый контекст.
+ *
+ * @param context контекст, для которого действуют настройки
+ * @param actions действия, доступные для настройки
+ * @returns названия включённых действий в порядке исходного списка
+ */
 function enabledActionTitles(context, actions) {
   return actions
     .filter(action => contextAction(context, action.key).enabled)
     .map(action => action.title);
 }
 
-// Эти ключи остаются в общем каталоге для примеров шаблонов. Сами правила
-// администратор редактирует на вкладке «Рассылки».
+/**
+ * Эти ключи остаются в общем каталоге для примеров шаблонов. Сами правила
+ * администратор редактирует на вкладке «Рассылки».
+ *
+ * @param action описание действия и его каналов
+ * @returns true для ежедневного напоминания и ежемесячной сводки
+ */
 function isDigest(action) {
   return ['dailyReminder', 'monthlySummary'].includes(action.key);
 }
 
-/** Объединяет общие переключатели и настройки действий по контекстам. */
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.setValue обработчик изменения поля по ключу
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.setContexts обработчик обновления списка контекстов
+ * @param props.errors ошибки проверки по ключам полей
+ * @returns {React.ReactNode} вкладка выбора доступных действий
+ */
 export default function ActionsTab({ values, setValue, contexts, setContexts, errors }) {
 
   const options = [
@@ -94,8 +115,6 @@ export default function ActionsTab({ values, setValue, contexts, setContexts, er
           const projects = contextProjects(context, contexts);
 
           return (
-            // <details> вместо своего состояния: раскрытие, фокус и клавиатура —
-            // штатное поведение браузера, а контекстов у админа может быть много
             <details key={context.id} className="in-context">
               <summary className="in-context-head">
                 <span className="in-context-title">

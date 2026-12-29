@@ -2,13 +2,23 @@ import { useState } from 'react';
 import { saveUserSettings } from '../../api';
 import { useSuccessTimer } from './useSuccessTimer';
 
-// «Настройки» и «Наблюдение» редактируют один объект. Замещение сохраняется отдельно.
+/**
+ * @param settings личные настройки пользователя в форме
+ * @param onSaved обработчик успешного сохранения
+ * @param saving выполняется ли сохранение формы
+ * @param setSaving обработчик изменения признака сохранения
+ * @returns состояние ошибки, признак успеха и функция сохранения
+ */
 export function useSaveSettings(settings, onSaved, saving, setSaving) {
   const [error, setError] = useState(null);
   const [success, showSuccess] = useSuccessTimer();
 
   // У каждой вкладки свои сообщения об ошибках, но запрос сохраняет обе вкладки.
   // Пока он выполняется, повторное сохранение из соседней вкладки тоже блокируется.
+  /**
+   * @param problem ошибка проверки формы или пустая строка
+   * @returns {Promise<void>} завершается после проверки и сохранения формы
+   */
   async function save(problem) {
     if (saving) return;
     if (problem) {
@@ -20,8 +30,8 @@ export function useSaveSettings(settings, onSaved, saving, setSaving) {
     try {
       const normalized = { ...settings, telegramChatId: (settings.telegramChatId || '').trim() };
       await saveUserSettings(normalized);
-      // В поле остаётся исходный текст. Если записать в снимок обрезанное значение,
-      // сразу после сохранения диалог посчитает пробелы новой правкой.
+      // Сравниваем снимок с тем, что пользователь видит в поле. Если удалить пробелы только в снимке,
+      // сразу после сохранения форма снова покажет несохранённые изменения.
       onSaved(settings);
       showSuccess();
     } catch (e) {

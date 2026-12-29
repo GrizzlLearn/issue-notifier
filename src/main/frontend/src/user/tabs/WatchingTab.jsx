@@ -4,9 +4,20 @@ import AjsMultiSelect from '../../shared/AjsMultiSelect';
 import StatusBanner from '../components/StatusBanner';
 import { useSaveSettings } from '../hooks/useSaveSettings';
 
-// Вкладка «Наблюдение»: в каких проектах получать уведомления об изменениях задач,
-// за которыми пользователь наблюдает. Появляется только когда администратор включил
-// эту рассылку — иначе ограничивать нечего.
+/**
+ * Вкладка «Наблюдение»: в каких проектах получать уведомления об изменениях задач,
+ * за которыми пользователь наблюдает. Появляется только когда администратор включил
+ * эту рассылку — иначе ограничивать нечего.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.settings личные настройки пользователя в форме
+ * @param props.onChange обработчик изменения значения
+ * @param props.projectItems выбранные проекты с подписями
+ * @param props.onSaved обработчик успешного сохранения
+ * @param props.saving выполняется ли сохранение формы
+ * @param props.setSaving обработчик изменения признака сохранения
+ * @returns {React.ReactNode} вкладка наблюдения за изменениями задач
+ */
 export default function WatchingTab({ settings, onChange, projectItems, onSaved, saving, setSaving }) {
   const { error, success, save } = useSaveSettings(settings, onSaved, saving, setSaving);
 
@@ -17,13 +28,17 @@ export default function WatchingTab({ settings, onChange, projectItems, onSaved,
   // Запоминаем конкретные проекты отдельно, чтобы вернуть выбор при снятии отметки.
   const [explicitProjects, setExplicitProjects] = useState(allProjects ? [] : projects);
 
-  // Обновляем одновременно текущий фильтр и список, который восстановится после отключения «Все проекты».
+  /**
+   * @param keys ключи проектов после изменения выбора
+   */
   function handleProjectsChange(keys) {
     setExplicitProjects(keys);
     onChange({ ...settings, projects: keys });
   }
 
-  // В запрос передаём либо один специальный ключ, либо конкретные проекты. Смешивать эти варианты нельзя.
+  /**
+   * @param checked включить ли наблюдение за всеми проектами
+   */
   function toggleAllProjects(checked) {
     onChange({ ...settings, projects: checked ? ['*'] : explicitProjects });
   }
@@ -49,8 +64,10 @@ export default function WatchingTab({ settings, onChange, projectItems, onSaved,
           />
           <span>Все проекты</span>
         </label>
-        {/* смонтирован всегда (даже под "Все проекты" скрыт через CSS) — чтобы не терять
-            уже введённый набор проектов при переключении чекбокса туда-обратно */}
+        {/*
+         * При выборе всех проектов скрываем поле без удаления из DOM. Виджет сохраняет названия проектов
+         * для возврата к прежнему списку.
+         */}
         <div style={{ display: allProjects ? 'none' : 'block' }}>
           <AjsMultiSelect id="in-projects" initialItems={projectItems} url={`${apiBase()}/projects`}
                           ariaLabel="Проекты" onChange={handleProjectsChange} />

@@ -9,6 +9,10 @@ import ru.my.model.NotificationAction;
 import ru.my.model.NotificationChannel;
 import static org.junit.Assert.*;
 
+/**
+ * Разделяет служебный контекст и произвольный текст исключений. Проверяет вложенные и подавленные
+ * ошибки, поскольку через них в диагностику тоже могут попасть закрытые данные.
+ */
 public class NotificationErrorsTest {
     @Test
     public void recordsSafeDeliveryContextAndTypedHttpStatus() {

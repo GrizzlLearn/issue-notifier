@@ -26,6 +26,10 @@ import java.util.List;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет порядок обработки запроса к очереди. До обращения к базе нужны права администратора и
+ * корректная граница страницы. У свежего задания может ещё не быть ни одной ошибки.
+ */
 public class FailedNotificationsResourceTest {
     private final ActiveObjects ao = mock(ActiveObjects.class);
     private final JiraAuthenticationContext auth = mock(JiraAuthenticationContext.class);
@@ -49,6 +53,13 @@ public class FailedNotificationsResourceTest {
         when(globals.hasPermission(GlobalPermissionKey.ADMINISTER, admin)).thenReturn(true);
     }
 
+    /**
+     * Воспроизводит запись очереди с заданным содержимым для проверки прав и разбора события.
+     *
+     * @param id идентификатор записи
+     * @param payload снимок события Jira в формате JSON
+     * @return тестовая запись Active Objects
+     */
     private NotificationJobEntity row(int id, String payload) {
         NotificationJobEntity row = mock(NotificationJobEntity.class);
         when(row.getID()).thenReturn(id);
@@ -56,6 +67,12 @@ public class FailedNotificationsResourceTest {
         return row;
     }
 
+    /**
+     * Извлекает данные страницы после проверки состояния ответа.
+     *
+     * @param response ответ REST, который проверяет тест
+     * @return записи очереди и граница продолжения
+     */
     private FailedNotificationDto.Page page(Response response) {
         assertEquals(200, response.getStatus());
         assertTrue(response.getEntity() instanceof FailedNotificationDto.Page);

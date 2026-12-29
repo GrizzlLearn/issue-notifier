@@ -7,6 +7,10 @@ import org.junit.Test;
 import java.util.List;
 import static org.junit.Assert.*;
 
+/**
+ * Проверяет восстановление данных события после записи в очередь. Без полного текста комментария и
+ * идентификаторов изменений обработчик не сможет сопоставить прошлую версию с текущей.
+ */
 public class QueuedIssueEventTest {
     @Test
     public void roundTripPreservesFullCommentAndAllChangeFields() {

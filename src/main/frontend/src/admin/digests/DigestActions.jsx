@@ -4,7 +4,20 @@ import { closeNativeDialog } from '../../shared/dialogEscape';
 import { MAP } from '../channels/digestChannels';
 import PreviewMessages from './PreviewMessages';
 
-/** Черновик отправляется только на просмотр. Запуск принимает ID сохранённого правила и версию формы. */
+/**
+ * В предпросмотр передаём несохранённый черновик. Для отправки нужен идентификатор сохранённого правила,
+ * поэтому произвольный текст из редактора не попадёт адресатам.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.rule параметры правила рассылки
+ * @param props.contextId идентификатор контекста правила
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.dirty есть ли в форме несохранённые изменения
+ * @param props.etag версия конфигурации для проверки конкурентных изменений
+ * @param props.refresh обработчик обновления данных после операции
+ * @returns {React.ReactNode} элементы управления просмотром и запуском рассылки
+ */
 export default function DigestActions({ rule, contextId, contexts, values, dirty, etag, refresh }) {
   const dialog = useRef(null);
   const controller = useRef(null);
@@ -17,6 +30,12 @@ export default function DigestActions({ rule, contextId, contexts, values, dirty
   const [queued, setQueued] = useState(false);
   useEffect(() => () => controller.current?.abort(), []);
 
+  /**
+   * @param launch готовить ли подтверждение запуска
+   * @param direct включить ли личные сообщения
+   * @param shared включить ли общие каналы
+   * @returns {Promise<void>} завершается после подготовки предварительного просмотра
+   */
   async function show(launch, direct = rule.personal !== false, shared = !!rule.channelsEnabled) {
     controller.current?.abort();
     const request = new AbortController();
@@ -39,6 +58,9 @@ export default function DigestActions({ rule, contextId, contexts, values, dirty
     }
   }
 
+  /**
+   * @returns {Promise<void>} завершается после обработки запроса на запуск
+   */
   async function launch() {
     setBusy(true);
     try {

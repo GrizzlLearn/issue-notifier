@@ -3,14 +3,9 @@ package ru.my.model;
 import java.util.List;
 
 /**
- * Действие в задаче, на которое плагин шлёт уведомление по шаблону из настроек.
- * <p>
- * Текст задаёт администратор на вкладке «Действия» — ключ
- * {@code action.<key>.template.<channel>}. Включается действие не здесь,
- * а в контексте проектов ({@link ProjectContext#isEnabled}).
- * Встроенных текстов нет — пустой шаблон означает, что по этому каналу
- * уведомление не отправляется. Шаблоны поддерживаются для Mattermost,
- * Telegram и email.
+ * Описывает действие, доступные параметры шаблона и способ выбора адресатов. Администратор включает
+ * действие в контексте проектов через {@link ProjectContext#isEnabled}. Пустой шаблон канала исключает
+ * отправку по этому каналу.
  */
 public enum NotificationAction {
 
@@ -18,12 +13,18 @@ public enum NotificationAction {
             List.of("issueKey", "issueUrl", "summary", "project", "author", "comment"),
             false),
 
-    /** Работает в проектах, для которых в контексте выбраны закрывающие статусы. */
+    /**
+     * Зависит от списка закрывающих статусов конкретного проекта. Сам по себе переход в статус с
+     * названием «Закрыто» не запускает рассылку.
+     */
     CLOSED("closed", "Переход в закрывающий статус",
             List.of("issueKey", "issueUrl", "summary", "project", "author", "status"),
             true),
 
-    /** Получатель — тот, кого назначили; список приходит от слушателя событий. */
+    /**
+     * Уведомляет нового исполнителя из истории изменения. Если назначение снято, слушатель не передаёт
+     * адресата.
+     */
     ASSIGNED("assigned", "Назначение исполнителем",
             List.of("issueKey", "issueUrl", "summary", "project", "author", "assignee"),
             false),
@@ -52,6 +53,15 @@ public enum NotificationAction {
     private final List<String> placeholders;
     private final boolean recipientsConfigurable;
 
+    /**
+     * Связывает постоянный ключ действия с подписью и допустимыми параметрами. Форма использует эти
+     * сведения при проверке шаблона.
+     *
+     * @param key строковый ключ действия в сохранённых настройках
+     * @param title подпись действия в интерфейсе администратора
+     * @param placeholders имена допустимых параметров шаблона
+     * @param recipientsConfigurable можно ли выбрать источники получателей в контексте
+     */
     NotificationAction(String key, String title, List<String> placeholders,
                        boolean recipientsConfigurable) {
         this.key = key;
@@ -68,12 +78,21 @@ public enum NotificationAction {
         this.recipientsConfigurable = recipientsConfigurable;
     }
 
-    /** Идентификатор действия в ключах настроек, например {@code "mention"}. */
+    /**
+     * Связывает действие с сохранёнными настройками. Переименование ключа, например {@code mention},
+     * требует учёта существующих конфигураций.
+     *
+     * @return постоянный ключ действия в настройках
+     */
     public String key() {
         return key;
     }
 
-    /** Человекочитаемое название для админ-страницы. */
+    /**
+     * Предоставляет подпись действия в редакторе. Для сохранения используется отдельный ключ.
+     *
+     * @return название действия
+     */
     public String title() {
         return title;
     }
@@ -82,6 +101,8 @@ public enum NotificationAction {
      * {@code true} — администратор выбирает получателей полями задачи
      * (см. {@link ru.my.impl.IssueRecipients}); {@code false} — уведомление
      * уходит наблюдателям или явному списку от вызывающего кода.
+     *
+     * @return {@code true}, если администратор может выбрать источники адресатов
      */
     public boolean isRecipientsConfigurable() {
         return recipientsConfigurable;
@@ -90,26 +111,49 @@ public enum NotificationAction {
     /**
      * {@code true} — в шаблоне действия есть текст комментария, поэтому у него
      * два шаблона на канал: обычный и на случай, когда текст отправлять нельзя.
+     *
+     * @return {@code true}, если для действия предусмотрен вариант с текстом комментария
      */
     public boolean carriesCommentText() {
         return placeholders.contains("comment");
     }
 
+    /**
+     * Объединяет действия для внешних и внутренних комментариев JSM.
+     *
+     * @return {@code true}, если действие относится к раздельным правилам JSM
+     */
     public boolean isJsmComment() {
         return this == EXTERNAL_MENTION || this == INTERNAL_MENTION
                 || this == EXTERNAL_COMMENT || this == INTERNAL_COMMENT;
     }
 
+    /**
+     * Учитывает общее упоминание и обе разновидности упоминаний JSM.
+     *
+     * @return {@code true}, если действие адресовано упомянутым пользователям
+     */
     public boolean isMention() {
         return this == MENTION || this == EXTERNAL_MENTION || this == INTERNAL_MENTION;
     }
 
-    /** Плейсхолдеры, допустимые в шаблоне этого действия (без фигурных скобок). */
+    /**
+     * Перечисляет допустимые параметры шаблона без фигурных скобок. Редактор может показать только те
+     * значения, которые доступны для данного действия.
+     *
+     * @return допустимые имена параметров без фигурных скобок
+     */
     public List<String> placeholders() {
         return placeholders;
     }
 
-    /** Находит действие по {@link #key()}; {@code null} — неизвестный ключ. */
+    /**
+     * Восстанавливает действие по {@link #key()}. Для неизвестного ключа возвращает {@code null}, чтобы
+     * можно было пропустить устаревшую запись.
+     *
+     * @param key строковый ключ действия в сохранённых настройках
+     * @return действие с таким ключом или {@code null} для неизвестного ключа
+     */
     public static NotificationAction byKey(String key) {
         for (NotificationAction action : values()) {
             if (action.key.equals(key)) {

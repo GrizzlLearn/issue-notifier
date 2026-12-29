@@ -3,6 +3,18 @@ import ChannelTemplate from './ChannelTemplate';
 import ChannelNames from '../channels/ChannelNames';
 import { MAP } from '../channels/digestChannels';
 
+/**
+ * Правило может использовать общую карту проектов или собственный список. Выбор режима определяет
+ * источник адресов для этой рассылки и не меняет карту других правил.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.rule параметры правила рассылки
+ * @param props.patch обработчик изменения отдельных полей правила
+ * @param props.selected выбранные элементы
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.editMap обработчик перехода к привязке каналов к проектам
+ * @returns {React.ReactNode} параметры отправки рассылки в общие каналы
+ */
 export default function ChannelOptions({ rule, patch, selected, values, editMap }) {
   const map = JSON.parse(values[MAP] || '{}');
   return <fieldset className="in-section">

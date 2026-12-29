@@ -28,7 +28,6 @@ import java.util.StringJoiner;
  */
 public final class AdminPageData {
 
-    /** Тип проекта, который создаёт плагин Jira Service Desk. */
     static final ProjectTypeKey SERVICE_DESK = new ProjectTypeKey("service_desk");
 
     /**
@@ -46,6 +45,9 @@ public final class AdminPageData {
      *
      * @param projects проекты инстанса
      * @param statuses статусы инстанса
+     * @param customFields поля Jira, из которых выбираются источники получателей
+     * @param categories категории для выбора проектов в форме
+     * @param projectStatuses идентификаторы статусов опубликованных процессов по проектам
      * @return строка JSON, пригодная для вставки в {@code <script>} — см. {@link #embed(String)}
      */
     public static String toJson(Collection<Project> projects, Collection<Status> statuses,
@@ -92,7 +94,6 @@ public final class AdminPageData {
                         + ",\"templateKeyNoText\":" + (action.carriesCommentText()
                                 ? JsonUtil.jsonString(ActionTemplates.templateKeyNoText(action, channel))
                                 : "null")
-                        // тема есть только у письма, у чатов её не бывает
                         + ",\"subjectKey\":" + (channel == NotificationChannel.EMAIL
                                 ? JsonUtil.jsonString(ActionTemplates.subjectKey(action))
                                 : "null")
@@ -101,8 +102,8 @@ public final class AdminPageData {
                         + "}");
             }
 
-            // «включено» и получатели пришли не сюда, а в контексты проектов:
-            // они настраиваются на контекст, а каталог действий один на инстанс
+            // Каталог действий общий для всей установки. Признаки включения и получателей передаём в
+            // контекстах, поскольку они различаются по проектам.
             actionsJson.add("{"
                     + "\"key\":" + JsonUtil.jsonString(action.key())
                     + ",\"title\":" + JsonUtil.jsonString(action.title())
@@ -139,7 +140,13 @@ public final class AdminPageData {
                 + ",\"actions\":" + actionsJson + "}";
     }
 
-    /** Область поля передаём отдельно от подписи, чтобы фильтровать по точным ключам проектов. */
+    /**
+     * Передаём ключи проектов отдельно от подписи поля. Фильтрация по подписи дала бы неверный результат
+     * для одноимённых полей.
+     *
+     * @param field пользовательское поле, доступное как источник адресатов
+     * @return описание поля и его области действия в формате JSON
+     */
     private static String userFieldJson(CustomField field) {
         boolean global = field.isAllProjects();
         List<String> projects = global ? List.of() : field.getAssociatedProjectObjects().stream()
@@ -157,6 +164,9 @@ public final class AdminPageData {
      * <p>
      * Последовательность {@code </} экранируется: иначе название проекта вида
      * {@code </script>} закрыло бы тег и превратилось в разметку страницы.
+     *
+     * @param json исходная строка JSON
+     * @return JSON для безопасной вставки внутрь элемента {@code script}
      */
     public static String embed(String json) {
         return "<script>window.ISSUE_NOTIFIER_DATA = "

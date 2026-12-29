@@ -1,7 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { explainDigestIssue } from '../../api';
 
-/** Показывает решение планировщика на момент проверки. Поля открытого редактора на результат не влияют. */
+/**
+ * Показываем решение планировщика на момент запуска. Правки в открытой форме не меняют сохранённую
+ * причину отбора задачи.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.ruleId идентификатор правила рассылки
+ * @param props.runId идентификатор запуска в истории правила
+ * @returns {React.ReactNode} форма проверки причин отбора задачи
+ */
 export default function DigestIssueCheck({ ruleId, runId }) {
   const [key, setKey] = useState('');
   const [rows, setRows] = useState(null);
@@ -10,6 +18,9 @@ export default function DigestIssueCheck({ ruleId, runId }) {
   const request = useRef(null);
   useEffect(() => () => request.current?.abort(), []);
 
+  /**
+   * @returns {Promise<void>} завершается после проверки отбора задачи
+   */
   async function check() {
     if (!key.trim() || busy) return;
     const controller = new AbortController();

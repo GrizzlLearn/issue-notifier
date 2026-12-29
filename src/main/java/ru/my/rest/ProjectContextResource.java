@@ -52,16 +52,22 @@ public class ProjectContextResource {
 
     private static final Logger log = LoggerFactory.getLogger(ProjectContextResource.class);
 
-    /** Длина имени: поле в один ключ настроек, а на вкладке оно должно читаться. */
     public static final int MAX_NAME = 100;
 
-    /** Разумный предел числа контекстов — все они лежат в одном значении настройки. */
     public static final int MAX_CONTEXTS = 50;
 
     private final JiraAuthenticationContext authContext;
     private final GlobalPermissionManager globalPermissionManager;
     private final AdminSettingsService adminSettingsService;
 
+    /**
+     * Подключает форму контекстов к общим настройкам. Для чтения и записи проверяет права
+     * администратора.
+     *
+     * @param authContext контекст текущего пользователя Jira
+     * @param globalPermissionManager проверка глобальных прав Jira
+     * @param adminSettingsService общие настройки плагина и каналов доставки
+     */
     @Inject
     public ProjectContextResource(
             @ComponentImport JiraAuthenticationContext authContext,
@@ -72,6 +78,12 @@ public class ProjectContextResource {
         this.adminSettingsService = adminSettingsService;
     }
 
+    /**
+     * Загружает контексты вместе с версией. При следующем сохранении клиент должен вернуть эту версию
+     * в заголовке запроса.
+     *
+     * @return список с ETag или ошибка доступа
+     */
     @GET
     public Response get() {
         Response denied = requireAdmin();
@@ -94,6 +106,13 @@ public class ProjectContextResource {
         return Response.ok(body).tag(etag(raw)).build();
     }
 
+    /**
+     * Извлекает общие тексты из прежнего формата настроек. Они нужны для контекстов без собственной
+     * карты шаблонов.
+     *
+     * @param snapshot снимок сохранённых значений
+     * @return тексты и темы писем по ключам шаблонов
+     */
     private static Map<String, String> previousTemplates(Map<String, String> snapshot) {
         Map<String, String> templates = new java.util.LinkedHashMap<>();
         snapshot.forEach((key, value) -> {
@@ -102,6 +121,14 @@ public class ProjectContextResource {
         return templates;
     }
 
+    /**
+     * Сохраняет список контекстов отдельно от остальных параметров формы. Перед записью проверяет
+     * версию, которую клиент получил при чтении.
+     *
+     * @param body полный список контекстов из формы
+     * @param ifMatch версия контекстов из заголовка {@code If-Match}
+     * @return новый список с ETag или причина отказа
+     */
     @PUT
     public Response save(List<ProjectContextDto> body, @HeaderParam("If-Match") String ifMatch) {
         Response denied = requireAdmin();
@@ -110,6 +137,17 @@ public class ProjectContextResource {
                 new java.util.LinkedHashMap<>());
     }
 
+    /**
+     * Проверяет весь список, назначает идентификаторы и записывает параметры в одной транзакции.
+     * Изменение проверенных данных другим узлом отменяет запись.
+     *
+     * @param service служба чтения и записи общих настроек
+     * @param body полный список контекстов из формы
+     * @param ifMatch версия контекстов из заголовка {@code If-Match}
+     * @param snapshot снимок сохранённых значений
+     * @param updates изменения общих настроек из формы
+     * @return контексты с обновлённым ETag либо ошибка версии или проверки
+     */
     static Response saveWithSettings(AdminSettingsService service, List<ProjectContextDto> body, String ifMatch,
                                      Map<String, String> snapshot, Map<String, String> updates) {
         if (ifMatch == null || ifMatch.isBlank()) {
@@ -168,15 +206,15 @@ public class ProjectContextResource {
             Response invalid = validate(context);
             if (invalid != null) return invalid;
 
-            // id назначает сервер: присланный клиентом id пустой у нового контекста
-            // и должен сохраниться у существующего, иначе настройки потеряются
+            // Новый контекст получает идентификатор на сервере. Существующему сохраняем прежний, чтобы
+            // правка названия не нарушила связь с правилами.
             String id = context.isDefault() ? ProjectContexts.DEFAULT_ID : resolveId(context.id());
             if (!ids.add(id)) {
                 return UserSettingsResource.badRequest("Контекст повторяется: " + id);
             }
 
-            // проект и категория живут ровно в одном контексте: иначе выбор между
-            // ними был бы неявным, а настройки — неотличимыми на глаз
+            // Один проект нельзя явно назначить двум контекстам. Для категорий действует та же проверка,
+            // иначе результат зависел бы от порядка записей.
             for (String project : context.projects()) {
                 if (!seenProjects.add(project)) {
                     return UserSettingsResource.badRequest(
@@ -195,7 +233,8 @@ public class ProjectContextResource {
             }
         }
 
-        // «Остальные проекты» не пришли — сохраняем прежние настройки этого контекста
+        // Клиент может не прислать встроенный контекст. Сохраняем его правила, чтобы частичная форма не
+        // обнулила настройки остальных проектов.
         if (defaultContext == null) {
             defaultContext = ProjectContexts.resolve(existing, null, null);
             if (defaultContext.templates() == null) {
@@ -215,6 +254,12 @@ public class ProjectContextResource {
         return Response.ok(saved).tag(etag(updated)).build();
     }
 
+    /**
+     * Проверяет название контекста, известные действия и формат закрывающих статусов.
+     *
+     * @param context настройки контекста проекта
+     * @return ответ об ошибке или {@code null}, если данные допустимы
+     */
     private static Response validate(ProjectContext context) {
         String name = context.name().trim();
         if (!context.isDefault() && name.isEmpty()) {
@@ -237,16 +282,17 @@ public class ProjectContextResource {
                 }
             }
         }
-        // ponytail: значения получателей не проверяем — справочник живёт в ru.my.impl,
-        // а слой rest от impl намеренно не зависит. Неизвестный получатель при отправке
-        // просто игнорируется, как и до появления контекстов. Понадобится проверка —
-        // переносить справочник в ru.my.model, а не импортировать impl сюда
+        // Список источников получателей разбирается при отправке. Неизвестный источник пропускается,
+        // поэтому сохранение контекста само по себе не подтверждает наличие подходящих адресатов.
         return null;
     }
 
     /**
-     * Идентификатор существующего контекста сохраняется, новому выдаётся
-     * случайный: счётчик дал бы гонку при двух администраторах в Data Center.
+     * Сохраняет идентификатор при редактировании и создаёт случайный для нового контекста. Двум
+     * администраторам на разных узлах не требуется общий счётчик.
+     *
+     * @param incoming идентификатор контекста из формы
+     * @return сохранённый идентификатор контекста или новый идентификатор для добавляемой записи
      */
     private static String resolveId(String incoming) {
         return ID.matcher(incoming).matches() ? incoming : UUID.randomUUID().toString().substring(0, 8);
@@ -254,6 +300,13 @@ public class ProjectContextResource {
 
     private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("[0-9a-f]{8}");
 
+    /**
+     * Подставляет постоянный идентификатор без изменения правил проекта.
+     *
+     * @param context настройки контекста проекта
+     * @param id постоянный идентификатор для сохраняемого контекста
+     * @return исходный контекст при совпадении идентификатора или его копия с новым ключом
+     */
     private static ProjectContext withId(ProjectContext context, String id) {
         if (id.equals(context.id())) {
             return context;
@@ -270,7 +323,14 @@ public class ProjectContextResource {
                 context.separateJsm(), context.selfAssignment());
     }
 
-    /** Новое, скопированное или заново включённое правило не должно догонять прошлые запуски. */
+    /**
+     * Отсчитываем расписание от момента активации. Новое, скопированное или заново включённое правило не
+     * должно создавать сообщения за предыдущий период.
+     *
+     * @param rules правила из сохраняемого контекста
+     * @param previous правила до изменения формы
+     * @param now момент активации новых или изменённых правил
+     */
     public static void assignRuleIds(List<DigestRule> rules, Map<String, DigestRule> previous, long now) {
         for (var rule : rules) {
             var old = rule.id == null ? null : previous.remove(rule.id);
@@ -281,15 +341,31 @@ public class ProjectContextResource {
         }
     }
 
+    /**
+     * Связывает заголовок ответа с сохранённой версией контекстов.
+     *
+     * @param raw сериализованный список контекстов
+     * @return метка версии для проверки последующей записи
+     */
     private static EntityTag etag(String raw) {
         return new EntityTag(ProjectContexts.version(raw));
     }
 
+    /**
+     * Сообщает о более поздней правке, чтобы клиент сохранил черновик до обновления формы.
+     *
+     * @return ответ HTTP 409
+     */
     private static Response conflict() {
         return Response.status(409).entity(Map.of("error",
                 "Контексты уже изменены. Обновите страницу перед сохранением")).build();
     }
 
+    /**
+     * Проверяет вход в Jira и права администратора до чтения конфигурации.
+     *
+     * @return ответ об отказе либо {@code null}, если проверка пройдена
+     */
     private Response requireAdmin() {
         ApplicationUser user = authContext.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();

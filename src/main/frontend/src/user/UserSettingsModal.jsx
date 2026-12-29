@@ -6,11 +6,14 @@ import WatchingTab from './tabs/WatchingTab';
 import SettingsTab from './tabs/SettingsTab';
 import DelegationTab from './tabs/DelegationTab';
 
-/** Хранит общий черновик вкладок и управляет фокусом диалога. */
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.onClose обработчик закрытия окна настроек
+ * @returns {React.ReactNode} диалог личных настроек
+ */
 export default function UserSettingsModal({ onClose }) {
   const [tab, setTab] = useState('settings');
   const [settings, setSettings] = useState(null);
-  // Обе вкладки отправляют весь черновик, поэтому блокируем повторный PUT на любой из них.
   const [saving, setSaving] = useState(false);
   const [delegation, setDelegation] = useState(null);
   const [projectItems, setProjectItems] = useState([]);
@@ -48,15 +51,16 @@ export default function UserSettingsModal({ onClose }) {
     return () => controller.abort();
   }, []);
 
-  // Фокус на диалог при открытии и возврат на элемент, с которого модалку открыли
-  // (WCAG 2.1 SC 2.4.3)
+  // При открытии переводим фокус в диалог и запоминаем исходный элемент. После закрытия пользователь
+  // сможет продолжить работу с клавиатуры на прежнем месте.
   useEffect(() => {
     const opener = document.activeElement;
     dialogRef.current?.focus();
     return () => opener?.focus?.();
   }, []);
 
-  // На время работы с диалогом блокируем прокрутку страницы и запоминаем прежний режим.
+  // Запоминаем прежний режим прокрутки страницы. При закрытии диалога восстанавливаем именно его,
+  // поскольку Jira могла ограничить прокрутку ещё до открытия.
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -75,8 +79,10 @@ export default function UserSettingsModal({ onClose }) {
     onClose();
   }, [isDirty, onClose]);
 
-  // При смене вкладки или блокировке поля браузер может вернуть фокус на body.
   useEffect(() => {
+    /**
+     * @param e событие клавиатуры для проверки нажатой клавиши
+     */
     function handlePageKey(e) {
       if (e.target === document.body || e.target === document.documentElement) handleDialogEscape(e, handleClose);
     }
@@ -84,7 +90,9 @@ export default function UserSettingsModal({ onClose }) {
     return () => document.removeEventListener('keydown', handlePageKey);
   }, [handleClose]);
 
-  // Tab не должен уводить фокус на страницу под модалкой
+  /**
+   * @param e событие клавиатуры для проверки нажатой клавиши
+   */
   function handleDialogKeyDown(e) {
     if (e.key === 'Escape') {
       handleDialogEscape(e, handleClose);
@@ -116,7 +124,11 @@ export default function UserSettingsModal({ onClose }) {
     ...(delegation?.enabled === false ? [] : [['delegation', 'Делегирование']]),
   ];
 
-  // Вкладкам нужны загруженные настройки. Пока их нет, показываем состояние загрузки или ошибку.
+  // Пока настройки загружаются, не создаём редактируемые поля. Иначе поздний ответ может заменить уже
+  // введённые значения.
+  /**
+   * @returns содержимое активной вкладки диалога
+   */
   function renderBody() {
     if (loading) return <div className="in-loading">Загрузка…</div>;
     if (loadError) return <div className="aui-message aui-message-error">{loadError}</div>;

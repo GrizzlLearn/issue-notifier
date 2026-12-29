@@ -2,7 +2,16 @@ import React from 'react';
 import { PAGE_DATA, hintStyle } from '../adminData';
 import { BUILT_IN_RECIPIENTS, selectedRecipients, portalSources } from './recipientUtils';
 
-/** Задаёт тип ссылки для каждого источника получателей рассылки. */
+/**
+ * Выбор ссылки зависит от источника получателя. Один человек может попасть в правило сразу по нескольким
+ * полям.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.rule параметры правила рассылки
+ * @param props.patch обработчик изменения отдельных полей правила
+ * @param props.projects проекты, доступные в текущем контексте
+ * @returns {React.ReactNode} настройки ссылок для получателей
+ */
 export default function RecipientLinks({ rule, patch, projects }) {
   const sources = selectedRecipients(rule.recipients);
   if (!sources.length) return null;
@@ -20,6 +29,10 @@ export default function RecipientLinks({ rule, patch, projects }) {
   }
   // Сохраняем тип ссылки для поля или роли. Конкретные пользователи станут
   // известны только при обработке задач на сервере.
+  /**
+   * @param source источник получателей
+   * @param portal использовать ли для них ссылку на портал
+   */
   function change(source, portal) {
     patch({ portalRecipients: sources.filter(key => key === source ? portal : portals.includes(key)) });
   }

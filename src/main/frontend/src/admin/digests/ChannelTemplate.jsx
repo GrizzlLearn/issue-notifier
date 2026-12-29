@@ -8,6 +8,15 @@ const examples = [
   ['С собственным заголовком', 'Задачи на сегодня\n{list_of_tasks}'],
 ];
 
+/**
+ * Текст публикации редактируется отдельно от личной сводки. Пример можно вставить в черновик, не
+ * меняя шаблоны, которые получат отдельные сотрудники.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.value текущее значение поля
+ * @param props.onChange обработчик изменения значения
+ * @returns {React.ReactNode} редактор шаблона сообщения для общего канала
+ */
 export default function ChannelTemplate({ value, onChange }) {
   const dialog = useRef(null);
   return <>

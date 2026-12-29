@@ -1,10 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { getFailedNotifications, retryFailedNotification, discardFailedNotification, getIntakeDiagnostics } from '../api';
 
+/**
+ * @param value время события или null, если оно неизвестно
+ * @returns локальная дата и время или прочерк для отсутствующей даты
+ */
 const time = value => value == null ? '—' : new Date(value).toLocaleString('ru-RU');
 
-// Пустая страница ещё не означает, что очередь закончилась. Если сервер вернул
-// границу следующей страницы, пользователь может продолжить просмотр.
+/**
+ * Пустая страница ещё не означает, что очередь закончилась. Если сервер вернул
+ * границу следующей страницы, пользователь может продолжить просмотр.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.items элементы текущей страницы списка
+ * @param props.nextBeforeId граница следующей страницы или null в конце списка
+ * @param props.onRetry обработчик запроса повторной доставки
+ * @param props.onDiscard обработчик удаления записи из очереди
+ * @param props.retrying идентификатор записи, для которой выполняется запрос
+ * @param props.allJobs показывать ли всю очередь
+ * @returns {React.ReactNode} таблица заданий с доступными операциями
+ */
 export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDiscard, retrying, allJobs = false }) {
   if (items.length === 0 && allJobs) return <p>{nextBeforeId == null
     ? 'Нет доступных заданий в очереди.' : 'На этой странице нет доступных заданий.'}</p>;
@@ -61,8 +76,12 @@ export function FailedNotificationsTable({ items, nextBeforeId, onRetry, onDisca
   );
 }
 
-// Одна таблица обслуживает два режима просмотра — всю очередь и только ошибки.
-// Для каждого запроса важны режим, граница страницы и видимость вкладки браузера.
+/**
+ * Одна таблица обслуживает два режима просмотра — всю очередь и только ошибки.
+ * Для каждого запроса важны режим, граница страницы и видимость вкладки браузера.
+ *
+ * @returns {React.ReactNode} вкладка управления очередью уведомлений
+ */
 export default function FailedNotificationsTab() {
   const [visible, setVisible] = useState(() => !document.hidden);
   useEffect(() => {
@@ -75,8 +94,6 @@ export default function FailedNotificationsTab() {
   const [intakeError, setIntakeError] = useState(null);
   const [intake, setIntake] = useState(null);
   const [onlyErrors, setOnlyErrors] = useState(false);
-  // Храним границы страниц по ID. Первая страница начинается с самых новых
-  // событий, а для возврата назад достаточно убрать последнюю границу.
   const [pages, setPages] = useState([null]);
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState(null);
@@ -108,7 +125,12 @@ export default function FailedNotificationsTab() {
     return () => clearTimeout(timer);
   }, [loading, error, retrying, beforeId, data, visible]);
 
-  // Сервер подтверждает постановку в очередь. Фактический результат станет виден при обновлении списка.
+  // Сервер подтверждает только приём заявки. Результат доставки проверяем после обновления списка
+  // очереди.
+  /**
+   * @param id идентификатор задания очереди
+   * @returns {Promise<void>} завершается после обработки запроса на повтор
+   */
   async function retry(id) {
     setRetrying(id); setError(null); setMessage(null);
     try {
@@ -122,7 +144,12 @@ export default function FailedNotificationsTab() {
     }
   }
 
-  // Удаление прекращает попытки доставки. До подтверждения оставляем список и сообщения без изменений.
+  // Удаление прекращает все дальнейшие попытки. Пока администратор не подтвердил действие, сохраняем
+  // список и сообщения на экране.
+  /**
+   * @param id идентификатор задания очереди
+   * @returns {Promise<void>} завершается после удаления задания
+   */
   async function discard(id) {
     if (!window.confirm('Удалить событие из карантина? Неотправленные уведомления будут потеряны.')) return;
     setRetrying(id); setError(null); setMessage(null);
@@ -134,7 +161,8 @@ export default function FailedNotificationsTab() {
     finally { setRetrying(null); }
   }
 
-  // Возвращаемся к началу очереди и сбрасываем историю переходов по старым страницам.
+  // При смене режима меняется состав выборки. Возвращаемся к началу, поскольку границы прежних страниц
+  // больше не действуют.
   function refreshNewest() {
     setLoading(true);
     setError(null);

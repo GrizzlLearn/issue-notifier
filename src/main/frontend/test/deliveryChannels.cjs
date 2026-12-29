@@ -1,3 +1,5 @@
+// Проверяем личный выбор при наличии обязательного канала. Изменение дополнительных каналов не должно
+// отключить обязательную доставку.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const api = require('./helpers/loadFrontend.cjs')()('user/utils/deliveryChannels');

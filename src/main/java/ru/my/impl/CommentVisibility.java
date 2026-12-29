@@ -8,19 +8,22 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 
 /**
- * Кому можно рассказать о комментарии.
+ * Определяет ограничения доступа к комментарию перед выбором получателей.
  * <p>
  * Различаем два вида ограничений:
  * <ul>
- *   <li>внутренний комментарий Service Desk — заказчик его не видит, поэтому
- *       уведомление уходит только исполнителю;</li>
+ *   <li>внутренний комментарий Service Desk скрыт от заказчика. При раздельной
+ *       обработке комментариев JSM получателей задаёт правило для внутренних заметок;</li>
  *   <li>ограничение по группе или роли проекта — сервис проверяет доступ каждого
  *       получателя, текст в уведомление не включается.</li>
  * </ul>
  */
 public final class CommentVisibility {
 
-    /** Свойство комментария, которым Jira Service Desk помечает внутренние комментарии. */
+    /**
+     * Jira Service Desk записывает признак внутренней заметки в свойство комментария. Ограничения по
+     * группе и роли проверяются отдельно.
+     */
     private static final String SD_PROPERTY_ENTITY = "CommentProperty";
     private static final String SD_PROPERTY_KEY = "sd.public.comment";
 
@@ -29,16 +32,26 @@ public final class CommentVisibility {
     private CommentVisibility() {
     }
 
-    /** Ограничен ли комментарий группой или ролью проекта — читается без обращения к БД. */
+    /**
+     * Проверяет группу и роль по данным самого комментария. Для этой проверки не требуется загружать
+     * свойства Service Desk.
+     *
+     * @param comment комментарий события для проверки доступа
+     * @return {@code true}, если чтение ограничено ролью проекта или группой
+     */
     public static boolean isRestrictedByLevel(Comment comment) {
         return comment.getGroupLevel() != null || comment.getRoleLevelId() != null;
     }
 
     /**
-     * Внутренний ли комментарий Service Desk. Комментарий без свойства считается
-     * внешним: так его показывает и сама Jira.
-     * <p>
+     * Читает признак внутренней заметки. Если свойства нет, комментарий считается внешним. Если
+     * свойство есть, но значение не читается, прерывает проверку, чтобы не раскрыть внутренний текст.
+     *
      * @param commentId id комментария; {@code null} — считаем внешним
+     * @param properties хранилище свойств комментариев JSM
+     * @return {@code true}, если свойство JSM помечает комментарий как внутренний
+     * @throws IllegalStateException если свойство есть, но не содержит корректного логического
+     *     признака
      */
     public static boolean isServiceDeskInternal(Long commentId, JsonEntityPropertyManager properties) {
         if (commentId == null) {
@@ -56,7 +69,8 @@ public final class CommentVisibility {
             }
             return internal.booleanValue();
         } catch (IOException e) {
-            // Тело свойства и ошибка парсера не должны попасть в лог вместе с данными.
+            // Ошибка разбора может содержать фрагмент исходного свойства. В журнал пишем только
+            // сведения, по которым можно найти проблемный комментарий.
             throw new IllegalStateException("Не удалось прочитать видимость комментария " + commentId);
         }
     }

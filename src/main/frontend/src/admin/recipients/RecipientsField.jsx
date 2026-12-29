@@ -2,7 +2,17 @@ import React from 'react';
 import { PAGE_DATA, hintStyle } from '../adminData';
 import { BUILT_IN_RECIPIENTS, NO_RECIPIENTS, selectedRecipients } from './recipientUtils';
 
-// Кому уходит уведомление: встроенные поля задачи плюс кастомные user picker-поля.
+/**
+ * Адресатов определяем по полям задачи. Кроме встроенных источников разрешаем поля, где можно выбрать
+ * одного или нескольких пользователей.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.raw сохранённая строка со значениями через запятую
+ * @param props.disabled запрещено ли редактирование
+ * @param props.onChange обработчик изменения значения
+ * @param props.projects проекты, доступные в текущем контексте
+ * @returns {React.ReactNode} элементы выбора источников получателей
+ */
 export default function RecipientsField({ raw, disabled, onChange, projects }) {
   // Без ограничения по проектам показываем все поля. Явно переданный пустой
   // список оставляет только глобальные поля.
@@ -13,6 +23,10 @@ export default function RecipientsField({ raw, disabled, onChange, projects }) {
 
   // Пустая строка включает наблюдателей для совместимости со старыми настройками.
   // Явный отказ от всех получателей сохраняем отдельным значением.
+  /**
+   * @param value ключ источника получателей
+   * @param checked добавить ли источник в список
+   */
   function toggle(value, checked) {
     const next = checked ? [...selected, value] : selected.filter(v => v !== value);
     onChange((next.length ? next : [NO_RECIPIENTS]).join(','));

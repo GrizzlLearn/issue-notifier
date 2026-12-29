@@ -18,30 +18,62 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Безопасная диагностика: произвольные сообщения исключений не сохраняются и не показываются. */
+/**
+ * Готовит описание сбоя для очереди и администратора. Исходные сообщения исключений могут содержать
+ * данные задач, поэтому используются только известные сведения.
+ */
 public final class NotificationErrors {
     private static final Pattern STATUS = Pattern.compile("(?:Telegram API|Mattermost API|getUpdates) вернул статус ([1-5][0-9]{2})");
     private NotificationErrors() { }
 
+    /**
+     * Для диагностики выбирает логин Jira или ключ при отсутствии логина. Заменяет переводы строк
+     * пробелами, чтобы одно имя не создало отдельную строку в журнале.
+     *
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @return логин без переводов строк, ключ пользователя или {@code ?}, если оба отсутствуют
+     */
     public static String login(ApplicationUser user) {
         String name = user.getName();
         String label = name == null || name.isBlank() ? user.getKey() : name;
         return label == null ? "?" : label.replace('\r', ' ').replace('\n', ' ');
     }
 
-    /** Добавляет действие, канал и логин Jira к причине сбоя. */
+    /**
+     * Связывает ошибку с действием, каналом и логином Jira. Эти данные позволяют различить сбои
+     * нескольких отправок одного события.
+     *
+     * @param action действие либо {@code null} для рассылки изменений полей
+     * @param channel канал, для которого выполняется операция
+     * @param login логин Jira или ключ адресата для диагностики
+     * @param cause исходное исключение для диагностики причины
+     * @return исключение с указанием действия, канала и получателя для сводки ошибок
+     */
     public static RuntimeException delivery(NotificationAction action, NotificationChannel channel,
                                             String login, Throwable cause) {
         return context((action == null ? "Изменение полей" : action.title()) + "; канал " + channel.name()
                 + "; получатель " + safe(login, 100), cause);
     }
 
-    /** trustedContext должен состоять из названий шагов и идентификаторов, без содержимого задач. */
+    /**
+     * Передавайте в trustedContext только названия шагов и идентификаторы. Значение попадает в
+     * диагностику и не должно содержать текст задачи.
+     *
+     * @param trustedContext проверенные названия операций и идентификаторы для диагностики
+     * @param cause исходное исключение для диагностики причины
+     * @return исключение с ограниченным по длине описанием шага и исходной причиной
+     */
     public static RuntimeException context(String trustedContext, Throwable cause) {
         return new Context(safe(trustedContext, 300), cause);
     }
 
-    /** Не больше десяти деталей и 4000 UTF-16 символов, включая причины и suppressed. */
+    /**
+     * Ограничивает диагностику десятью деталями и 4000 единицами UTF-16. Общий предел учитывает
+     * вложенные и подавленные исключения.
+     *
+     * @param failure ошибка, которую нужно учесть при обработке
+     * @return краткая сводка для журнала и страницы очереди
+     */
     public static String summarize(Throwable failure) {
         List<String> details = new ArrayList<>();
         Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -49,6 +81,15 @@ public final class NotificationErrors {
         return TextLimit.cut(String.join("\n", details), 4000);
     }
 
+    /**
+     * Обходит причины и подавленные исключения. Отмечает уже посещённые объекты, чтобы не зациклиться
+     * при взаимных ссылках.
+     *
+     * @param error исключение, причину которого нужно определить
+     * @param prefix описание предшествующего шага обработки
+     * @param details накопленные безопасные описания причин сбоя
+     * @param visited исключения, которые уже учтены при обходе причин
+     */
     private static void collect(Throwable error, String prefix, List<String> details, Set<Throwable> visited) {
         if (error == null || details.size() >= 10 || visited.size() >= 100 || !visited.add(error)) return;
         String context = prefix;
@@ -61,7 +102,13 @@ public final class NotificationErrors {
         for (Throwable suppressed : error.getSuppressed()) collect(suppressed, context, details, visited);
     }
 
-    /** При смешанных сбоях другие каналы должны получить свои автоматические повторы. */
+    /**
+     * Если сбои различаются, часть каналов ещё может восстановиться. Сохраняем возможность
+     * автоматической попытки для таких отправок.
+     *
+     * @param failure ошибка, которую нужно учесть при обработке
+     * @return {@code true}, если все существенные ошибки вызваны отсутствием номера чата Telegram
+     */
     public static boolean onlyMissingChatId(Throwable failure) {
         Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         var pending = new java.util.ArrayDeque<Throwable>();
@@ -77,6 +124,13 @@ public final class NotificationErrors {
         return true;
     }
 
+    /**
+     * Определяет причину по типу исключения и известным кодам ответа. Не копирует произвольные данные
+     * из сообщения внешнего сервиса.
+     *
+     * @param error исключение, причину которого нужно определить
+     * @return безопасное описание сбоя для администратора
+     */
     private static String reason(Throwable error) {
         if (error instanceof ru.my.impl.telegram.TelegramNotificationSender.MissingChatId) {
             return "Укажите Telegram Chat ID в личных настройках получателя и повторите отправку";
@@ -112,11 +166,25 @@ public final class NotificationErrors {
         return "Ошибка обработки (" + safe(error.getClass().getSimpleName(), 80) + ")";
     }
 
+    /**
+     * Ограничивает длину фрагмента диагностики перед включением в общую сводку.
+     *
+     * @param text исходный текст сообщения
+     * @param limit предельная длина текста в единицах UTF-16
+     * @return подготовленный фрагмент в пределах ограничения
+     */
     private static String safe(String text, int limit) {
         return TextLimit.cut(text == null ? "?" : text.replaceAll("[\\p{Cntrl}]", " "), limit);
     }
 
     private static final class Context extends RuntimeException {
+        /**
+         * Связывает описание шага с причиной сбоя. Диагностика использует проверенный контекст вместо
+         * произвольного текста причины.
+         *
+         * @param message текст сообщения
+         * @param cause исходное исключение для диагностики причины
+         */
         private Context(String message, Throwable cause) { super(message, cause); }
     }
 }

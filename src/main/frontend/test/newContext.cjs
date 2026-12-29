@@ -1,3 +1,5 @@
+// Проверяем начальные значения нового контекста. Копирование текста не должно переносить выбранные
+// проекты или включать действия до их настройки.
 const assert = require('node:assert/strict');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');

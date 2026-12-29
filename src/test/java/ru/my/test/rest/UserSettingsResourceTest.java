@@ -24,6 +24,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет права и формат личных настроек. Список проектов и адрес Telegram должны сохранить свой
+ * смысл после преобразования запроса в запись и обратного чтения.
+ */
 @RunWith(MockitoJUnitRunner.class)
 public class UserSettingsResourceTest {
 
@@ -170,7 +174,10 @@ public class UserSettingsResourceTest {
         ));
     }
 
-    /** chat_id правит пользователь руками; мусор в нём иначе виден только в логах отправки. */
+    /**
+     * Идентификатор Telegram пользователь вводит вручную. Ошибку формата нужно показать при сохранении
+     * профиля до первой отправки.
+     */
     @Test
     public void putReturns400WhenChatIdIsNotNumeric() {
         when(authContext.getLoggedInUser()).thenReturn(user);
@@ -189,9 +196,8 @@ public class UserSettingsResourceTest {
     }
 
     /**
-     * Пустой список — это «ни все проекты, ни выбранные». В БД он ложится пустой
-     * строкой, а она при чтении означает «все проекты», поэтому настройка молча
-     * стала бы своей противоположностью.
+     * При хранении пустой список превратился бы в пустую строку. Поскольку при чтении это означает все
+     * проекты, сервер должен отклонить неоднозначное значение.
      */
     @Test
     public void putReturns400WhenProjectListIsEmpty() {
@@ -202,7 +208,10 @@ public class UserSettingsResourceTest {
         verify(userSettingsService, never()).saveSettings(any(), any());
     }
 
-    /** Поля вообще нет в теле — это «не меняли», подставляются все проекты. */
+    /**
+     * В старом запросе поле проектов может отсутствовать. Отличаем этот случай от явного пустого списка
+     * и проверяем подстановку всех проектов.
+     */
     @Test
     public void putAcceptsMissingProjectList() {
         when(authContext.getLoggedInUser()).thenReturn(user);
@@ -225,7 +234,10 @@ public class UserSettingsResourceTest {
         verify(userSettingsService, never()).saveSettings(any(), any());
     }
 
-    /** Записи в настройках нет — рассылка наблюдателям выключена, это дефолт плагина. */
+    /**
+     * Настройка наблюдения ещё не записана. Проверяем, что на новой установке пользователь не получит
+     * подписку автоматически.
+     */
     @Test
     public void getReportsWatchersDisabledWhenNotConfigured() {
         when(authContext.getLoggedInUser()).thenReturn(user);
@@ -261,8 +273,8 @@ public class UserSettingsResourceTest {
     }
 
     /**
-     * Список проектов ограничен не только количеством: без проверки ключа любой
-     * авторизованный писал бы в хранилище пятьсот строк произвольной длины (С19).
+     * Число элементов само по себе не ограничивает размер записи. Проверяем формат каждого ключа до
+     * сохранения общего списка.
      */
     @Test
     public void rejectsProjectKeyThatIsNotAProjectKey() {

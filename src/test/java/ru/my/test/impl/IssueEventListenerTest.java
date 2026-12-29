@@ -51,8 +51,8 @@ import ru.my.model.ProjectContext;
 import ru.my.model.ProjectContexts;
 
 /**
- * Проверяет маршрутизацию событий: CREATED и DELETED игнорируются,
- * для остальных снимок сохраняется в очереди и восстанавливается перед рассылкой.
+ * Проверяет, какие события Jira передаются в очередь и как восстанавливается их содержимое. После чтения
+ * снимка слушатель должен сохранить приоритет упоминаний, назначений и изменений полей.
  */
 @RunWith(MockitoJUnitRunner.class)
 public class IssueEventListenerTest {
@@ -85,6 +85,11 @@ public class IssueEventListenerTest {
         }).when(queue).enqueue(any(String.class));
     }
 
+    /**
+     * Передаёт подготовленное событие слушателю для проверки дальнейшей маршрутизации.
+     *
+     * @param event событие Jira, поступившее слушателю
+     */
     private void route(IssueEvent event) {
         org.mockito.Mockito.lenient().when(event.getIssue().getId()).thenReturn(1L);
         org.mockito.Mockito.lenient().when(issueManager.getIssueObject(1L)).thenReturn((MutableIssue) event.getIssue());
@@ -117,7 +122,6 @@ public class IssueEventListenerTest {
 
     @Test
     public void skipsEventWithEmptyChangelog() {
-        // changeLog == null → DiffFormatter возвращает пустой DiffResult → задача не отправляется
         IssueEvent event = emptyEvent(EventType.ISSUE_UPDATED_ID);
 
         route(event);
@@ -160,13 +164,13 @@ public class IssueEventListenerTest {
 
         route(event);
 
-        // сервис был вызван (исключение внутри — не повод не попробовать)
         verify(notificationService).processEvent(any(Issue.class), isNull(), any(DiffResult.class), any(), any(DeliveryProgress.class));
     }
 
     @Test
     public void doesNotPropagateQueueWriteFailure() {
-        // Ошибка записи очереди не должна ломать диспетчер событий Jira.
+        // Ошибка приёма происходит до передачи события в очередь. Слушатель должен обработать её
+        // локально, чтобы Jira продолжила вызов других слушателей.
         IssueEvent event = eventWithChanges(EventType.ISSUE_UPDATED_ID);
         org.mockito.Mockito.doThrow(new IllegalStateException("database unavailable"))
                 .when(queue).enqueue(any(String.class));
@@ -192,13 +196,11 @@ public class IssueEventListenerTest {
                 any(), any(), eq(NotificationAction.MENTION), eq(List.of(mentioned)),
                 org.mockito.ArgumentMatchers.argThat(values -> "@Иван Петров посмотри пожалуйста".equals(values.get("comment"))),
                 any(), any(), any(DeliveryProgress.class));
-        // упомянутый уже уведомлён — в рассылке о комментарии он исключён
         verify(notificationService).processAction(
                 any(), any(), eq(NotificationAction.COMMENT_ADDED), eq(List.of()), anyMap(),
                 eq(List.of(mentioned)), any(), any(DeliveryProgress.class));
     }
 
-    /** Обычный комментарий уходит с текстом — ограничений у него нет. */
     @Test
     public void plainCommentCarriesItsText() {
         route(commentEvent("посмотри пожалуйста"));
@@ -211,7 +213,6 @@ public class IssueEventListenerTest {
         assertEquals("посмотри пожалуйста", values.getValue().get("comment"));
     }
 
-    /** Комментарий с ограничением по роли проекта — без текста, как и по группе. */
     @Test
     public void commentRestrictedByRoleGoesWithoutText() {
         Comment comment = mock(Comment.class);
@@ -233,7 +234,6 @@ public class IssueEventListenerTest {
     public void commentWithoutMentionNotifiesWatchers() {
         route(commentEvent("обычный комментарий"));
 
-        // пустой список получателей — сервис берёт их из настройки действия
         verify(notificationService).processAction(
                 any(), any(), eq(NotificationAction.COMMENT_ADDED), eq(List.of()), anyMap(), eq(List.of()), any(), any(DeliveryProgress.class));
     }
@@ -258,7 +258,6 @@ public class IssueEventListenerTest {
                 any(), any(), eq(NotificationAction.COMMENT_ADDED), eq(List.of()), anyMap(), eq(List.of()), any(), any(DeliveryProgress.class));
     }
 
-    /** Внутренний комментарий Service Desk виден только команде — уведомляем исполнителя. */
     @Test
     public void serviceDeskInternalCommentNotifiesAssigneeOnly() {
         ApplicationUser assignee = mock(ApplicationUser.class);
@@ -275,16 +274,16 @@ public class IssueEventListenerTest {
                 eq(List.of()), scope.capture(), any(DeliveryProgress.class));
         verify(notificationService, never()).processAction(
                 any(), any(), eq(NotificationAction.COMMENT_ADDED), eq(List.of()), anyMap(), any(), any(), any(DeliveryProgress.class));
-        // сервис должен знать, что комментарий внутренний: по нему не применяется
-        // делегирование, иначе делегат исполнителя увидит внутреннюю переписку
+        // Передаём признак внутренней заметки вместе с адресатом. Без него сервис мог бы перенаправить
+        // сообщение делегату, которому переписка команды недоступна.
         assertTrue(scope.getValue().isServiceDeskInternal());
         assertTrue(scope.getValue().blocksDelegation());
         assertEquals(Long.valueOf(42L), scope.getValue().commentId());
     }
 
     /**
-     * Внутренний комментарий Service Desk с ограничением по группе: текст не идёт
-     * в значения даже исполнителю — раньше эта ветка ограничение обходила.
+     * Внутреннюю заметку дополнительно ограничили группой. Проверяем, что слушатель не включает её
+     * содержимое даже в данные уведомления исполнителю.
      */
     @Test
     public void serviceDeskInternalCommentRespectsGroupRestriction() {
@@ -312,7 +311,10 @@ public class IssueEventListenerTest {
         assertFalse(values.getValue().containsKey("comment"));
     }
 
-    /** Комментарий с ограничением по группе уходит всем, но без текста. */
+    /**
+     * Ограничение по группе исключает текст из параметров сообщения. Доступ конкретного получателя
+     * проверяется отдельно на этапе доставки.
+     */
     @Test
     public void commentRestrictedByGroupGoesWithoutText() {
         Comment comment = mock(Comment.class);
@@ -323,13 +325,21 @@ public class IssueEventListenerTest {
         route(new IssueEvent(mock(MutableIssue.class), mock(ApplicationUser.class), comment, null, null,
                 Collections.<String, Object>emptyMap(), EventType.ISSUE_COMMENTED_ID));
 
-        @SuppressWarnings("unchecked") // ArgumentCaptor не умеет generic-типы иначе
+        @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, String>> values = ArgumentCaptor.forClass(Map.class);
         verify(notificationService).processAction(
                 any(), any(), eq(NotificationAction.COMMENT_ADDED), eq(List.of()), values.capture(), any(), any(), any(DeliveryProgress.class));
         assertFalse(values.getValue().containsKey("comment"));
     }
 
+    /**
+     * Связывает исходную и новую редакции комментария. Слушатель должен обнаружить только добавленные
+     * упоминания.
+     *
+     * @param before текст комментария до правки
+     * @param after текст комментария после правки
+     * @return событие изменения комментария
+     */
     private IssueEvent edit(String before, String after) {
         Comment original = mock(Comment.class);
         Comment current = mock(Comment.class);
@@ -370,7 +380,10 @@ public class IssueEventListenerTest {
         org.mockito.Mockito.verifyNoInteractions(notificationService);
     }
 
-    /** Без исходного комментария нельзя отличить новые упоминания от старых. */
+    /**
+     * После правки нужно сравнить две версии комментария. Без исходного текста нельзя надёжно
+     * определить, кого упомянули впервые.
+     */
     @Test
     public void editedCommentWithoutOriginalIsIgnored() {
         Comment comment = mock(Comment.class);
@@ -382,7 +395,6 @@ public class IssueEventListenerTest {
         verify(notificationService, never()).processAction(any(), any(), any(), any(), anyMap(), any(), any(), any(DeliveryProgress.class));
     }
 
-    /** Закрывающим считается только статус, выбранный для этого проекта. */
     @Test
     public void statusSelectedForProjectTriggersClosedAction() {
         closingStatusesInContext();
@@ -403,7 +415,6 @@ public class IssueEventListenerTest {
                 any(), any(), eq(NotificationAction.CLOSED), any(), anyMap(), any(), any(), any(DeliveryProgress.class));
     }
 
-    /** Без выбранных статусов проект уведомлений о закрытии не шлёт — правила по категории нет. */
     @Test
     public void projectWithoutConfiguredStatusesDoesNotTriggerClosedAction() {
         route(statusChangedTo("10001", issueInProject()));
@@ -424,7 +435,6 @@ public class IssueEventListenerTest {
                 any(), any(), eq(NotificationAction.ASSIGNED), eq(List.of(assignee)), anyMap(), any(), any(), any(DeliveryProgress.class));
     }
 
-    /** Снятие исполнителя уведомлять некому: в changelog пустое newvalue. */
     @Test
     public void clearedAssigneeNotifiesNobody() {
         route(assignedTo(null, issueInProject()));
@@ -433,7 +443,6 @@ public class IssueEventListenerTest {
                 any(), any(), eq(NotificationAction.ASSIGNED), any(), anyMap(), any(), any(), any(DeliveryProgress.class));
     }
 
-    /** Назначенный получает одно сообщение: про назначение, а не ещё и про изменение полей. */
     @Test
     public void assigneeIsExcludedFromFieldChangeMail() {
         ApplicationUser assignee = mock(ApplicationUser.class);
@@ -493,24 +502,40 @@ public class IssueEventListenerTest {
         org.mockito.Mockito.verifyNoInteractions(notificationService);
     }
 
-    // ---- вспомогательные методы ----------------------------------------
 
-    /** Событие без changelog — для проверки фильтрации по типу или пустого diff. */
+    /**
+     * Исключает влияние полей задачи на проверку типа события.
+     *
+     * @param typeId идентификатор типа события Jira
+     * @return событие Jira без истории изменений
+     */
     private IssueEvent emptyEvent(Long typeId) {
         return new IssueEvent(mock(MutableIssue.class), Collections.emptyMap(), null, typeId);
     }
 
-    /** Событие с комментарием — changelog пустой, как у реального ISSUE_COMMENTED. */
+    /**
+     * Воспроизводит добавление комментария без изменения полей задачи.
+     *
+     * @param body текст комментария
+     * @return событие с подготовленным комментарием
+     */
     private IssueEvent commentEvent(String body) {
         return commentEvent(body, null, null);
     }
 
+    /**
+     * Воспроизводит добавление комментария без изменения полей задачи.
+     *
+     * @param body текст комментария
+     * @param commentId идентификатор комментария или {@code null} для события без комментария
+     * @param assignee текущий исполнитель задачи
+     * @return событие с подготовленным комментарием
+     */
     private IssueEvent commentEvent(String body, Long commentId, ApplicationUser assignee) {
         Comment comment = mock(Comment.class);
         org.mockito.Mockito.when(comment.getBody()).thenReturn(body);
-        // у мока getRoleLevelId() отдаёт 0, а не null, то есть комментарий без
-        // явного стаба считался ограниченным по роли — и «обычные» комментарии
-        // в тестах шли без текста, чего никто не замечал
+        // Для обычного комментария явно возвращаем null. Нулевой идентификатор роли от Mockito включил
+        // бы ограничение видимости и изменил бы смысл проверки.
         org.mockito.Mockito.when(comment.getRoleLevelId()).thenReturn(null);
         if (commentId != null) {
             org.mockito.Mockito.when(comment.getId()).thenReturn(commentId);
@@ -525,13 +550,12 @@ public class IssueEventListenerTest {
                 Collections.<String, Object>emptyMap(), EventType.ISSUE_COMMENTED_ID);
     }
 
-    /** Проект и статус, вокруг которых крутятся тесты закрывающего перехода. */
     private static final String PROJECT_KEY = "PROJ";
     private static final String CLOSING_STATUS_ID = "3";
 
     /**
-     * Контекст проектов, в котором для проекта выбран закрывающий статус.
-     * Проект отмечен явно, поэтому задача попадёт именно в этот контекст.
+     * Привязываем проект к контексту явно. Тогда выбор закрывающего статуса не зависит от совпадения по
+     * категории.
      */
     private void closingStatusesInContext() {
         ProjectContext context = new ProjectContext("a1b2c3d4", "Портал",
@@ -542,8 +566,8 @@ public class IssueEventListenerTest {
     }
 
     /**
-     * Массовая правка с отключёнными уведомлениями: Jira выставляет sendMail=false,
-     * и плагин обязан молчать — иначе галка «без уведомлений» ничего не значит.
+     * При массовой правке Jira передаёт флаг sendMail. Если автор отключил уведомления, событие не
+     * должно попадать и в очередь плагина.
      */
     @Test
     public void ignoresEventWithoutSendMail() {
@@ -558,7 +582,11 @@ public class IssueEventListenerTest {
         verify(notificationService, never()).processAction(any(), any(), any(), any(), anyMap(), any(), any(), any(DeliveryProgress.class));
     }
 
-    /** Задача в проекте PROJ: ключ проекта важен только для настройки закрывающих статусов. */
+    /**
+     * Привязывает задачу к проекту с правилами проверки статусов.
+     *
+     * @return задача для проверки выбора контекста
+     */
     private Issue issueInProject() {
         Project project = mock(Project.class);
         org.mockito.Mockito.when(project.getKey()).thenReturn(PROJECT_KEY);
@@ -568,29 +596,68 @@ public class IssueEventListenerTest {
         return issue;
     }
 
-    /** Событие с одним изменённым полем — DiffFormatter вернёт непустой DiffResult. */
+    /**
+     * Добавляет запись истории, которую слушатель может разобрать без чтения текущих значений задачи.
+     *
+     * @param typeId идентификатор типа события Jira
+     * @return событие с изменением поля
+     */
     private IssueEvent eventWithChanges(Long typeId) {
         return eventWithChanges(typeId, mock(MutableIssue.class));
     }
 
+    /**
+     * Добавляет запись истории, которую слушатель может разобрать без чтения текущих значений задачи.
+     *
+     * @param typeId идентификатор типа события Jira
+     * @param issue задача Jira, к которой относится событие
+     * @return событие с изменением поля
+     */
     private IssueEvent eventWithChanges(Long typeId, Issue issue) {
         return eventWithChanges(typeId, issue, "Status", null);
     }
 
-    /** Изменение статуса с id нового статуса в {@code newvalue}. */
+    /**
+     * Передаёт идентификатор статуса через историю события. Именно по нему слушатель проверяет
+     * закрытие задачи.
+     *
+     * @param statusId идентификатор нового статуса
+     * @param issue задача Jira, к которой относится событие
+     * @return событие перехода в указанный статус
+     */
     private IssueEvent statusChangedTo(String statusId, Issue issue) {
         return eventWithChanges(typeId(), issue, "Status", statusId);
     }
 
-    /** Изменение исполнителя с ключом нового исполнителя в {@code newvalue}. */
+    /**
+     * Воспроизводит назначение по ключу исполнителя из истории изменений.
+     *
+     * @param userKey ключ пользователя Jira
+     * @param issue задача Jira, к которой относится событие
+     * @return событие со сменой исполнителя
+     */
     private IssueEvent assignedTo(String userKey, Issue issue) {
         return eventWithChanges(typeId(), issue, "assignee", userKey);
     }
 
+    /**
+     * Определяет тип события для проверки маршрутизации изменений полей.
+     *
+     * @return идентификатор события для сценария
+     */
     private static Long typeId() {
         return EventType.ISSUE_UPDATED_ID;
     }
 
+    /**
+     * Добавляет запись истории, которую слушатель может разобрать без чтения текущих значений задачи.
+     *
+     * @param typeId идентификатор типа события Jira
+     * @param issue задача Jira, к которой относится событие
+     * @param fieldName имя поля в истории изменений Jira
+     * @param newValue идентификатор нового значения поля
+     * @return событие с изменением поля
+     */
     private IssueEvent eventWithChanges(Long typeId, Issue issue, String fieldName, String newValue) {
         GenericValue item = mock(GenericValue.class);
         org.mockito.Mockito.when(item.getString("field")).thenReturn(fieldName);

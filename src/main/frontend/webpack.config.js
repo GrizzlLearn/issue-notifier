@@ -3,10 +3,9 @@ const path = require('path');
 const webpack = require('webpack');
 const TerserPlugin = require('terser-webpack-plugin');
 
-// Ключ плагина нужен в JS: WRM.require принимает только полный ключ ресурса.
-// Источник истины — pom.xml (atlassian.plugin.key). При сборке через atlas-mvn
-// его передаёт frontend-maven-plugin; при ручном `npm run dev` читаем из pom.
-// ponytail: regexp по pom вместо XML-парсера — формат координат меняться не будет
+// WRM.require принимает полный ключ ресурса. При сборке через SDK ключ передаёт frontend-maven-plugin.
+// При локальном запуске читаем те же координаты из pom.xml, чтобы оба режима обращались к одному
+// плагину.
 function pluginKeyFromPom() {
   const pom = fs.readFileSync(path.resolve(__dirname, '../../../pom.xml'), 'utf8');
   const head = pom.slice(0, pom.indexOf('</version>'));
@@ -19,15 +18,15 @@ const PLUGIN_KEY = process.env.PLUGIN_KEY || pluginKeyFromPom();
 
 module.exports = {
   entry: {
-    // грузится на каждой странице Jira — держим крошечным, он только
-    // подтягивает user-settings по клику (см. src/user/nav.js)
+    // Этот файл Jira подключает на каждой странице. Оставляем в нём только загрузчик, а код диалога
+    // запрашиваем при первом нажатии.
     'user-nav': './src/user/nav.js',
     'user-settings': './src/user/index.jsx',
     'admin-settings': './src/admin/index.jsx',
   },
   output: {
-    // .min.js — чтобы AMPS не пытался повторно минифицировать Closure Compiler'ом
-    // (он не понимает ES2020+ синтаксис вроде `??`, который оставляет Terser)
+    // Суффикс .min.js отключает повторное сжатие средствами AMPS. Его Closure Compiler может отклонить
+    // современный синтаксис, который сохраняет Terser.
     path: path.resolve(__dirname, '../resources/js'),
     filename: '[name].min.js',
     uniqueName: 'issueNotifier',
@@ -38,7 +37,8 @@ module.exports = {
       {
         test: /(?:README\.md|notification-flow\.svg)$/,
         type: 'asset/resource',
-        // Jira публикует файлы по стабильным именам. Хеш обновляет кеш браузера.
+        // Дескриптор Jira требует постоянных имён файлов. Хеш содержимого в адресе ресурса позволяет
+        // обновить кеш браузера после изменения файла.
         generator: { filename: '[name][ext]?v=[contenthash:8]', publicPath: '' },
       },
       {
@@ -66,7 +66,8 @@ module.exports = {
       },
     },
     minimizer: [
-      // extractComments: false — не генерировать *.js.LICENSE.txt рядом с бандлом (они попадали бы в JAR)
+      // Отдельные файлы лицензий попали бы в каталог ресурсов JAR рядом со скриптами. Отключаем создание
+      // этих файлов при сжатии.
       new TerserPlugin({ extractComments: false }),
     ],
   },

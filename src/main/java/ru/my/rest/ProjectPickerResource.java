@@ -60,6 +60,16 @@ public class ProjectPickerResource {
 
     private final GlobalPermissionManager permissions;
 
+    /**
+     * Подключает поиск проектов от имени текущего пользователя. Результаты ограничены правами Jira и
+     * доступом к плагину.
+     *
+     * @param authContext контекст текущего пользователя Jira
+     * @param projectManager справочник проектов Jira
+     * @param permissionManager проверка прав пользователя Jira
+     * @param settings общие настройки плагина
+     * @param permissions проверка прав пользователя Jira
+     */
     @Inject
     public ProjectPickerResource(
             @ComponentImport JiraAuthenticationContext authContext,
@@ -74,6 +84,13 @@ public class ProjectPickerResource {
         this.permissionManager = permissionManager;
     }
 
+    /**
+     * Фильтрует доступные текущему пользователю проекты. Пустая строка позволяет открыть список до
+     * начала ввода.
+     *
+     * @param query введённая часть имени или ключа
+     * @return варианты выбора с ключами и названиями или ошибка доступа
+     */
     @GET
     public Response search(@QueryParam("query") String query) {
         ApplicationUser user = authContext.getLoggedInUser();
@@ -83,8 +100,8 @@ public class ProjectPickerResource {
 
         log.debug("{} ищет проекты по запросу '{}'", user.getKey(), query);
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        // getProjects сразу отдаёт доступные пользователю проекты; hasPermission
-        // на каждый проект инстанса выполнялся на каждое нажатие клавиши в пикере
+        // Jira сразу возвращает доступные пользователю проекты. Избегаем отдельной проверки прав по
+        // каждому проекту при каждом изменении поисковой строки.
         List<PickerItemDto> results = permissionManager
                 .getProjects(ProjectPermissions.BROWSE_PROJECTS, user).stream()
                 .filter(p -> q.isEmpty()
@@ -98,6 +115,12 @@ public class ProjectPickerResource {
         return Response.ok(results).build();
     }
 
+    /**
+     * Загружает подпись ранее выбранного проекта с проверкой текущего доступа.
+     *
+     * @param key ключ проекта для восстановления подписи
+     * @return элемент списка либо ответ об отсутствии проекта или прав
+     */
     @GET
     @Path("/{key}")
     public Response resolve(@PathParam("key") String key) {

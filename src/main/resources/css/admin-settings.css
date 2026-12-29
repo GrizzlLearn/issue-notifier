@@ -1,7 +1,8 @@
-/* Стили админ-страницы. Отдельный файл от issue-notifier.css: тот грузится
-   на всех страницах Jira через atl.general, а эти правила нужны только здесь. */
+/*
+ * Эти правила нужны только странице администрирования. Общие стили подключаются на всех страницах Jira,
+ * поэтому не переносим туда оформление редакторов.
+ */
 
-/* Список проектов с закрывающими статусами */
 .in-status-list {
     border: 1px solid #dfe1e6;
     border-radius: 4px;
@@ -9,8 +10,10 @@
     margin-bottom: 6px;
 }
 
-/* Единое оформление раскрывающихся секций. Состояние задаётся самим
-   details или кнопкой, управляющей отдельной панелью. */
+/*
+ * Общее оформление используют и встроенный details, и кнопка отдельной панели. В каждом случае состояние
+ * определяется элементом, который управляет раскрытием.
+ */
 .in-admin-wrap :is(details > summary, button[aria-expanded]) {
     display: flex;
     flex-wrap: wrap;
@@ -68,7 +71,6 @@
     white-space: nowrap;
 }
 
-/* Середина строки: чипы выбранных статусов или подсказка про поведение по умолчанию */
 .in-status-summary {
     font-weight: normal;
     flex: 1 1 auto;
@@ -93,7 +95,6 @@
     font-size: 12px;
 }
 
-/* Раскрытая панель со статусами */
 .in-status-panel {
     padding: 10px 12px 12px 32px;
     background: #fafbfc;
@@ -114,7 +115,6 @@
     margin-left: 6px;
 }
 
-/* Выпадающий список пикера проектов */
 .in-suggestions {
     position: absolute;
     z-index: 10;
@@ -152,8 +152,10 @@
     color: #a54800;
 }
 
-/* Строка сохранения — липкая: страница длинная, кнопка и статус должны быть
-   на виду, где бы админ ни находился */
+/*
+ * Форма может занимать несколько экранов. Закрепляем кнопки и результат сохранения вместе, чтобы
+ * сообщение оставалось рядом с действием.
+ */
 .in-admin-actions {
     position: sticky;
     bottom: 0;
@@ -180,8 +182,10 @@
     margin-top: 2px;
 }
 
-/* Вкладки — кнопки, а не ссылки на "#": не дёргают hash и доступны с клавиатуры.
-   Раскладку задаём сами: стили AUI написаны под .menu-item > a */
+/*
+ * Вкладки используют кнопки и сохраняют адрес текущей страницы. Правила AUI для ссылок меню на них не
+ * действуют, поэтому задаём раскладку здесь.
+ */
 .in-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -211,7 +215,6 @@
 
 .in-tab-panel { padding-top: 4px; }
 
-/* Крестик чипа проекта */
 .in-chip-remove {
     background: none;
     border: 0;
@@ -223,9 +226,10 @@
     cursor: pointer;
 }
 
-/* Действие — свёрнутый блок на нативном <details>: действий со временем
-   становится больше, и простыня из четырёх fieldset'ов уже не читалась.
-   Шапка показывает состояние, чтобы не раскрывать блок ради проверки. */
+/*
+ * В свёрнутом виде достаточно заголовка и краткого состояния действия. Раскрытие и управление с
+ * клавиатуры обеспечивает элемент details.
+ */
 .in-action {
     border: 1px solid #dfe1e6;
     border-radius: 3px;
@@ -277,17 +281,20 @@
 
 .in-action-body { padding: 0 16px 16px; }
 
-/* Подпись над полем: AUI даёт .label инлайном, из-за чего подпись липла
-   к самому полю и они сливались. Одно правило на страницу вместо отступов
-   у каждого поля. */
+/*
+ * Стандартная подпись AUI занимает часть строки. Размещаем её над полем и задаём единый отступ, чтобы
+ * длинные подписи не смещали соседние поля.
+ */
 .in-admin-wrap label.label,
 .in-admin-wrap .field-group > .label {
     display: block;
     margin-bottom: 6px;
 }
 
-/* Контекст на вкладке «Действия»: свёрнутая шапка со сводкой, внутри — действия.
-   Рамка заметнее, чем у действия внутри: иначе вложенные аккордеоны сливаются. */
+/*
+ * Внутри контекста находятся раскрываемые действия. Выделяем внешнюю границу, чтобы было видно, к какой
+ * группе проектов относится открытый редактор.
+ */
 .in-context {
     border: 1px solid #c1c7d0;
     border-radius: 4px;
@@ -380,7 +387,6 @@
 .in-channel-details input.text { width: 100%; }
 .in-channel-details .in-status-text { margin-left: 8px; }
 
-/* Общие поля админки. Не затрагиваем формы Jira и личные настройки. */
 .in-admin-wrap :is(input.text, select.select, textarea.textarea) {
     box-sizing: border-box;
     max-width: 100%;
@@ -412,7 +418,10 @@
 .in-admin-wrap #in-environment { margin-left: 8px; }
 .in-admin-wrap :is(.in-section, .in-digest-map) > .field-group + .field-group { margin-top: 12px; }
 
-/* Ширина панели зависит от бокового меню Jira и размера окна. */
+/*
+ * Боковое меню Jira занимает часть окна. Ориентируемся на доступное место в панели, чтобы поля
+ * помещались и при раскрытом меню.
+ */
 .in-digest-toolbar {
     container-type: inline-size;
     display: grid;
@@ -441,7 +450,10 @@
     .in-digest-controls .aui-button { white-space: normal; height: auto; }
 }
 
-/* Переносим период вместе с подписью, если в редакторе мало места. */
+/*
+ * При нехватке ширины переносим период вместе с подписью. Число и единицы измерения должны оставаться
+ * рядом.
+ */
 .in-admin-wrap .in-digest-conditions {
     border: 0;
     padding: 0;
@@ -585,7 +597,10 @@
 }
 
 @media (forced-colors: none) {
-/* В старых браузерах раскрытое меню рисует сама ОС. */
+/*
+ * В некоторых браузерах список вариантов рисует операционная система. Оформление открытого меню зависит
+ * от поддержки браузера.
+ */
     /*noinspection CssInvalidPropertyValue*/
     @supports (appearance: base-select) {
         /*noinspection CssInvalidPseudoSelector*/
@@ -651,7 +666,10 @@
 .in-template-label { align-items: center; margin: 8px 0 6px; }
 .in-admin-wrap .in-template-label > label.label { margin-bottom: 0; }
 
-/* Блокировка снимается и при закрытии по Esc, и при размонтировании окна. */
+/*
+ * Пока открыт диалог, прокрутка должна действовать только внутри него. Снимаем ограничение и при
+ * закрытии клавишей Escape, и при удалении компонента.
+ */
 html:has(.in-admin-wrap dialog[open]),
 body:has(.in-admin-wrap dialog[open]) { overflow: hidden; }
 .in-admin-wrap dialog { overscroll-behavior: contain; }
@@ -701,7 +719,6 @@ body:has(.in-admin-wrap dialog[open]) { overflow: hidden; }
 
 .in-template-guide dd { margin: 0; }
 
-/* Справка из README.md */
 .in-doc {
     display: grid;
     grid-template-columns: 220px minmax(0, 1fr);
@@ -725,7 +742,6 @@ body:has(.in-admin-wrap dialog[open]) { overflow: hidden; }
     .in-doc nav { position: static; max-height: none; }
 }
 
-/* Доступ к уведомлениям */
 .in-user-access { min-width: 0; }
 .in-user-access > p { margin: 0 0 12px; }
 .in-user-access .in-check + p { margin-top: 12px; color: #53637b; }

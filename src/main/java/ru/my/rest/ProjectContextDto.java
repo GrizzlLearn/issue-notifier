@@ -19,7 +19,7 @@ import java.util.Set;
  * геттеров в своём Jackson, а {@code record} ломает сканирование JAR-а Jersey
  * (см. {@link UserSettingsDto}).
  */
-@SuppressWarnings("unused") // сеттеры/геттеры используются JAX-RS при сериализации
+@SuppressWarnings("unused")
 public class ProjectContextDto {
 
     @JsonProperty
@@ -34,21 +34,39 @@ public class ProjectContextDto {
     private List<String> projects;
     @JsonProperty
     private List<String> categories;
-    /** Ключ действия → {@code {"enabled": true, "recipients": "reporter,assignee"}}. */
+    /**
+     * Хранит настройки по ключу действия. Например, у действия можно независимо указать признак
+     * включения и источники адресатов.
+     */
     @JsonProperty
     private Map<String, ActionDto> actions;
 
     @JsonProperty
     private Map<String, String> templates;
 
+    /**
+     * Возвращает тексты действий по ключам шаблонов.
+     *
+     * @return тексты действий по ключам шаблонов
+     */
     public Map<String, String> getTemplates() { return templates; }
+    /**
+     * Задаёт тексты действий по ключам шаблонов.
+     *
+     * @param templates тексты действий по ключам шаблонов
+     */
     public void setTemplates(Map<String, String> templates) { this.templates = templates; }
-    /** Ключ проекта → id закрывающих статусов. */
+    /**
+     * Связывает проект с идентификаторами закрывающих статусов. Один статус может завершать работу
+     * только в части проектов контекста.
+     */
     @JsonProperty
     private Map<String, List<String>> closedStatuses;
 
-    /** Настройка одного действия в контексте. */
-    @SuppressWarnings("unused") // как и снаружи: вызывает JAX-RS, не наш код
+    /**
+     * Передаёт параметры одного действия в составе контекста. Ключ действия хранится во внешней карте.
+     */
+    @SuppressWarnings("unused")
     public static class ActionDto {
 
         @JsonProperty
@@ -62,25 +80,61 @@ public class ProjectContextDto {
         @JsonProperty
         private Map<String, String> portalIds;
 
-        /** Нужен Jackson-у для разбора тела PUT. */
+        /**
+         * Пустой конструктор нужен Jackson для чтения PUT. Поля объекта заполняются после создания
+         * экземпляра.
+         */
         public ActionDto() {
         }
 
+        /**
+         * Передаёт параметры одного действия. При отключении список источников получателей можно
+         * сохранить для повторного включения.
+         *
+         * @param enabled включено ли действие в форме
+         * @param recipients источники адресатов через запятую
+         */
         public ActionDto(boolean enabled, String recipients) {
             this.enabled = enabled;
             this.recipients = recipients;
         }
 
+        /**
+         * Возвращает признак включения действия в данном контексте.
+         *
+         * @return признак включения действия в данном контексте
+         */
         public boolean isEnabled() { return enabled; }
+        /**
+         * Задаёт признак включения действия в данном контексте.
+         *
+         * @param enabled включено ли действие в форме
+         */
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        /**
+         * Возвращает источники получателей действия в виде строки.
+         *
+         * @return источники получателей действия в виде строки
+         */
         public String getRecipients() { return recipients; }
+        /**
+         * Задаёт источники получателей действия в виде строки.
+         *
+         * @param recipients источники адресатов через запятую
+         */
         public void setRecipients(String recipients) { this.recipients = recipients; }
     }
 
     public ProjectContextDto() {
     }
 
-    /** Модель → DTO для GET. */
+    /**
+     * Преобразует сохранённые параметры в ответ GET. Клиент получает значения в том же формате, который
+     * использует при редактировании.
+     *
+     * @param context настройки контекста проекта
+     * @return представление контекста для формы администратора
+     */
     public static ProjectContextDto from(ProjectContext context) {
         ProjectContextDto dto = new ProjectContextDto();
         dto.id = context.id();
@@ -113,6 +167,8 @@ public class ProjectContextDto {
     /**
      * DTO → модель без проверки ключей действий. При сохранении их проверяет
      * {@link ProjectContextResource}; здесь только приведение типов.
+     *
+     * @return модель контекста проекта с параметрами действий и рассылок
      */
     public ProjectContext toModel() {
         Map<String, ProjectContext.ActionSetting> settings = new LinkedHashMap<>();
@@ -140,16 +196,76 @@ public class ProjectContextDto {
                 settings, statuses, templates, digests, separateJsm, selfAssignment);
     }
 
+    /**
+     * Возвращает идентификатор контекста для сопоставления с сохранённой записью.
+     *
+     * @return идентификатор контекста для сопоставления с сохранённой записью
+     */
     public String getId() { return id; }
+    /**
+     * Задаёт идентификатор контекста для сопоставления с сохранённой записью.
+     *
+     * @param id идентификатор контекста для сопоставления с сохранённой записью
+     */
     public void setId(String id) { this.id = id; }
+    /**
+     * Возвращает название контекста в интерфейсе администратора.
+     *
+     * @return название контекста в интерфейсе администратора
+     */
     public String getName() { return name; }
+    /**
+     * Задаёт название контекста в интерфейсе администратора.
+     *
+     * @param name название контекста в интерфейсе администратора
+     */
     public void setName(String name) { this.name = name; }
+    /**
+     * Возвращает ключи проектов, выбранных в форме.
+     *
+     * @return ключи проектов, выбранных в форме
+     */
     public List<String> getProjects() { return projects; }
+    /**
+     * Задаёт ключи проектов, выбранных в форме.
+     *
+     * @param projects ключи проектов, выбранных в форме
+     */
     public void setProjects(List<String> projects) { this.projects = projects; }
+    /**
+     * Возвращает идентификаторы категорий, включённых в контекст.
+     *
+     * @return идентификаторы категорий, включённых в контекст
+     */
     public List<String> getCategories() { return categories; }
+    /**
+     * Задаёт идентификаторы категорий, включённых в контекст.
+     *
+     * @param categories идентификаторы категорий, включённых в контекст
+     */
     public void setCategories(List<String> categories) { this.categories = categories; }
+    /**
+     * Возвращает параметры действий по их ключам.
+     *
+     * @return параметры действий по их ключам
+     */
     public Map<String, ActionDto> getActions() { return actions; }
+    /**
+     * Задаёт параметры действий по их ключам.
+     *
+     * @param actions параметры действий по их ключам
+     */
     public void setActions(Map<String, ActionDto> actions) { this.actions = actions; }
+    /**
+     * Возвращает идентификаторы закрывающих статусов по проектам.
+     *
+     * @return идентификаторы закрывающих статусов по проектам
+     */
     public Map<String, List<String>> getClosedStatuses() { return closedStatuses; }
+    /**
+     * Задаёт идентификаторы закрывающих статусов по проектам.
+     *
+     * @param closedStatuses идентификаторы закрывающих статусов по проектам
+     */
     public void setClosedStatuses(Map<String, List<String>> closedStatuses) { this.closedStatuses = closedStatuses; }
 }

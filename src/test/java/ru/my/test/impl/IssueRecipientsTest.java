@@ -19,6 +19,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Проверяет объединение адресатов из разных полей задачи. Отсутствующее поле не должно исключать
+ * остальных пользователей, а совпадение нескольких полей не должно увеличивать число отправок.
+ */
 public class IssueRecipientsTest {
 
     private final ApplicationUser reporter = new MockApplicationUser("reporter");
@@ -51,6 +55,12 @@ public class IssueRecipientsTest {
         when(issue.getCustomFieldValue(multiField)).thenReturn(List.of(approver, deputy));
     }
 
+    /**
+     * Проверяет разбор сохранённой строки источников на подготовленной задаче.
+     *
+     * @param raw исходное значение из хранилища
+     * @return адресаты после объединения источников
+     */
     private List<ApplicationUser> resolve(String raw) {
         return IssueRecipients.resolve(raw, issue, watcherManager, customFieldManager);
     }
@@ -61,13 +71,11 @@ public class IssueRecipientsTest {
         assertEquals(List.of(watcher), resolve(null));
     }
 
-    /** Снятые в админке галки — это «никому», а не «по умолчанию наблюдателям». */
     @Test
     public void explicitNoneMeansNobody() {
         assertTrue(resolve("none").isEmpty());
     }
 
-    /** Если исполнитель не назначен, остальные выбранные источники по-прежнему дают получателей. */
     @Test
     public void resolvesBuiltInFieldsSkippingEmptyOnes() {
         assertEquals(List.of(reporter, creator), resolve("reporter, assignee ,creator"));
@@ -79,7 +87,6 @@ public class IssueRecipientsTest {
         assertEquals(List.of(approver, deputy), resolve("customfield_10200"));
     }
 
-    /** Поля, которого нет в схеме экрана задачи, в настройке достаточно игнорировать. */
     @Test
     public void unknownOrEmptyCustomFieldGivesNoRecipient() {
         when(issue.getCustomFieldValue(singleField)).thenReturn(null);
@@ -88,7 +95,6 @@ public class IssueRecipientsTest {
         assertTrue(resolve("customfield_99999").isEmpty());
     }
 
-    /** Один человек в нескольких полях — одно уведомление. */
     @Test
     public void deduplicatesRecipients() {
         assertEquals(List.of(approver, deputy), resolve("customfield_10100,customfield_10200"));

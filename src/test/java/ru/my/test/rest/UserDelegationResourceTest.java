@@ -25,6 +25,10 @@ import java.util.Optional;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет срок действия и допустимых делегатов. Временное отключение функции должно скрыть
+ * сохранённое правило без потери выбора пользователя.
+ */
 @RunWith(MockitoJUnitRunner.class)
 public class UserDelegationResourceTest {
 
@@ -64,7 +68,6 @@ public class UserDelegationResourceTest {
         verifyNoInteractions(delegationService);
     }
 
-    // --- GET ---
 
     @Test
     public void getReturns401WhenNotLoggedIn() {
@@ -123,7 +126,6 @@ public class UserDelegationResourceTest {
         assertNull(dto.getActiveUntil());
     }
 
-    // --- PUT ---
 
     @Test
     public void putReturns401WhenNotLoggedIn() {
@@ -204,7 +206,10 @@ public class UserDelegationResourceTest {
         assertEquals(400, resource.set(new DelegationDto(List.of("jdoe"), null)).getStatus());
     }
 
-    /** Делегирование пережило увольнение делегата — говорим об этом сразу. */
+    /**
+     * Сохранённое правило может ссылаться на уволенного сотрудника. Проверяем, что форма получит
+     * сведения о недоступном делегате.
+     */
     @Test
     public void putReturns400WhenDelegateIsInactive() {
         when(authContext.getLoggedInUser()).thenReturn(user);
@@ -215,7 +220,6 @@ public class UserDelegationResourceTest {
         verify(delegationService, never()).setDelegation(any(), any(), any());
     }
 
-    // --- DELETE ---
 
     @Test
     public void deleteReturns401WhenNotLoggedIn() {
@@ -230,7 +234,10 @@ public class UserDelegationResourceTest {
         assertEquals(204, response.getStatus());
         verify(delegationService).removeDelegation(user);
     }
-    /** Выбранный день окончания входит в работу: срок — конец этого дня, а не начало. */
+    /**
+     * Пользователь выбирает последнюю дату действия правила. Проверяем, что делегирование сохраняется и
+     * в течение выбранного дня.
+     */
     @Test
     public void putStoresEndOfChosenDay() {
         when(authContext.getLoggedInUser()).thenReturn(user);
@@ -249,7 +256,8 @@ public class UserDelegationResourceTest {
         for (int i = 0; i <= UserDelegationResource.MAX_DELEGATES; i++) {
             many.add("user" + i);
         }
-        // предел проверяется до поиска пользователей — лишние ключи даже не резолвим
+        // Ограничение относится ко всему списку. Отклоняем слишком большой запрос до поиска отдельных
+        // пользователей.
 
         assertEquals(400, resource.set(new DelegationDto(many, null)).getStatus());
         verify(delegationService, never()).setDelegation(any(), anyList(), any());

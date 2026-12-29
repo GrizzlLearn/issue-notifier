@@ -1,13 +1,23 @@
 import React, { useState } from 'react';
 
-/** Текстовая версия для чтения. Не передаём разметку браузеру и не загружаем внешние ресурсы. */
+/**
+ * @param item сообщение из предварительного просмотра
+ * @returns текст сообщения без разметки канала
+ */
 function readable(item) {
   if (item.channel === 'MATTERMOST') return item.text.replace(/\*\*([^*\n]+)\*\*/g, '$1');
   return item.text.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|li|div)>/gi, '\n')
     .replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
-/** Выводим исходный текст как текстовый узел, чтобы не исполнять HTML из задач или шаблона. */
+/**
+ * Текст шаблона и данные задач могут содержать HTML. Выводим их как текст, чтобы браузер не выполнял
+ * разметку и не загружал внешние ресурсы.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.data результат предварительного просмотра рассылки
+ * @returns {React.ReactNode} примеры сообщений по результатам отбора задач
+ */
 export default function PreviewMessages({ data }) {
   const [source, setSource] = useState(false);
   const [index, select] = useState(0);

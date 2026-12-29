@@ -2,13 +2,23 @@ import React, { useEffect, useRef } from 'react';
 
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
+/**
+ * @param s значение для вставки в HTML
+ * @returns текст с экранированными специальными символами HTML
+ */
 const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => HTML_ESCAPES[ch]);
 
 /**
- * Обёртка над нативным виджетом Jira AJS.MultiSelect (AMD-модуль jira/ajs/select/multi-select) —
- * тем же компонентом, что рендерит поля Fix Versions/Components/User Picker в самой Jira.
- * Собственного UI/CSS не пишем — виджет тянет свою разметку и стили, "<select>" остаётся
- * источником истины во время редактирования, мы только слушаем его событие "change" через jQuery.
+ * Подключает AJS.MultiSelect к форме React. Виджет Jira создаёт поле поиска и управляет выбранными
+ * элементами. При событии change читаем значения исходного select через jQuery и передаём их форме.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.id идентификатор элемента
+ * @param props.initialItems элементы, выбранные при открытии формы
+ * @param props.url адрес поиска вариантов в Jira
+ * @param props.onChange обработчик изменения значения
+ * @param props.ariaLabel доступное имя поля для программы чтения с экрана
+ * @returns {React.ReactNode} поле множественного выбора Jira с поиском
  */
 export default function AjsMultiSelect({ id, initialItems, url, onChange, ariaLabel }) {
   const selectRef = useRef(null);
@@ -46,14 +56,14 @@ export default function AjsMultiSelect({ id, initialItems, url, onChange, ariaLa
           ajaxOptions: {
             url,
             minQueryLength: 1,
-            // бэкенд плагина уже отдаёт готовый [{value,label}] — свой REST,
-            // не публичный REST API самой Jira (см. ProjectPickerResource/UserPickerResource)
+            // Справочники плагина возвращают ключ и подпись в формате виджета. Дополнительный запрос к
+            // стандартному REST API Jira не требуется.
             data: query => ({ query }),
             formatResponse(items) {
               const group = new GroupDescriptor({ weight: 0 });
               (items || []).forEach(item => {
-                // html рендерится виджетом как разметка: имя проекта или пользователя
-                // с '<' иначе выполнилось бы в выпадающем списке
+                // Виджет вставляет результат как HTML. Экранируем название проекта и имя пользователя,
+                // чтобы символы в данных не превратились в разметку.
                 group.addItem(new ItemDescriptor({
                   value: item.value,
                   label: item.label,
@@ -65,8 +75,8 @@ export default function AjsMultiSelect({ id, initialItems, url, onChange, ariaLa
           },
         });
 
-        // <select> скрыт, поэтому htmlFor лейбла не доходит до реального поля ввода:
-        // имя проставляем на input, который создал виджет
+        // Виджет скрывает исходный select. Назначаем доступное имя созданному полю ввода, на которое
+        // фактически переходит фокус.
         if (ariaLabel) {
           const field = widget.$field
             || jQuery(selectRef.current).closest('.jira-multi-select').find('input').first();
@@ -76,8 +86,8 @@ export default function AjsMultiSelect({ id, initialItems, url, onChange, ariaLa
     );
 
     return () => { cancelled = true; };
-    // Виджет создаётся один раз на маунт — initialItems/url используются только
-    // при инициализации (см. использование AjsMultiSelect в UserSettingsModal).
+    // Виджет читает initialItems и url только при создании. Для полной замены исходного выбора родитель
+    // должен заново создать компонент.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

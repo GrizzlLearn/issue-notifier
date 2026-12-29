@@ -13,7 +13,16 @@ import java.util.Set;
 import static org.junit.Assert.*;
 import static ru.my.model.NotificationChannel.TELEGRAM;
 
+/**
+ * Проверяет расписание по местному календарю. Если выбранного числа в месяце нет, запуск
+ * пропускается. Отдельная проверка сохраняет независимость правил после записи и чтения.
+ */
 public class DigestRuleTest {
+    /**
+     * Создаёт исходное расписание, которое тест меняет для конкретного календарного случая.
+     *
+     * @return правило для проверки плановых запусков
+     */
     private DigestRule rule() {
         var rule = new DigestRule();
         rule.name = "Сводка";

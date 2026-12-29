@@ -1,3 +1,5 @@
+// Проверяем примеры, которые администратор может вставить в редактор. Синтаксис параметров должен
+// соответствовать действию и разметке выбранного канала.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');

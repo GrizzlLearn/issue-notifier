@@ -10,7 +10,10 @@ package ru.my.model;
  */
 public final class TestMessages {
 
-    /** Тема проверочного письма — отличается от темы уведомлений об изменениях. */
+    /**
+     * Отличает пробное письмо от уведомления об изменениях. Администратор может найти результат проверки
+     * по теме во входящих.
+     */
     public static final String EMAIL_SUBJECT = "Issue Notifier: проверка канала Email";
 
     private static final String HEADING = "Issue Notifier: проверка канала";
@@ -24,11 +27,12 @@ public final class TestMessages {
     }
 
     /**
-     * Текст проверки для канала — единственный вход: разметку выбирает канал,
-     * а не вызывающий код, иначе в Telegram однажды уедет Markdown.
+     * Выбирает разметку пробного сообщения по каналу. Такой выбор позволяет проверить доставку до
+     * настройки шаблонов действий.
      *
-     * @param channel   канал доставки — от него зависит разметка
+     * @param channel канал доставки — от него зависит разметка
      * @param initiator кто нажал «Проверить»; пустое значение допустимо
+     * @return пробное сообщение с разметкой выбранного канала
      */
     public static String forChannel(NotificationChannel channel, String initiator) {
         return switch (channel) {
@@ -43,6 +47,9 @@ public final class TestMessages {
      * ({@link ru.my.impl.mattermost.MattermostMessageFormatter}). Имя администратора
      * не экранируется — markdown-спецсимволы в свободном тексте безвредны, а
      * обратные слэши получатель бы увидел.
+     *
+     * @param initiator отображаемое имя инициатора проверки
+     * @return текст проверки в формате Markdown
      */
     private static String mattermostMarkdown(String initiator) {
         return "**" + HEADING + " Mattermost**\n"
@@ -54,6 +61,9 @@ public final class TestMessages {
      * Telegram: HTML-подмножество, которое принимает Bot API
      * (см. {@link ru.my.impl.telegram.TelegramMessageFormatter}). Имя администратора
      * экранируется — иначе угловая скобка в имени сломает разбор сообщения.
+     *
+     * @param initiator отображаемое имя инициатора проверки
+     * @return сообщение с HTML-тегами, допустимыми в Telegram
      */
     private static String telegramHtml(String initiator) {
         return "<b>" + HEADING + " Telegram</b>\n"
@@ -69,6 +79,9 @@ public final class TestMessages {
      * {@code <head>} нет намеренно: кодировку задаёт MIME-заголовок письма, который
      * ставит почтовая очередь Jira, а {@code <head>} и {@code <style>} почтовые
      * клиенты всё равно вырезают — поэтому и стили инлайновые.
+     *
+     * @param initiator отображаемое имя инициатора проверки
+     * @return HTML-документ для тела пробного письма
      */
     private static String emailHtml(String initiator) {
         return "<html><body style=\"font-family:Arial,sans-serif;font-size:14px;color:#172b4d;\">"
@@ -81,7 +94,14 @@ public final class TestMessages {
                 + "</body></html>";
     }
 
-    /** «администратором Имя» либо пустая строка, если имя неизвестно. */
+    /**
+     * Добавляет сведения об инициаторе проверки. Если имя неизвестно, пропускает весь оборот вместе с
+     * предлогами и пробелами.
+     *
+     * @param initiator отображаемое имя инициатора проверки
+     * @param escape требуется ли экранировать имя для HTML
+     * @return фрагмент с именем инициатора или пустая строка при отсутствии имени
+     */
     private static String by(String initiator, boolean escape) {
         if (initiator == null || initiator.isBlank()) {
             return "";
@@ -89,7 +109,13 @@ public final class TestMessages {
         return " администратором " + (escape ? escape(initiator) : initiator);
     }
 
-    /** Имя приходит из Jira, но в разметке всё равно экранируется. */
+    /**
+     * Имя из Jira может содержать символы разметки. Экранируем их при вставке в сообщение, чтобы
+     * сохранить структуру текста.
+     *
+     * @param value имя для вставки в HTML проверочного сообщения
+     * @return экранированное значение для вставки в HTML
+     */
     private static String escape(String value) {
         return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }

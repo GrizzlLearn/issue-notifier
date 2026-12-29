@@ -1,3 +1,5 @@
+// Проверяем переходы между страницами очереди и обработку ошибок. Ответ на запрос прежней страницы не
+// должен заменять список после перехода.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,6 +9,9 @@ const React = require('../node_modules/react');
 const { renderToStaticMarkup } = require('../node_modules/react-dom/server');
 const babel = require('../node_modules/@babel/core');
 
+/**
+ * @returns {Promise<void>} завершается после выполнения проверок
+ */
 async function main() {
   const calls = [];
   const signal = new AbortController().signal;

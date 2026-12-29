@@ -9,6 +9,7 @@ import com.atlassian.jira.user.util.UserManager;
 import com.atlassian.plugin.spring.scanner.annotation.export.ExportAsService;
 import com.atlassian.plugin.spring.scanner.annotation.imports.ComponentImport;
 import ru.my.impl.util.AoUpsert;
+import ru.my.impl.util.NotificationErrors;
 import net.java.ao.Query;
 import ru.my.ao.NotificationDelegationEntity;
 import ru.my.api.DelegationService;
@@ -28,8 +29,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
-
-import static ru.my.impl.util.NotificationErrors.login;
 
 /**
  * Реализация {@link DelegationService} на базе Active Objects.
@@ -70,6 +69,14 @@ public class DelegationServiceImpl implements DelegationService {
      */
     private final Cache<String, Optional<DelegationInfo>> cache;
 
+    /**
+     * Подключает правила делегирования и каталог Jira. Из кеша берутся ключи, а действующие учётные
+     * записи определяются при выборе адресатов.
+     *
+     * @param ao хранилище Active Objects текущей установки Jira
+     * @param userManager служба поиска профилей Jira по ключу и логину
+     * @param cacheManager менеджер кешей Jira для повторного чтения настроек
+     */
     @Inject
     public DelegationServiceImpl(
             @ComponentImport ActiveObjects ao,
@@ -87,6 +94,13 @@ public class DelegationServiceImpl implements DelegationService {
                         .build());
     }
 
+    /**
+     * Проверяет срок делегирования и доступность коллег. Если активных делегатов не осталось,
+     * возвращает исходного пользователя.
+     *
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @return активные делегаты или список с владельцем правила
+     */
     @Override
     public List<ApplicationUser> getEffectiveRecipients(ApplicationUser user) {
         List<ApplicationUser> recipients = getDelegation(user)
@@ -94,12 +108,19 @@ public class DelegationServiceImpl implements DelegationService {
                 .map(d -> resolveDelegates(d.getToUserKeys()))
                 .orElse(List.of());
         if (!recipients.isEmpty() && log.isDebugEnabled()) {
-            log.debug("Делегирование {} → {}", login(user),
-                    recipients.stream().map(u -> login(u)).collect(Collectors.joining(", ")));
+            log.debug("Делегирование {} → {}", NotificationErrors.login(user),
+                    recipients.stream().map(NotificationErrors::login).collect(Collectors.joining(", ")));
         }
         return recipients.isEmpty() ? List.of(user) : recipients;
     }
 
+    /**
+     * Находит действующие учётные записи по сохранённым ключам. Пропускает удалённых и неактивных
+     * пользователей.
+     *
+     * @param keys ключи записей для поиска
+     * @return список доступных делегатов
+     */
     private List<ApplicationUser> resolveDelegates(List<String> keys) {
         List<ApplicationUser> resolved = new ArrayList<>();
         for (String key : keys) {
@@ -113,6 +134,14 @@ public class DelegationServiceImpl implements DelegationService {
         return resolved;
     }
 
+    /**
+     * Сохраняет единый срок для всех выбранных коллег. После изменения следующие события должны
+     * использовать обновлённый список.
+     *
+     * @param from пользователь, который перенаправляет свои уведомления
+     * @param to список замещающих пользователей Jira
+     * @param activeUntil момент завершения замещения или {@code null} для бессрочного правила
+     */
     @Override
     public void setDelegation(ApplicationUser from, List<ApplicationUser> to, @Nullable Instant activeUntil) {
         if (to == null || to.isEmpty()) {
@@ -125,21 +154,25 @@ public class DelegationServiceImpl implements DelegationService {
             }
         }
         log.debug("{} делегирует уведомления {} получателям до {}",
-                login(from), to.size(), activeUntil == null ? "отмены" : activeUntil);
+                NotificationErrors.login(from), to.size(), activeUntil == null ? "отмены" : activeUntil);
         String toUserKeysCsv = to.stream()
                 .map(ApplicationUser::getKey)
                 .distinct()
                 .collect(Collectors.joining(KEY_SEPARATOR));
-        // AO работает с java.util.Date — конвертируем на границе слоя
         Date dateUntil = activeUntil != null ? Date.from(activeUntil) : null;
         AoUpsert.save(ao, NotificationDelegationEntity.class, "FROM_USER_KEY", from.getKey(), entity -> {
             entity.setToUserKey(toUserKeysCsv);
             entity.setActiveUntil(dateUntil);
         });
         cache.remove(from.getKey());
-        log.debug("Делегирование {} сохранено", login(from));
+        log.debug("Делегирование {} сохранено", NotificationErrors.login(from));
     }
 
+    /**
+     * Удаляет правило владельца и освобождает связанную запись кеша.
+     *
+     * @param from пользователь, который перенаправляет свои уведомления
+     */
     @Override
     public void removeDelegation(ApplicationUser from) {
         ao.executeInTransaction(() -> {
@@ -154,27 +187,51 @@ public class DelegationServiceImpl implements DelegationService {
         cache.remove(from.getKey());
     }
 
+    /**
+     * Читает сохранённое правило без фильтра по сроку. Форма может показать и завершившееся
+     * делегирование.
+     *
+     * @param from пользователь, который перенаправляет свои уведомления
+     * @return правило либо пустой {@link Optional}, если записи нет
+     */
     @Override
     public Optional<DelegationInfo> getDelegation(ApplicationUser from) {
         return cache.get(from.getKey());
     }
 
+    /**
+     * Загружает запись по ключу владельца для последующего чтения через кеш.
+     *
+     * @param userKey ключ пользователя Jira
+     * @return правило или пустой {@link Optional}
+     */
     private Optional<DelegationInfo> load(String userKey) {
         return toInfo(ao.find(NotificationDelegationEntity.class,
                 Query.select().where("FROM_USER_KEY = ?", userKey)));
     }
 
+    /**
+     * Преобразует строку Active Objects в модель с ключами делегатов и моментом окончания.
+     *
+     * @param rows результат поиска правила по ключу владельца
+     * @return сохранённое правило или пустой {@link Optional} при отсутствии строки
+     */
     private static Optional<DelegationInfo> toInfo(NotificationDelegationEntity[] rows) {
         if (rows.length == 0) {
             return Optional.empty();
         }
         NotificationDelegationEntity entity = rows[0];
-        // AO работает с java.util.Date — конвертируем на границе слоя
         Date rawDate = entity.getActiveUntil();
         Instant until = rawDate != null ? rawDate.toInstant() : null;
         return Optional.of(new DelegationInfo(parseKeys(entity.getToUserKey()), until));
     }
 
+    /**
+     * Восстанавливает отдельные ключи из строки делегирования.
+     *
+     * @param csv ключи получателей через запятую
+     * @return список ключей без пустых элементов
+     */
     private static List<String> parseKeys(String csv) {
         if (csv == null || csv.isBlank()) {
             return List.of();

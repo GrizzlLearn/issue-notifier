@@ -8,6 +8,11 @@ import org.junit.Test;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 
+/**
+ * Проверяет независимость подтверждений для разных адресатов, каналов и действий. Ошибка записи
+ * должна оставить прежнее состояние, а повторное подтверждение той же отправки не должно вызывать ещё
+ * одну запись.
+ */
 public class DeliveryProgressTest {
     @Test
     public void durableSnapshotRestoresDistinctTuples() {

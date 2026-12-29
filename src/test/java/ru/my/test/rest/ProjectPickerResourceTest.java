@@ -29,8 +29,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Пикер проектов: он спрашивает у Jira сразу доступные пользователю проекты,
- * а не перебирает все проекты инстанса с проверкой прав на каждый.
+ * Проверяет поиск среди доступных пользователю проектов. Список для формы и разрешение сохранённых
+ * ключей должны учитывать права текущего пользователя.
  */
 @RunWith(MockitoJUnitRunner.class)
 public class ProjectPickerResourceTest {
@@ -66,7 +66,10 @@ public class ProjectPickerResourceTest {
         assertEquals(List.of("PROJ"), keysOf(resource.search("proj")));
     }
 
-    /** Пустой запрос — отдаём всё доступное: пикер открывают и без ввода. */
+    /**
+     * При открытии списка поисковая строка ещё пуста. Показываем все доступные проекты, не расширяя
+     * права пользователя.
+     */
     @Test
     public void emptyQueryReturnsEverythingAvailable() {
         loggedIn(project("PROJ", "Портал"), project("SD", "Служба поддержки"));
@@ -74,7 +77,10 @@ public class ProjectPickerResourceTest {
         assertEquals(List.of("PROJ", "SD"), keysOf(resource.search(null)));
     }
 
-    /** Права уже учтены самим getProjects — отдельной проверки на каждый проект нет. */
+    /**
+     * Jira уже учитывает права при получении проектов. Проверяем, что ввод каждого символа не запускает
+     * отдельную проверку для каждого проекта установки.
+     */
     @Test
     public void asksJiraForAvailableProjectsOnly() {
         loggedIn(project("PROJ", "Портал"));
@@ -132,18 +138,36 @@ public class ProjectPickerResourceTest {
         assertEquals(404, resource.resolve("NOPE").getStatus());
     }
 
+    /**
+     * Открывает пользователю доступ к заданному списку проектов для проверки поиска.
+     *
+     * @param projects ключи выбранных проектов
+     */
     private void loggedIn(Project... projects) {
         when(authContext.getLoggedInUser()).thenReturn(user);
         lenient().when(permissionManager.getProjects(ProjectPermissions.BROWSE_PROJECTS, user))
                 .thenReturn(List.of(projects));
     }
 
+    /**
+     * Создаёт проект для проверки доступности и отображения в справочнике Jira.
+     *
+     * @param key ключ проекта Jira
+     * @param name название объекта в интерфейсе Jira
+     * @return проект с заданным ключом и названием
+     */
     private static Project project(String key, String name) {
         MockProject project = new MockProject(1L, key);
         project.setName(name);
         return project;
     }
 
+    /**
+     * Извлекает ключи из результатов поиска независимо от отображаемых подписей.
+     *
+     * @param response ответ REST, который проверяет тест
+     * @return ключи проектов в порядке ответа
+     */
     @SuppressWarnings("unchecked")
     private static List<String> keysOf(Response response) {
         return ((List<PickerItemDto>) response.getEntity()).stream()

@@ -25,6 +25,11 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+/**
+ * Читает и сохраняет личные настройки текущего пользователя. При записи проверяет каналы и область
+ * наблюдения. Общие ограничения берёт из настроек администратора, поскольку открытая форма может
+ * устареть.
+ */
 @Named
 @Path("/user/settings")
 @Produces(MediaType.APPLICATION_JSON)
@@ -39,7 +44,10 @@ public class UserSettingsResource {
      */
     static final Pattern CHAT_ID = Pattern.compile("-?\\d{1,20}");
 
-    /** Разумный предел для списка проектов: поле хранится одной строкой в AO. */
+    /**
+     * Список проектов хранится одной строкой Active Objects. Ограничиваем число элементов до объединения
+     * ключей.
+     */
     public static final int MAX_PROJECTS = 500;
 
     /**
@@ -59,6 +67,14 @@ public class UserSettingsResource {
     private final UserSettingsService userSettingsService;
     private final AdminSettingsService adminSettingsService;
 
+    /**
+     * Подключает личный профиль и общие ограничения. Доступ к профилю определяется по текущей сессии
+     * Jira.
+     *
+     * @param authContext контекст текущего пользователя Jira
+     * @param userSettingsService служба чтения личных настроек получателей
+     * @param adminSettingsService общие настройки плагина и каналов доставки
+     */
     @Inject
     public UserSettingsResource(
             @ComponentImport JiraAuthenticationContext authContext,
@@ -69,6 +85,11 @@ public class UserSettingsResource {
         this.adminSettingsService = adminSettingsService;
     }
 
+    /**
+     * Повторно проверяет доступ при открытии меню на давно загруженной странице.
+     *
+     * @return HTTP 204 при наличии доступа или ошибка авторизации
+     */
     @GET
     @Path("/access")
     public Response access() {
@@ -77,6 +98,12 @@ public class UserSettingsResource {
         return UserAccess.allows(adminSettingsService, user) ? Response.noContent().build() : forbidden();
     }
 
+    /**
+     * Загружает личные настройки и доступные каналы для текущей сессии. Учитывает ограничения
+     * установки при построении формы.
+     *
+     * @return профиль пользователя либо ошибка доступа
+     */
     @GET
     public Response get() {
         ApplicationUser user = authContext.getLoggedInUser();
@@ -99,6 +126,13 @@ public class UserSettingsResource {
                 commentTextMode, watchersEnabled, required)).build();
     }
 
+    /**
+     * Проверяет список проектов и адрес Telegram до изменения профиля. Назначение обязательного
+     * канала остаётся в общих настройках.
+     *
+     * @param dto данные, полученные из формы пользователя
+     * @return HTTP 204 после записи либо ответ с причиной отказа
+     */
     @PUT
     public Response save(UserSettingsDto dto) {
         ApplicationUser user = authContext.getLoggedInUser();
@@ -115,8 +149,8 @@ public class UserSettingsResource {
         if (chatId != null && !chatId.isBlank() && !CHAT_ID.matcher(chatId.trim()).matches()) {
             return badRequest("Telegram chat_id — это число; его присылает бот в ответ на /start");
         }
-        // список приходит с вкладки «Наблюдение»; предел нужен и потому, что REST
-        // открыт любому авторизованному клиенту, а не только нашему фронтенду
+        // REST доступен и без формы плагина. Проверяем число и формат ключей на сервере, чтобы
+        // ограничение действовало для любого клиента.
         if (dto.getProjects() != null && dto.getProjects().size() > MAX_PROJECTS) {
             return badRequest("Слишком много проектов: не больше " + MAX_PROJECTS);
         }
@@ -127,10 +161,9 @@ public class UserSettingsResource {
                 }
             }
         }
-        // пустой список — состояние «ни все проекты, ни выбранные». Хранить его нельзя:
-        // в БД он ложится пустой строкой, а она при чтении означает «все проекты»,
-        // то есть настройка молча превратилась бы в свою противоположность.
-        // Отсутствующее поле (null) — другое дело: это «не меняли», и там подставляется "*"
+        // Пустой список превратится в пустую строку, которую старый формат трактует как выбор всех
+        // проектов. Отклоняем такой список. Для отсутствующего поля сохраняем прежнее поведение и
+        // подставляем «*».
         if (dto.getProjects() != null && dto.getProjects().isEmpty()) {
             return badRequest("Выберите хотя бы один проект или отметьте «Все проекты»");
         }
@@ -148,8 +181,8 @@ public class UserSettingsResource {
         if ((required == NotificationChannel.TELEGRAM || optionalTelegram) && (chatId == null || chatId.isBlank())) {
             return badRequest("Для получения уведомлений в Telegram укажите Chat ID");
         }
-        // Обязательная подписка вычисляется при доставке. Не превращаем её в личную
-        // при сохранении других настроек, иначе после смены канала останутся лишние рассылки.
+        // Обязательный канал добавляется при доставке. Если записать его в профиль как личный выбор,
+        // пользователь продолжит получать сообщения после смены обязательного канала.
         if (required != null) {
             var previous = userSettingsService.getSettings(user);
             var personal = new java.util.LinkedHashSet<String>();
@@ -164,7 +197,13 @@ public class UserSettingsResource {
         return Response.noContent().build();
     }
 
-    /** В ответ не возвращаем присланное целиком: оно могло быть килобайтами мусора. */
+    /**
+     * Ограничиваем размер ошибочного значения в ответе. Иначе короткая диагностика может повторить
+     * целиком большой запрос клиента.
+     *
+     * @param value ошибочное значение из запроса пользователя
+     * @return ограниченный по длине фрагмент для сообщения об ошибке
+     */
     private static String abbreviate(String value) {
         if (value == null) {
             return "null";
@@ -172,21 +211,43 @@ public class UserSettingsResource {
         return value.length() <= 20 ? value : value.substring(0, 20) + "…";
     }
 
+    /**
+     * Сообщает клиенту, что для выполнения запроса нужно войти в Jira.
+     *
+     * @return ответ HTTP 401
+     */
     static Response unauthorized() {
         return Response.status(Response.Status.UNAUTHORIZED)
                 .entity(Map.of("error", "Требуется аутентификация")).build();
     }
 
+    /**
+     * Передаёт форме причину отказа, которую пользователь может устранить до повторного запроса.
+     *
+     * @param message текст сообщения
+     * @return ответ HTTP 400 с текстом ошибки
+     */
     static Response badRequest(String message) {
         return Response.status(Response.Status.BAD_REQUEST)
                 .entity(Map.of("error", message)).build();
     }
 
+    /**
+     * Сообщает, что запрошенный объект недоступен по указанному ключу.
+     *
+     * @param message текст сообщения
+     * @return ответ HTTP 404 с пояснением
+     */
     static Response notFound(String message) {
         return Response.status(Response.Status.NOT_FOUND)
                 .entity(Map.of("error", message)).build();
     }
 
+    /**
+     * Завершает запрос вошедшего пользователя без требуемого разрешения.
+     *
+     * @return ответ HTTP 403
+     */
     static Response forbidden() {
         return Response.status(Response.Status.FORBIDDEN)
                 .entity(Map.of("error", "Недостаточно прав")).build();

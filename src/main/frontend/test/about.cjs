@@ -1,3 +1,5 @@
+// Отображаем настоящий README средствами вкладки. Проверяем, что ссылки ведут к существующим
+// разделам, а HTML из примеров остаётся текстом.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

@@ -3,7 +3,10 @@ package ru.my.rest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
-/** Задание очереди с коротким фрагментом доступного комментария. */
+/**
+ * Передаёт сведения о задании для списка очереди. Для доступного комментария достаточно короткого
+ * фрагмента, по которому администратор узнает событие.
+ */
 public class FailedNotificationDto {
     @JsonProperty
     public int id;
@@ -39,6 +42,13 @@ public class FailedNotificationDto {
         @JsonProperty
         public final Integer nextBeforeId;
 
+        /**
+         * Возвращает записи после проверки прав и отдельную границу продолжения. Страница может
+         * оказаться пустой, даже когда в базе есть следующие записи.
+         *
+         * @param items записи текущей страницы
+         * @param nextBeforeId граница следующей страницы или {@code null}, если выдача закончилась
+         */
         public Page(List<FailedNotificationDto> items, Integer nextBeforeId) {
             this.items = items;
             this.nextBeforeId = nextBeforeId;

@@ -3,10 +3,23 @@ import { hintStyle } from '../adminData';
 
 const MAX_SUGGESTIONS = 20;
 
-// В справочнике могут быть сотни проектов и категорий. По мере ввода показываем
-// короткий список совпадений, а выбранные значения оставляем видимыми отдельно.
-// У каждого поля свой id, чтобы aria-controls связывал его с нужным списком подсказок.
-// Если родитель сам выводит выбранные элементы и управляет удалением, onRemove не нужен.
+/**
+ * В справочнике могут быть сотни проектов и категорий. По мере ввода показываем
+ * короткий список совпадений, а выбранные значения оставляем видимыми отдельно.
+ * У каждого поля свой id, чтобы aria-controls связывал его с нужным списком подсказок.
+ * Если родитель сам выводит выбранные элементы и управляет удалением, onRemove не нужен.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.id идентификатор элемента
+ * @param props.items элементы текущей страницы списка
+ * @param props.selected выбранные элементы
+ * @param props.labels подписи элементов по ключам
+ * @param props.onAdd обработчик добавления элемента
+ * @param props.onRemove обработчик удаления выбранного элемента
+ * @param props.placeholder подсказка для пустого поля поиска
+ * @param props.chosenText подпись списка выбранных элементов
+ * @returns {React.ReactNode} поле поиска со списком выбранных элементов
+ */
 export default function ItemPicker({ id, items, selected, labels, onAdd, onRemove, placeholder, chosenText }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -31,20 +44,31 @@ export default function ItemPicker({ id, items, selected, labels, onAdd, onRemov
 
   // После изменения запроса прежний индекс может выйти за границы новой выдачи.
   // Начинаем с первой подсказки и снова разрешаем показ списка.
+  /**
+   * @param value новый поисковый запрос
+   */
   function changeQuery(value) {
     setQuery(value);
     setActive(0);
     setClosed(false);
   }
 
-  // Родителю нужен стабильный ключ. Текст поиска очищаем, чтобы сразу можно было добавить ещё один пункт.
+  // Передаём родителю ключ выбранного элемента. Очищаем поле поиска, чтобы следующий запрос не зависел
+  // от подписи предыдущего выбора.
+  /**
+   * @param item элемент из списка результатов
+   */
   function pick(item) {
     onAdd(item.value);
     setQuery('');
     setActive(0);
   }
 
-  // Escape можно нажать и при пустой выдаче. Для выбора стрелками или Enter нужен хотя бы один вариант.
+  // Escape закрывает подсказки и при пустой выдаче. Для перемещения стрелками и подтверждения через
+  // Enter нужен хотя бы один результат.
+  /**
+   * @param e событие клавиатуры для проверки нажатой клавиши
+   */
   function handleKeyDown(e) {
     if (e.key === 'Escape') {
       setClosed(true);
@@ -95,7 +119,8 @@ export default function ItemPicker({ id, items, selected, labels, onAdd, onRemov
         role="combobox"
         aria-expanded={suggestions.length > 0}
         aria-autocomplete="list"
-        // список есть в DOM только когда есть подсказки, иначе ссылка висела бы в пустоту
+        // Список появляется в DOM только при наличии подсказок. Добавляем ссылку на него в этот же
+        // момент, чтобы она указывала на существующий элемент.
         aria-controls={suggestions.length > 0 ? `${id}-suggestions` : undefined}
         aria-activedescendant={suggestions.length > 0 ? `${id}-option-${active}` : undefined}
       />

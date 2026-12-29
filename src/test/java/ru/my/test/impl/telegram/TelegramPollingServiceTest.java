@@ -14,6 +14,10 @@ import ru.my.model.NotificationChannel;
 
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет продвижение позиции чтения команд. Отказ одного пользователя принимать ответы не должен
+ * заставлять следующий узел обрабатывать ту же команду снова.
+ */
 public class TelegramPollingServiceTest {
 
     @Mock private TelegramClient client;
@@ -29,7 +33,8 @@ public class TelegramPollingServiceTest {
         mocks = MockitoAnnotations.openMocks(this);
         when(adminSettings.get(ru.my.model.ChannelKeys.TELEGRAM_BOT_TOKEN, "")).thenReturn(TOKEN);
         when(adminSettings.isChannelEnabled(NotificationChannel.TELEGRAM)).thenReturn(true);
-        // offset живёт в настройках: задание кластерное и может уехать на другую ноду
+        // Следующее выполнение задания может начаться на другом узле. Храним позицию чтения в общих
+        // настройках, чтобы продолжить обработку с нужной команды.
         when(adminSettings.get(OFFSET, "0")).thenReturn("0");
         service = new TelegramPollingService(client, adminSettings, schedulerService);
     }
@@ -52,9 +57,8 @@ public class TelegramPollingServiceTest {
     }
 
     /**
-     * Человек написал боту /start и заблокировал его: ответ падает с 403.
-     * offset обязан сдвинуться, иначе тот же апдейт придёт снова и /start
-     * перестанет работать у всех.
+     * После команды пользователь заблокировал бота. Даже при отказе в отправке ответа нужно продвинуть
+     * позицию чтения, иначе остальные команды останутся необработанными.
      */
     @Test
     public void movesOffsetEvenWhenReplyFails() {
@@ -126,7 +130,10 @@ public class TelegramPollingServiceTest {
         verify(client, never()).getUpdates(anyLong(), anyString());
     }
 
-    /** Настройку могли поправить руками — битый offset не должен ронять опрос. */
+    /**
+     * Настройка позиции может содержать некорректное значение. Проверяем, что ошибка чтения не
+     * останавливает опрос бота.
+     */
     @Test
     public void startsFromZeroWhenStoredOffsetIsGarbage() {
         when(adminSettings.get(OFFSET, "0")).thenReturn("не число");

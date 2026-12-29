@@ -6,6 +6,10 @@ import org.junit.Test;
 
 import static org.junit.Assert.*;
 
+/**
+ * Проверяет сокращение HTML с учётом границ тегов. Даже сообщение допустимой длины Telegram может
+ * отклонить, если в конце остался незакрытый тег.
+ */
 public class TelegramClientTest {
 
     @Test
@@ -21,8 +25,8 @@ public class TelegramClientTest {
     }
 
     /**
-     * Обрезка «по живому» оставила бы открытый {@code <pre>}, и Telegram вернул бы
-     * 400 вместо доставки: длинный diff должен доезжать с закрытыми тегами.
+     * Длинное сравнение может закончиться внутри {@code <pre>}. После сокращения все теги должны
+     * закрыться, иначе Bot API отклонит сообщение.
      */
     @Test
     public void closesTagsLeftOpenByTrimming() {
@@ -34,7 +38,10 @@ public class TelegramClientTest {
         assertEquals(countOf(trimmed, "<pre>"), countOf(trimmed, "</pre>"));
     }
 
-    /** Оборванный на середине тег отбрасывается, а не уезжает как {@code "<b"}. */
+    /**
+     * Проверяем границу внутри самого тега. Незавершённый фрагмент вроде {@code <b} нужно убрать
+     * целиком.
+     */
     @Test
     public void dropsDanglingTag() {
         String html = "y".repeat(TelegramClient.MESSAGE_LIMIT - 3) + "<b>текст</b>";
@@ -44,7 +51,10 @@ public class TelegramClientTest {
         assertFalse(trimmed.contains("<b"));
     }
 
-    /** Токен лежит в URL по требованию Bot API — в текст ошибки он попасть не должен. */
+    /**
+     * URL Bot API содержит секрет. Проверяем текст исключения, поскольку он может попасть в диагностику
+     * очереди.
+     */
     @Test
     public void masksTokenInErrorText() {
         String token = "123456:AAH-secret";
@@ -56,6 +66,13 @@ public class TelegramClientTest {
         assertTrue(masked.contains("***"));
     }
 
+    /**
+     * Подсчитывает вхождения фрагмента для проверки числа открывающих и закрывающих тегов.
+     *
+     * @param haystack текст, в котором подсчитываются совпадения
+     * @param needle искомая последовательность символов
+     * @return число найденных совпадений
+     */
     private static int countOf(String haystack, String needle) {
         int count = 0;
         for (int i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) {
@@ -65,8 +82,8 @@ public class TelegramClientTest {
     }
 
     /**
-     * Токен с пробелом до сети не доводится: {@code URI.create} вложил бы весь URL
-     * вместе с токеном в текст исключения, а тот уходит в plugin.log (С13).
+     * Пробел в токене приводит к ошибке создания URI. Проверяем, что исходный адрес с секретом не
+     * появляется в сообщении об ошибке.
      */
     @Test
     public void rejectsTokenWithWhitespaceWithoutLeakingIt() {

@@ -15,7 +15,8 @@ const AboutTab = React.lazy(() => import(/* webpackChunkName: "admin-about" */ '
 const UsersTab = React.lazy(() => import(/* webpackChunkName: "admin-users" */ './UsersTab'));
 const FailedNotificationsTab = React.lazy(() => import(/* webpackChunkName: "admin-queue" */ './FailedNotificationsTab'));
 
-// Ошибка загрузки отдельного файла не должна сбрасывать несохранённые настройки.
+// Загружаем вкладки независимо от общего черновика. При ошибке загрузки одной вкладки пользователь
+// должен сохранить возможность вернуться к остальным правкам.
 class TabBoundary extends React.Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -28,7 +29,12 @@ class TabBoundary extends React.Component {
   }
 }
 
-/** Хранит общий черновик настроек и координирует сохранение вкладок. */
+/**
+ * Вкладки редактируют общий черновик. Перед записью проверяем зависимости между ними, поскольку
+ * доступные действия и шаблоны зависят от включённых каналов.
+ *
+ * @returns {React.ReactNode} форма общих настроек плагина
+ */
 export default function AdminApp() {
   const [values, setValues] = useState({});
   const [tab, setTab] = useState('channels');
@@ -37,13 +43,14 @@ export default function AdminApp() {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
   const successTimerRef = useRef(null);
-  // снимок сохранённых значений: по нему считаем, что менять на сервере и
-  // предупреждать ли об уходе со страницы
+  // Сравниваем черновик с последней сохранённой версией. По разнице определяем состав запроса и
+  // необходимость предупредить об уходе со страницы.
   const [saved, setSaved] = useState({});
-  // каналы, по которым проверка прошла в этом сеансе: включить канал без неё
-  // нельзя, иначе настройку сохраняют «на глаз» и уведомления молча не уходят
+  // Запоминаем успешные проверки в текущем сеансе. Чтобы включить новый канал, администратор должен
+  // проверить именно те параметры, которые собирается сохранить.
   const [checks, setChecks] = useState({});
-  // контексты живут отдельным эндпоинтом и правятся списком целиком
+  // Контексты имеют общую версию и сохраняются целым списком. Даже изменение одной записи требует
+  // передать актуальную версию всего списка.
   const [contexts, setContexts] = useState([]);
   const [savedContexts, setSavedContexts] = useState('');
   const [contextsEtag, setContextsEtag] = useState(null);
@@ -83,10 +90,13 @@ export default function AdminApp() {
   const templateMessages = contexts.flatMap(c => Object.values(errors[c.id]).map(message =>
     (c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name || 'Новый контекст') + ' — ' + message));
 
-  // Форма длинная, уход по F5 или меню Jira унёс бы её молча
   useEffect(() => {
     if (!dirty) return undefined;
-    // Текст предупреждения об уходе выбирает браузер. Для совместимости используем оба способа отмены перехода.
+    // Браузер сам выбирает текст предупреждения. Для совместимости с разными версиями используем оба
+    // способа отмены перехода.
+    /**
+     * @param e событие закрытия страницы с несохранёнными изменениями
+     */
     function warn(e) { e.preventDefault(); e.returnValue = ''; }
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
@@ -94,13 +104,17 @@ export default function AdminApp() {
 
   // Сохранение относится сразу ко всем вкладкам. До первого запроса проверяем весь черновик
   // и открываем вкладку с ошибкой шаблона, даже если пользователь редактировал другую.
+  /**
+   * @returns {Promise<void>} завершается после обработки запроса на сохранение
+   */
   async function handleSave() {
     if (templateMessages.length > 0) {
       setTab('actions');
       setError(templateMessages[0]);
       return;
     }
-    // Пустое нажатие «Добавить контекст» не блокирует сохранение других вкладок.
+    // Новая пустая карточка ещё не задаёт правило. Пропускаем её, чтобы случайное добавление не помешало
+    // сохранить другие вкладки.
     const contextsToSave = contexts.filter(c => !(c.id.startsWith('new-')
       && !(c.name || '').trim()
       && !(c.projects || []).length && !(c.categories || []).length
@@ -127,8 +141,8 @@ export default function AdminApp() {
       setError('Выберите обязательный канал из включённых каналов доставки.');
       return;
     }
-    // проверяем только те каналы, которые включают прямо сейчас: уже включённый
-    // и сохранённый канал не должен требовать проверки на каждую правку
+    // Требуем подтверждение при переходе из выключенного состояния во включённое. Для уже работающего
+    // канала обычное сохранение формы не требует новой проверки.
     const untested = SECTIONS.filter(section => section.channel
       && values[`${section.channel.toLowerCase()}.enabled`] === 'true'
       && saved[`${section.channel.toLowerCase()}.enabled`] !== 'true'
@@ -150,8 +164,8 @@ export default function AdminApp() {
       } else if (Object.keys(payload).length > 0) {
         await saveAdminSettings(payload);
       }
-      // секреты сервер обратно не отдаёт: помечаем их установленными и чистим поля,
-      // иначе введённый токен ушёл бы ещё раз при следующем сохранении
+      // Сервер возвращает только признак наличия секрета. Очищаем поле после записи, чтобы при следующем
+      // сохранении не отправить тот же токен повторно.
       const next = { ...adjusted };
       Object.keys(values).filter(k => k.endsWith('.isSet')).forEach(isSetKey => {
         const secretKey = isSetKey.slice(0, -'.isSet'.length);
@@ -169,8 +183,14 @@ export default function AdminApp() {
     }
   }
 
-  // После изменения параметров доставки прежняя проверка канала уже ничего не гарантирует.
-  // Первый включённый канал становится обязательным, пока администратор не выбрал другой.
+  // Проверка относится к конкретному набору параметров. После изменения подключения убираем прежнее
+  // подтверждение.
+  // Первому включённому каналу назначаем обязательную доставку. Когда появятся другие каналы,
+  // администратор сможет изменить этот выбор.
+  /**
+   * @param key ключ настройки
+   * @param val новое значение
+   */
   function setValue(key, val) {
     const affected = SECTIONS.find(section =>
       section.fields.some(field => field.type !== 'checkbox' && field.key === key)
@@ -206,8 +226,8 @@ export default function AdminApp() {
     }}>Повторить загрузку</button>
   </div>;
 
-  // порядок совпадает со сценарием настройки: подключить канал, отметить
-  // проекты, включить действия
+  // Располагаем вкладки в порядке настройки. Сначала администратор выбирает способы доставки, затем
+  // определяет проекты и действия для них.
   const tabs = [['channels', 'Каналы'], ['users', 'Пользователи'], ['projects', 'Контексты проектов'], ['actions', 'Действия'], ['digests', 'Рассылки'],
     ['queue', 'Очередь'], ['diagnostics', 'Диагностика'], ['testing', 'Тестирование'], ['about', 'Информация']];
 
@@ -215,8 +235,7 @@ export default function AdminApp() {
     <div className="in-admin-wrap">
       <h2>Настройки Issue Notifier</h2>
 
-      {/* своя раскладка вкладок: AUI стилизует .menu-item a, а ссылка на "#"
-          дёргала hash страницы и не давала доступной кнопки */}
+      {}
       <div>
         <div className="in-tabs" role="tablist" aria-label="Разделы Issue Notifier">
           {tabs.map(([id, label]) => (
@@ -269,8 +288,7 @@ export default function AdminApp() {
         </fieldset>
       </div>
 
-      {/* строка действий липнет к низу: страница длинная, иначе баннер и кнопка
-          оказываются в разных концах экрана */}
+      {}
       {tab !== 'queue' && tab !== 'about' && <div className="in-admin-actions">
         <button type="button" className="aui-button aui-button-primary" onClick={handleSave}
                 disabled={saving || !dirty}>

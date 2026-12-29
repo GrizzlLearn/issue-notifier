@@ -35,7 +35,10 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
-/** Страницы ошибок очереди; право администратора не заменяет право видеть задачу. */
+/**
+ * Возвращает доступные администратору записи очереди по страницам. Для просмотра данных события
+ * дополнительно нужны права на задачу и комментарий.
+ */
 @Named
 @Path("/admin/failed-notifications")
 @Produces(MediaType.APPLICATION_JSON)
@@ -51,6 +54,20 @@ public class FailedNotificationsResource {
     private final CommentManager comments;
     private final CommentPermissionManager commentPermissions;
 
+    /**
+     * Подключает просмотр очереди и ручную обработку заданий. Права на содержимое проверяются по
+     * актуальным задачам и комментариям Jira.
+     *
+     * @param ao хранилище Active Objects текущей установки Jira
+     * @param auth контекст текущего пользователя Jira
+     * @param globals проверка глобальных прав Jira
+     * @param issues служба загрузки задач Jira
+     * @param permissions проверка прав пользователя Jira
+     * @param properties хранилище признаков видимости комментариев JSM
+     * @param comments служба чтения комментариев Jira
+     * @param commentPermissions проверка доступа к комментариям с ограничением по группе или роли
+     * @param queue очередь событий с сохранением подтверждений
+     */
     @Inject
     public FailedNotificationsResource(@ComponentImport ActiveObjects ao,
                                       @ComponentImport JiraAuthenticationContext auth,
@@ -72,17 +89,42 @@ public class FailedNotificationsResource {
         this.commentPermissions = commentPermissions;
     }
 
+    /**
+     * Запрашивает страницу заданий с неудачными попытками. Для полной очереди предусмотрен отдельный
+     * маршрут.
+     *
+     * @param beforeId исключающая верхняя граница идентификаторов или {@code null} для первой
+     *     страницы
+     * @return доступные записи с ошибками и граница продолжения либо ошибка запроса
+     */
     @GET
     public Response get(@QueryParam("beforeId") String beforeId) {
         return list(beforeId, false);
     }
 
+    /**
+     * Включает в выдачу свежие задания, отложенные повторы и карантин. Ограничения видимости
+     * действуют для каждой записи.
+     *
+     * @param beforeId исключающая верхняя граница идентификаторов или {@code null} для первой
+     *     страницы
+     * @return страница всей очереди с границей продолжения или ошибка запроса
+     */
     @GET
     @Path("/queue")
     public Response queuePage(@QueryParam("beforeId") String beforeId) {
         return list(beforeId, true);
     }
 
+    /**
+     * Проверяет права после отбора очередной порции записей. Даже у пустой страницы может остаться
+     * граница продолжения.
+     *
+     * @param beforeId исключающая верхняя граница идентификаторов или {@code null} для первой
+     *     страницы
+     * @param allJobs включать ли задания, у которых ещё не было ошибок
+     * @return доступные записи и идентификатор следующей страницы либо ошибка запроса
+     */
     private Response list(String beforeId, boolean allJobs) {
         ApplicationUser user = auth.getLoggedInUser();
         if (user == null) return UserSettingsResource.unauthorized();
@@ -115,6 +157,13 @@ public class FailedNotificationsResource {
         return Response.ok(new FailedNotificationDto.Page(items, next)).build();
     }
 
+    /**
+     * Регистрирует ручную попытку под блокировкой задания. Результат HTTP описывает приём заявки, а
+     * доставка выполняется отдельно.
+     *
+     * @param id положительный номер задания очереди
+     * @return HTTP 202 при приёме, HTTP 409 при занятости либо ошибка доступа или ввода
+     */
     @POST
     @Path("/{id}/retry")
     public Response retry(@PathParam("id") int id) {
@@ -122,7 +171,8 @@ public class FailedNotificationsResource {
         if (user == null) return UserSettingsResource.unauthorized();
         if (!globals.hasPermission(GlobalPermissionKey.ADMINISTER, user)) return UserSettingsResource.forbidden();
         if (id <= 0) return UserSettingsResource.badRequest("id должен быть положительным целым числом");
-        // Не раскрываем наличие события, если задача или комментарий недоступны.
+        // Скрываем недоступное событие так же, как отсутствующее. По ответу нельзя установить,
+        // существует ли закрытый комментарий.
         java.util.function.Predicate<NotificationJobEntity> visible = row -> {
             FailedNotificationDto item = describe(row, user);
             return item != null && item.issueId != null;
@@ -137,6 +187,13 @@ public class FailedNotificationsResource {
         return Response.status(202).build();
     }
 
+    /**
+     * Удаляет только запись карантина после повторной проверки доступа. Дальнейшая доставка по этой
+     * записи станет невозможной.
+     *
+     * @param id положительный номер задания очереди
+     * @return HTTP 204 при удалении, HTTP 409 при занятости либо ошибка доступа или ввода
+     */
     @POST
     @Path("/{id}/discard")
     public Response discard(@PathParam("id") int id) {
@@ -150,6 +207,14 @@ public class FailedNotificationsResource {
         return Response.noContent().build();
     }
 
+    /**
+     * Сверяет событие с доступной пользователю задачей и текущим комментарием. Скрывает недоступные
+     * сведения.
+     *
+     * @param row запись очереди на момент проверки
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @return представление задания или {@code null}, если запись нужно скрыть
+     */
     private FailedNotificationDto describe(NotificationJobEntity row, ApplicationUser user) {
         QueuedIssueEvent event;
         try {
@@ -189,6 +254,12 @@ public class FailedNotificationsResource {
         return item;
     }
 
+    /**
+     * Сокращает текст по кодовым точкам Unicode и оставляет место для многоточия.
+     *
+     * @param body текущий текст комментария из Jira
+     * @return до 300 символов либо {@code null} для пустого комментария
+     */
     private static String commentPreview(String body) {
         if (body == null || body.isBlank()) return null;
         final int limit = 300;
@@ -196,6 +267,12 @@ public class FailedNotificationsResource {
         return body.substring(0, body.offsetByCodePoints(0, limit - 1)) + "…";
     }
 
+    /**
+     * Читает состояние очереди независимо от возможности разобрать исходное событие.
+     *
+     * @param row запись очереди на момент проверки
+     * @return служебные сведения о задании без данных задачи
+     */
     private static FailedNotificationDto basic(NotificationJobEntity row) {
         FailedNotificationDto item = new FailedNotificationDto();
         item.id = row.getID();
@@ -207,6 +284,12 @@ public class FailedNotificationsResource {
         return item;
     }
 
+    /**
+     * Преобразует дату для клиента, сохраняя различие между неизвестным временем и началом эпохи.
+     *
+     * @param value дата события или {@code null}, если она неизвестна
+     * @return миллисекунды с начала эпохи Unix или {@code null} для отсутствующей даты
+     */
     private static Long millis(Date value) {
         return value == null ? null : value.getTime();
     }

@@ -25,7 +25,11 @@ import static org.mockito.Mockito.*;
  */
 public class ChannelDigestDeliveryTest {
 
-    /** Создаёт журнал запуска без ранее подтверждённых отправок. */
+    /**
+     * Начинает отдельный сценарий доставки без подтверждений прошлых тестов.
+     *
+     * @return состояние нового запуска
+     */
     private static DigestJournal.Progress newRunProgress() {
         var ao = mock(ActiveObjects.class);
         when(ao.find(eq(DigestPartEntity.class), any(net.java.ao.Query.class))).thenReturn(new DigestPartEntity[0]);

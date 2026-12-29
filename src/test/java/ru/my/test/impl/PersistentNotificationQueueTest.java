@@ -23,6 +23,11 @@ import ru.my.model.DeliveryProgress;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Различает приём сообщения внешним сервисом и запись подтверждения в Jira. После перезапуска
+ * доступны только сохранённые подтверждения. Отдельные сценарии проверяют, что два обработчика не
+ * выполняют одно задание одновременно и что карантин останавливает автоматические попытки.
+ */
 public class PersistentNotificationQueueTest {
     private final ActiveObjects ao = mock(ActiveObjects.class);
     private final SchedulerService scheduler = mock(SchedulerService.class);
@@ -378,7 +383,9 @@ public class PersistentNotificationQueueTest {
         var sends = new java.util.concurrent.atomic.AtomicInteger();
         queue.start((payload, progress) -> {
             if (!progress.delivered(null, ru.my.model.NotificationChannel.EMAIL, "user")) {
-                sends.incrementAndGet(); // Внешний сервис уже принял сообщение.
+                // Счётчик имитирует уже принятое внешним сервисом сообщение. Следующая операция записи
+                // подтверждения завершится ошибкой, поэтому при повторе счётчик увеличится второй раз.
+                sends.incrementAndGet();
                 progress.record(null, ru.my.model.NotificationChannel.EMAIL, "user");
             }
         });
@@ -480,7 +487,8 @@ public class PersistentNotificationQueueTest {
     public void idlePollBacksOffAndLocalEnqueueWakesRunner() {
         when(ao.find(eq(NotificationJobEntity.class), any(Query.class))).thenReturn(new NotificationJobEntity[0]);
         for (int second = 0; second < 34; second++) queue.pollAt(second * 1000L);
-        // Проверки на 0, 2, 6, 14 и 24 секундах.
+        // Пустые опросы увеличивают паузу вдвое до предела в десять секунд. Поэтому после старта запросы
+        // ожидаются на второй, шестой, четырнадцатой и двадцать четвёртой секундах.
         verify(ao, times(5)).find(eq(NotificationJobEntity.class), any(Query.class));
         queue.enqueue("new");
         queue.pollAt(33500);

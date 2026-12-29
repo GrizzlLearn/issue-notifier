@@ -4,8 +4,8 @@ import com.atlassian.jira.user.ApplicationUser;
 import ru.my.model.UserSettings;
 
 /**
- * Сервис для чтения и сохранения настроек уведомлений пользователя.
- * Данные хранятся в Active Objects ({@code USER_NOTIFICATION_SETTINGS}).
+ * Читает и сохраняет личные настройки уведомлений. Пока пользователь не сохранил их впервые, сервис
+ * применяет значения по умолчанию.
  */
 public interface UserSettingsService {
 
@@ -19,7 +19,8 @@ public interface UserSettingsService {
     UserSettings getSettings(ApplicationUser user);
 
     /**
-     * Сохраняет настройки пользователя (upsert: создаёт или обновляет).
+     * Сохраняет личные настройки пользователя. При первом сохранении создаёт запись, при последующих
+     * обновляет её.
      *
      * @param user     пользователь Jira
      * @param settings новые настройки

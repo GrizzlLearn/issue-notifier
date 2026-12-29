@@ -15,9 +15,27 @@ public final class TextDiff {
         private final char marker;
         private final String text;
 
+        /**
+         * Сохраняет текст отдельно от типа изменения. Канал может заменить текстовый маркер цветом
+         * или разметкой.
+         *
+         * @param marker обозначение добавленной, удалённой или неизменённой строки
+         * @param text исходный текст сообщения
+         */
         public Line(char marker, String text) { this.marker = marker; this.text = text; }
 
+        /**
+         * Определяет, как показать строку рядом с соседними изменениями.
+         *
+         * @return маркер добавления, удаления или неизменённого текста
+         */
         public char marker()   { return marker; }
+        /**
+         * Отделяет содержимое строки от обозначения операции. Форматировщик сам выбирает разметку
+         * канала.
+         *
+         * @return текст строки без служебного маркера
+         */
         public String text()   { return text; }
     }
 
@@ -35,6 +53,10 @@ public final class TextDiff {
      * Поле длиннее {@link #MAX_LINES} строк не диффится: обе версии возвращаются
      * целиком как удалённая и добавленная — построчное сравнение такого объёма
      * читателю всё равно ничего не даёт.
+     *
+     * @param from исходное значение поля или {@code null}, если поле было пустым
+     * @param to новое значение поля или {@code null} после очистки
+     * @return строки в порядке вывода с признаками добавления, удаления или совпадения
      */
     public static List<Line> diff(String from, String to) {
         String[] a = splitLines(from);
@@ -44,7 +66,8 @@ public final class TextDiff {
         }
         int m = a.length, n = b.length;
 
-        // LCS[i][j] = длина LCS для a[i..m-1] и b[j..n-1]
+        // Ячейка хранит длину общей подпоследовательности для оставшихся строк обоих текстов. При
+        // восстановлении изменений соседние ячейки помогают выбрать добавление или удаление.
         int[][] lcs = new int[m + 1][n + 1];
         for (int i = m - 1; i >= 0; i--) {
             for (int j = n - 1; j >= 0; j--) {
@@ -69,7 +92,14 @@ public final class TextDiff {
         return result;
     }
 
-    /** Обе версии целиком, без построчного сравнения. */
+    /**
+     * Возвращает обе версии целиком. Этот путь позволяет обойтись без матрицы сравнения для больших
+     * текстов.
+     *
+     * @param a строки исходного текста
+     * @param b строки нового текста
+     * @return обе версии текста с отметками удаления старых и добавления новых строк
+     */
     private static List<Line> tooBig(String[] a, String[] b) {
         List<Line> result = new ArrayList<>(a.length + b.length);
         for (String line : a) {
@@ -81,6 +111,13 @@ public final class TextDiff {
         return result;
     }
 
+    /**
+     * Разбивает значение поля перед построчным сравнением. Пустое значение не добавляет строку с
+     * вымышленным изменением.
+     *
+     * @param s исходная строка
+     * @return строки в исходном порядке
+     */
     private static String[] splitLines(String s) {
         if (s == null || s.isEmpty()) return new String[0];
         return s.split("\n", -1);

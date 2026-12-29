@@ -17,7 +17,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Персональная сводка передаётся только владельцу списка, без делегирования. */
+/**
+ * Доставляет личную сводку владельцу списка. Делегирование здесь не действует, поскольку набор задач
+ * зависит от прав и роли владельца.
+ */
 @Named
 public class TaskDigestDelivery {
     private static final Logger log = LoggerFactory.getLogger(TaskDigestDelivery.class);
@@ -25,6 +28,14 @@ public class TaskDigestDelivery {
     private final UserSettingsService users;
     private final NotificationSenderRegistry senders;
 
+    /**
+     * Подключает отправщиков личных сводок. Перед отправкой сервис сопоставляет личные настройки с
+     * доступными каналами.
+     *
+     * @param admin служба общих настроек каналов
+     * @param users служба чтения личных настроек получателей
+     * @param senders доступные отправщики уведомлений
+     */
     @Inject
     public TaskDigestDelivery(AdminSettingsService admin, UserSettingsService users, NotificationSenderRegistry senders) {
         this.admin = admin;
@@ -32,7 +43,16 @@ public class TaskDigestDelivery {
         this.senders = senders;
     }
 
-    /** Возвращает число неудачных отправок, независимо обрабатывая каждый канал. */
+    /**
+     * Обрабатывает выбранные каналы независимо. Возвращает число неудачных отправок, чтобы планировщик
+     * мог решить, нужен ли повтор.
+     *
+     * @param rule параметры рассылки для текущего запуска
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @param rows строки сводки по идентификаторам задач
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     * @return число неудачных отправок личной сводки
+     */
     public int send(DigestRule rule, ApplicationUser user, Map<Long, String> rows, DigestJournal.Progress progress) {
         if (!UserAccess.allows(admin, user)) return 0;
         var settings = users.getSettings(user);
@@ -102,7 +122,18 @@ public class TaskDigestDelivery {
         return errors;
     }
 
-    /** Перехватывает готовую часть перед обращением к транспорту. */
+    /**
+     * Принимает готовую часть сводки до отправки. Предпросмотр использует этот шаг, чтобы показать тот
+     * же текст без обращения к внешнему сервису.
+     *
+     * @param progress подтверждения и ограничения текущей попытки доставки
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @param channel канал, для которого выполняется операция
+     * @param title заголовок сообщения
+     * @param message готовый текст одной части сводки
+     * @param ids идентификаторы задач этой части сводки
+     * @param limit предельная длина текста в единицах UTF-16
+     */
     private void publish(DigestJournal.Progress progress, ApplicationUser user, NotificationChannel channel,
                          String title, String message, List<Long> ids, int limit) {
         if (progress.preview != null) {
@@ -114,6 +145,15 @@ public class TaskDigestDelivery {
         progress.confirm(user.getKey(), channel, ids);
     }
 
+    /**
+     * Подставляет список задач в текст сводки. Для письма заменяет переводы строк на HTML-разрывы.
+     *
+     * @param channel канал, для которого выполняется операция
+     * @param body шаблон личной сводки
+     * @param values значения для подстановки по именам параметров
+     * @param list подготовленный список задач для вставки в сообщение
+     * @return готовый текст для выбранного канала
+     */
     private static String render(NotificationChannel channel, String body,
                                  Map<String, String> values, StringBuilder list) {
         values.put("list_of_tasks", list.toString());

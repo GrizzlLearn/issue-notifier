@@ -14,18 +14,34 @@ import java.util.stream.Stream;
  */
 public enum NotificationChannel {
 
-    /** Личное сообщение пользователю через Mattermost-бота. */
+    /**
+     * Направляет личное сообщение через бота Mattermost. Публикацию сводок в общие каналы настраивают
+     * отдельно.
+     */
     MATTERMOST(true),
 
-    /** Сообщение в Telegram через Bot API. Требует chat_id от пользователя. */
+    /**
+     * Отправляет сообщение через Bot API. Адресом служит идентификатор чата, который пользователь указал
+     * в личных настройках.
+     */
     TELEGRAM(true),
 
-    /** Письмо на email из профиля Jira через стандартный MailQueue. */
+    /**
+     * Передаёт письмо в очередь Jira для адреса из профиля. Успешная постановка в очередь ещё не
+     * подтверждает доставку в почтовый ящик.
+     */
     EMAIL(true);
 
     public static final String REQUIRED_KEY = "delivery.requiredChannel";
 
-    /** В старых конфигурациях сохраняем обязательный Mattermost, если он включён. */
+    /**
+     * Возвращает обязательный канал, только если он включён. Для старых настроек без явного выбора
+     * проверяет Mattermost. Если выбранный канал отключён, возвращает {@code null}.
+     *
+     * @param configured имя обязательного канала или пустое значение для старой конфигурации
+     * @param enabled проверка доступности канала в общих настройках
+     * @return доступный обязательный канал или {@code null}, если он отключён либо неизвестен
+     */
     public static NotificationChannel required(String configured, java.util.function.Predicate<NotificationChannel> enabled) {
         String name = configured == null || configured.isBlank() ? MATTERMOST.name() : configured;
         for (NotificationChannel channel : values()) {
@@ -36,11 +52,21 @@ public enum NotificationChannel {
 
     private final boolean supportsActionTemplates;
 
+    /**
+     * Определяет, можно ли использовать канал при отправке действий по шаблонам администратора.
+     *
+     * @param supportsActionTemplates поддерживает ли канал шаблоны действий
+     */
     NotificationChannel(boolean supportsActionTemplates) {
         this.supportsActionTemplates = supportsActionTemplates;
     }
 
-    /** Ключ настройки «канал включён», например {@code "telegram.enabled"}. */
+    /**
+     * Строит ключ общего переключателя канала, например {@code telegram.enabled}. Использует одинаковый
+     * регистр независимо от языка узла Jira.
+     *
+     * @return ключ общего переключателя в нижнем регистре
+     */
     public String enabledKey() {
         return name().toLowerCase(Locale.ROOT) + ".enabled";
     }
@@ -48,6 +74,8 @@ public enum NotificationChannel {
     /**
      * Каналы, по которым рассылаются уведомления о действиях. У почты шаблон
      * свой: тело — разметка письма, плюс отдельная тема ({@link ActionTemplates#subjectKey}).
+     *
+     * @return каналы, поддерживающие шаблоны действий
      */
     public static List<NotificationChannel> actionChannels() {
         return ACTION_CHANNELS;

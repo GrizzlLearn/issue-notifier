@@ -15,11 +15,21 @@ import org.slf4j.Logger;
 
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет, какую версию плагина администратор увидит при смене экземпляров. При обновлении важны
+ * обе записи, поскольку версия выключенного экземпляра может отличаться от версии установленного.
+ */
 public class PluginLifecycleLogTest {
     private static final String KEY = "ru.noname.atlassian.jira.in";
     private final Logger log = mock(Logger.class);
     private final PluginLifecycleLog listener = new PluginLifecycleLog(log);
 
+    /**
+     * Подставляет версию экземпляра, который указан в событии загрузки Jira.
+     *
+     * @param version ожидаемая версия сохранённых контекстов
+     * @return тестовое описание плагина с заданной версией
+     */
     private Plugin plugin(String version) {
         Plugin plugin = mock(Plugin.class);
         when(plugin.getKey()).thenReturn(KEY);
@@ -37,14 +47,12 @@ public class PluginLifecycleLogTest {
         verify(log).info("Issue Notifier {}: {}", "1.0.93", "Jira зарегистрировала обновление плагина");
     }
 
-    /** При установке журнал должен содержать версию, которую зарегистрировала Jira. */
     @Test
     public void logsInstalledVersion() {
         listener.installed(new PluginInstalledEvent(plugin("1.0.93")));
         verify(log).info("Issue Notifier {}: {}", "1.0.93", "Jira зарегистрировала установку плагина");
     }
 
-    /** При отключении плагина в журнал попадает версия отключаемого экземпляра. */
     @Test
     public void logsDisablingVersion() {
         listener.disabling(new PluginDisablingEvent(plugin("1.0.92")));

@@ -33,12 +33,22 @@ public final class DigestChannels {
         this.projects = projects;
     }
 
-    /** @return общий лимит каналов на одну рассылку */
+    /**
+     * Определяет общий предел числа каналов для одной рассылки. Его применяют и к ручному списку, и к
+     * настройкам проектов.
+     *
+     * @return действующий лимит каналов
+     */
     public int limit() {
         return limit;
     }
 
-    /** @return карта каналов всех проектов до разрешения имён в ID */
+    /**
+     * Читает привязки каналов к проектам до обращения к Mattermost. Разные имена и идентификаторы в этой
+     * карте могут указывать на один канал.
+     *
+     * @return сохранённая карта каналов по проектам
+     */
     public Map<String, List<String>> projects() {
         return projects;
     }
@@ -47,8 +57,10 @@ public final class DigestChannels {
      * Читает настройки из снимка административных параметров.
      * Если ключи отсутствуют, использует лимит 5 и пустую карту.
      *
-     * @throws IllegalArgumentException если лимит не является положительным целым числом
-     *         или карта содержит некорректные данные
+     * @param settings общие настройки плагина
+     * @return проверенная карта проектов и действующий лимит каналов
+     * @throws IllegalArgumentException если лимит не является положительным целым числом или карта
+     *     содержит некорректные данные
      */
     public static DigestChannels parse(Map<String, String> settings) {
         try {
@@ -60,7 +72,7 @@ public final class DigestChannels {
                 if (entry.getKey().isBlank() || !entry.getValue().isArray()) throw new IllegalArgumentException();
                 List<String> names = new ArrayList<>();
                 entry.getValue().forEach(node -> names.add(node.textValue()));
-                if (!valid(names)) throw new IllegalArgumentException();
+                if (invalid(names)) throw new IllegalArgumentException();
                 projects.put(entry.getKey(), names);
             });
             return new DigestChannels(limit, projects);
@@ -69,16 +81,23 @@ public final class DigestChannels {
         }
     }
 
-    /** Проверяет формат непустого списка. Доступ бота к каналам проверяется при отправке. */
-    static boolean valid(List<String> names) {
-        return names != null && !names.isEmpty() && names.stream().allMatch(
-                name -> name != null && name.matches("[a-zA-Z0-9._-]+"));
+    /**
+     * Проверяет формат непустого списка без обращения к Mattermost. Права бота на публикацию проверяются
+     * при отправке.
+     *
+     * @param names имена и идентификаторы каналов Mattermost
+     * @return {@code true}, если список отсутствует, пуст или содержит недопустимое значение
+     */
+    static boolean invalid(List<String> names) {
+        return names == null || names.isEmpty() || names.stream().anyMatch(
+                name -> name == null || !name.matches("[a-zA-Z0-9._-]+"));
     }
 
     /**
      * В ручном режиме все проекты используют один список из правила.
      * В автоматическом режиме проект без записи в карте получает пустой список.
      *
+     * @param rule параметры рассылки для текущего запуска
      * @param project ключ проекта Jira
      * @return имена и ID каналов до исключения повторов
      */
@@ -91,6 +110,7 @@ public final class DigestChannels {
      * Учитывает только проекты с выбранными статусами. Имя и ID одного канала
      * считаются отдельно до получения справочника каналов бота.
      *
+     * @param rule параметры рассылки для текущего запуска
      * @return число разных обозначений или ноль, если отправка в каналы выключена
      */
     public int required(DigestRule rule) {
@@ -102,17 +122,33 @@ public final class DigestChannels {
         return names.size();
     }
 
+    /**
+     * Сравнивает лимит и привязки каналов, которые определяют доставку по проектам.
+     *
+     * @param other объект для сравнения
+     * @return {@code true}, если обе настройки совпадают
+     */
     @Override
     public boolean equals(Object other) {
         return other instanceof DigestChannels that
                 && limit == that.limit && Objects.equals(projects, that.projects);
     }
 
+    /**
+     * Учитывает те же данные, что и сравнение настроек.
+     *
+     * @return хеш карты каналов и лимита
+     */
     @Override
     public int hashCode() {
         return 31 * Integer.hashCode(limit) + Objects.hashCode(projects);
     }
 
+    /**
+     * Представляет параметры карты каналов в текстовом виде.
+     *
+     * @return строковое представление настроек
+     */
     @Override
     public String toString() {
         return "DigestChannels[limit=" + limit + ", projects=" + projects + "]";

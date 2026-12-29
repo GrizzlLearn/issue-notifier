@@ -27,6 +27,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/**
+ * Проверяет выбор пользователей на нескольких страницах каталога. Для оценки доступности Telegram
+ * нужны все активные адресаты из выбранной области, включая тех, кто не попал на первую страницу.
+ */
 @RunWith(MockitoJUnitRunner.class)
 public class UserPickerResourceTest {
 
@@ -156,8 +160,8 @@ public class UserPickerResourceTest {
     }
 
     /**
-     * Без права «Browse users» поиск отдавал бы ключи и имена всех активных
-     * пользователей любому авторизованному, включая клиентов Service Desk.
+     * Проверяет право на просмотр каталога до поиска. Даже вошедшему в Jira пользователю нельзя
+     * показывать имена и ключи сотрудников без этого права.
      */
     @Test
     public void searchReturns403WithoutUserPickerPermission() {

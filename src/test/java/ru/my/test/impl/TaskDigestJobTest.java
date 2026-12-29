@@ -48,6 +48,10 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 import static ru.my.model.NotificationAction.*;
 
+/**
+ * Проверяет путь от расписания и отбора задач до готового сообщения. Для предпросмотра важен тот же
+ * результат отбора, но без отправки и записи в журнал запусков.
+ */
 public class TaskDigestJobTest {
     private final AdminSettingsService settings = mock(AdminSettingsService.class);
     private java.time.Duration delay = java.time.Duration.ZERO;
@@ -65,6 +69,11 @@ public class TaskDigestJobTest {
 
     private final Map<String, String> storedChecks = new java.util.HashMap<>();
 
+    /**
+     * Изолирует подтверждения текущей проверки от других запусков теста.
+     *
+     * @return журнал доставки тестовой сводки
+     */
     private DigestJournal.Progress progress() {
         var ao = mock(com.atlassian.activeobjects.external.ActiveObjects.class);
         when(ao.find(eq(ru.my.ao.DigestPartEntity.class), any(net.java.ao.Query.class)))
@@ -84,6 +93,14 @@ public class TaskDigestJobTest {
         return new DigestJournal(ao, null).progress(run);
     }
 
+    /**
+     * Задаёт возраст комментария относительно фиксированного времени. Проверка границы периода не
+     * зависит от скорости теста.
+     *
+     * @param key ключ автора комментария
+     * @param age возраст комментария в секундах
+     * @return комментарий указанного автора
+     */
     private Comment comment(String key, long age) {
         Comment comment = mock(Comment.class);
         ApplicationUser author = mock(ApplicationUser.class);
@@ -102,6 +119,14 @@ public class TaskDigestJobTest {
                 List.of(comment("b", 20), comment("a", 86401), comment("a", -1)), "a", now, 24));
     }
 
+    /**
+     * Задаёт видимость задачи отдельно от соответствия статусу. Так можно отличить отказ в доступе от
+     * решения фильтра.
+     *
+     * @param key ключ задачи Jira
+     * @param visible доступна ли задача пользователю
+     * @return задача с заданным ключом и доступом получателя
+     */
     private Issue issue(String key, boolean visible) {
         Issue issue = mock(Issue.class);
         when(issue.getProjectId()).thenReturn(123L);
@@ -114,10 +139,29 @@ public class TaskDigestJobTest {
         return issue;
     }
 
+    /**
+     * Запускает сценарий на подготовленном наборе задач. Подменяет ответы поиска и проверку
+     * принадлежности проекта контексту.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @param issues задачи, которые вернёт поиск Jira
+     * @param moved перенесён ли проект в другой контекст
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
+     */
     private void run(NotificationAction action, List<Issue> issues, boolean moved) throws Exception {
         run(action, issues, moved, null);
     }
 
+    /**
+     * Запускает сценарий на подготовленном наборе задач. Подменяет ответы поиска и проверку
+     * принадлежности проекта контексту.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @param issues задачи, которые вернёт поиск Jira
+     * @param moved перенесён ли проект в другой контекст
+     * @param custom правило рассылки или {@code null} для исходной конфигурации
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
+     */
     private void run(NotificationAction action, List<Issue> issues, boolean moved, DigestRule custom) throws Exception {
         var projects = mock(ProjectManager.class);
         var software = mock(Project.class);
@@ -157,7 +201,12 @@ public class TaskDigestJobTest {
                 .runJob(request);
     }
 
-    /** Сохраняем причины отказа отдельно от отобранных задач, включая неподходящие статусы. */
+    /**
+     * Сравниваем причины исключения с набором отправленных задач. В истории должна быть видна и задача,
+     * которую исключили из-за статуса.
+     *
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
+     */
     @Test
     public void recordsSelectionForTheScheduledAttempt() throws Exception {
         var rule = channelRule();
@@ -172,7 +221,6 @@ public class TaskDigestJobTest {
         assertEquals("Задача отобрана для каналов.", storedChecks.get("3"));
     }
 
-    /** Обе границы периода включены, пустой и просроченный сроки исключены. */
     @Test
     public void dueRangeAndRowFormatSurviveStorage() throws Exception {
         var rule = channelRule();
@@ -191,7 +239,6 @@ public class TaskDigestJobTest {
                 2L, "ABC-2 · 01.12.2026 · — · 1", 3L, "ABC-3 · 03.12.2026 · — · 1"))), any(), any());
     }
 
-    /** Просрочка и сегодняшний день образуют объединение только при ИЛИ. */
     @Test
     public void dateFiltersRespectMatchAny() throws Exception {
         var rule = channelRule();
@@ -209,7 +256,10 @@ public class TaskDigestJobTest {
         assertTrue(storedChecks.containsKey("3"));
     }
 
-    /** Суббота и воскресенье не создают пропусков. Явное еженедельное расписание сохраняется. */
+    /**
+     * Пропуск выходных ограничивает ежедневный запуск. Если администратор выбрал конкретный день недели,
+     * суббота и воскресенье остаются допустимыми.
+     */
     @Test
     public void dailySkipsWeekendsOnly() {
         var rule = channelRule();
@@ -221,7 +271,12 @@ public class TaskDigestJobTest {
         assertTrue(rule.due(saturday));
     }
 
-    /** Просмотр черновика не записывает историю, не отправляет сообщения и скрывает недоступные задачи. */
+    /**
+     * Предпросмотр работает с несохранённым правилом. Проверяем, что он не отправляет сообщения, не
+     * записывает историю и не раскрывает недоступные данные.
+     *
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
+     */
     @Test
     public void previewChecksAdminAndStopsBeforeTransport() throws Exception {
         var zones = mock(TimeZoneManager.class);
@@ -256,7 +311,6 @@ public class TaskDigestJobTest {
         verify(client, never()).sendMessage(any(), any(), any());
     }
 
-    /** Проверяет разделение личного сообщения на части без вызовов отправителя. */
     @Test
     public void previewSplitsPersonalMessagesWithoutSending() throws Exception {
         var zones = mock(TimeZoneManager.class);
@@ -293,7 +347,12 @@ public class TaskDigestJobTest {
         verifyNoInteractions(channels);
     }
 
-    /** В очередь попадает только сохранённое правило. Запуск не изменяет плановую точку отсчёта. */
+    /**
+     * Запуск из формы обращается к сохранённому правилу. Отдельная ручная отправка не должна сдвигать
+     * его расписание.
+     *
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
+     */
     @Test
     public void manualLaunchRejectsStaleVersionAndCannotEnablePersonalDelivery() throws Exception {
         var scheduler = mock(com.atlassian.scheduler.SchedulerService.class);
@@ -343,6 +402,12 @@ public class TaskDigestJobTest {
         verifyNoInteractions(delivery);
     }
 
+    /**
+     * Ограничивает тест отправкой в канал Mattermost. Личная доставка не должна влиять на этот
+     * сценарий.
+     *
+     * @return правило для проверки публикации в канал
+     */
     private DigestRule channelRule() {
         var rule = new DigestRule();
         rule.enabled = rule.channelsEnabled = true;
@@ -355,6 +420,8 @@ public class TaskDigestJobTest {
      * Задача на границе обоих периодов проходит отбор. Недавнее обновление, переход
      * или создание исключает задачу. Если проверка обновления уже исключила задачу,
      * планировщик не запрашивает историю статусов.
+     *
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
      */
     @Test
     public void inactivityAndStatusUseIndependentInclusiveThresholds() throws Exception {
@@ -381,6 +448,8 @@ public class TaskDigestJobTest {
     /**
      * В режиме ИЛИ запрос Jira должен сохранить задачи без исполнителя.
      * Если срок не задан, условие уже выполнено и читать комментарии не требуется.
+     *
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
      */
     @Test
     public void anyConditionKeepsUnassignedTasksAndTasksWithoutDueDate() throws Exception {
@@ -406,6 +475,8 @@ public class TaskDigestJobTest {
     /**
      * При отправке только в канал планировщик исключает задачи с уровнем безопасности
      * и не вызывает сервис личной доставки.
+     *
+     * @throws Exception если подготовка данных или выполнение рассылки прерывается исключением
      */
     @Test
     public void channelOnlySkipsSecuredIssuesWithoutResolvingPersonalRecipients() throws Exception {

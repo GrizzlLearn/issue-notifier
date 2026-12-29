@@ -11,6 +11,10 @@ import java.util.Map;
 
 import static org.junit.Assert.*;
 
+/**
+ * Проверяет подстановку параметров с учётом разметки канала. Значения из Jira могут сами выглядеть
+ * как параметры или содержать символы, которые меняют структуру сообщения.
+ */
 public class ActionTemplatesTest {
 
     @Test
@@ -42,7 +46,6 @@ public class ActionTemplatesTest {
         assertEquals("SUP-1 — Не работает портал", result);
     }
 
-    /** В Telegram сообщение уходит с parse_mode=HTML, поэтому значения экранируются. */
     @Test
     public void escapesValuesForTelegramButNotForMattermost() {
         Map<String, String> values = Map.of("summary", "a < b & c");
@@ -66,11 +69,6 @@ public class ActionTemplatesTest {
         assertTrue(ActionTemplates.unknownPlaceholders("{issueKey} {comment}", NotificationAction.MENTION).isEmpty());
     }
 
-    /**
-     * Значение, внутри которого встретился текст вида {@code {comment}}, не должно
-     * стать плейсхолдером на следующей итерации подстановки: иначе заголовок задачи
-     * подменялся бы текстом комментария (С4).
-     */
     @Test
     public void valueThatLooksLikePlaceholderIsNotSubstituted() {
         String rendered = ActionTemplates.render("{summary} / {comment}",
@@ -80,7 +78,10 @@ public class ActionTemplatesTest {
         assertEquals("правка {comment} / секретный текст", rendered);
     }
 
-    /** Три обратные кавычки в значении не должны закрывать блок кода Mattermost (С17). */
+    /**
+     * Текст задачи содержит три обратные кавычки. При подстановке в Mattermost они должны остаться
+     * частью данных внутри блока кода.
+     */
     @Test
     public void codeFenceInValueIsNeutralizedForMattermost() {
         String rendered = ActionTemplates.render("{comment}",
@@ -88,12 +89,12 @@ public class ActionTemplatesTest {
                 NotificationChannel.MATTERMOST);
 
         assertFalse(rendered.contains("```"));
-        assertTrue(rendered.contains("evil.example.com"));   // сам текст остаётся читаемым
+        assertTrue(rendered.contains("evil.example.com"));
     }
 
     /**
-     * Серия любой длины: четыре и пять кавычек тоже закрывают блок кода,
-     * а простая замена «три на три с разделителем» оставляла три подряд в хвосте.
+     * Проверяем последовательности длиннее трёх кавычек. Одиночная замена способна оставить в конце
+     * новую тройку, которая закроет блок кода.
      */
     @Test
     public void longerBacktickRunsAreAlsoNeutralized() {

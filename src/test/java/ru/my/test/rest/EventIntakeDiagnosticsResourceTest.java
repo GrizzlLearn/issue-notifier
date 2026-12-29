@@ -11,6 +11,10 @@ import ru.my.impl.EventIntakeDiagnostics;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет права на чтение счётчиков приёма событий. Администратор получает сведения только того
+ * узла, на котором обработан запрос.
+ */
 public class EventIntakeDiagnosticsResourceTest {
     @Test
     public void requiresAdminAndReturnsLocalDiagnostics() {

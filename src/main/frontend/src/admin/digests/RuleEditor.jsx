@@ -12,7 +12,20 @@ import TemplateFields, { activeChannels } from '../templates/TemplateFields';
 
 const row = { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', margin: '12px 0' };
 
-/** Редактирует расписание, получателей и шаблоны одной рассылки. */
+/**
+ * Редактор объединяет расписание, условия отбора и способы доставки одного правила. Черновик нужен и для
+ * проверки результата до сохранения.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.rule параметры правила рассылки
+ * @param props.patch обработчик изменения отдельных полей правила
+ * @param props.selected выбранные элементы
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.remove обработчик удаления правила
+ * @param props.copy обработчик создания копии правила
+ * @param props.editMap обработчик перехода к привязке каналов к проектам
+ * @returns {React.ReactNode} форма изменения одного правила рассылки
+ */
 export default function RuleEditor({ rule, patch, selected, values, remove, copy, editMap }) {
   // Все расписания используют один набор полей шаблона. Периодичность берём
   // из правила, поэтому выбор monthlySummary здесь не задаёт частоту отправки.
@@ -28,6 +41,10 @@ export default function RuleEditor({ rule, patch, selected, values, remove, copy
   }
   // Редактор передаёт ключ поля, а правило хранит тексты по каналам. Тема письма
   // лежит отдельно, поэтому её изменение не должно заменять тело письма.
+  /**
+   * @param key ключ поля шаблона или темы
+   * @param text новое содержимое поля
+   */
   function updateTemplate(key, text) {
     const ch = liveChannels.find(item => item.templateKey === key);
     if (ch) patch({ templates: { ...rule.templates, [ch.channel]: text } });

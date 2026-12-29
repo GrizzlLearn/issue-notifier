@@ -2,18 +2,25 @@ import React, { useState } from 'react';
 import { testChannel } from '../../api';
 import { hintStyle } from '../adminData';
 
-// Проверочная отправка канала. Отправляем значения секции прямо из формы —
-// админ проверяет введённый токен до сохранения; результат приходит от бэкенда
-// текстом (например, «Пользователь не найден в Mattermost»).
-// Для Telegram вместо произвольной почты доступен ввод Chat ID.
+// Проверяем канал с параметрами из открытой формы. Администратор может испытать новый токен до
+// сохранения. Для Telegram вместо адреса почты передаём идентификатор чата.
 const TEST_RECIPIENTS = [
   ['me', 'Мне'],
   ['user', 'Пользователю Jira'],
   ['email', 'На адрес почты'],
 ];
 
-// Адресат нужен только для пробной отправки. Результат храним выше, чтобы его
-// видели и карточка канала, и общая проверка перед сохранением.
+/**
+ * Адресат нужен только для пробной отправки. Результат храним выше, чтобы его
+ * видели и карточка канала, и общая проверка перед сохранением.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.section описание канала и полей подключения
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.check состояние последней проверки канала
+ * @param props.setChecks обработчик обновления результатов проверок
+ * @returns {React.ReactNode} кнопка отправки пробного сообщения
+ */
 export default function ChannelTestButton({ section, values, check, setChecks }) {
   const busy = check?.pending;
   const [recipientType, setRecipientType] = useState('me');
@@ -21,13 +28,19 @@ export default function ChannelTestButton({ section, values, check, setChecks })
 
   // Для проверки берём заполненные параметры текущего канала. Пустой секрет
   // пропускаем, чтобы сервер мог использовать уже сохранённое значение.
+  /**
+   * @returns {Promise<void>} завершается после проверки канала
+   */
   async function handleClick() {
-    // Правка настроек, отмена или другая проверка делают старый ответ неактуальным.
     const request = { pending: true };
     const channel = section.channel;
     setChecks(prev => ({ ...prev, [channel]: request }));
     // Сравниваем сами объекты запросов. У двух последовательных проверок одного
     // канала одинаковый признак pending, но право обновить результат есть только у последней.
+    /**
+     * @param ok признак успеха проверки
+     * @param message сообщение для карточки канала
+     */
     function finish(ok, message) {
       const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
       setChecks(prev => prev[channel] === request ? { ...prev, [channel]: { ok, message, time } } : prev);

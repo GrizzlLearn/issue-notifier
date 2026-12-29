@@ -10,7 +10,16 @@ const CHANNELS = [
   { id: 'TELEGRAM', label: 'Telegram' },
 ];
 
-/** Настраивает каналы и содержимое личных уведомлений. */
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.settings личные настройки пользователя в форме
+ * @param props.onChange обработчик изменения значения
+ * @param props.telegramBotUsername имя бота для ссылки на чат Telegram
+ * @param props.onSaved обработчик успешного сохранения
+ * @param props.saving выполняется ли сохранение формы
+ * @param props.setSaving обработчик изменения признака сохранения
+ * @returns {React.ReactNode} вкладка личных настроек доставки
+ */
 export default function SettingsTab({ settings, onChange, telegramBotUsername, onSaved, saving, setSaving }) {
   const { error, success, save } = useSaveSettings(settings, onSaved, saving, setSaving);
 
@@ -23,12 +32,15 @@ export default function SettingsTab({ settings, onChange, telegramBotUsername, o
 
   const chatId = (settings.telegramChatId || '').trim();
   const chatIdInvalid = channels.includes('TELEGRAM') && chatId !== '' && !/^-?\d+$/.test(chatId);
-  // конфигурации, при которых не придёт ничего — админ-страница предупреждает так же
+  // Проверяем сочетание доступных каналов и личного выбора. Предупреждаем до сохранения, если при таких
+  // настройках пользователь ничего не получит.
   const required = ch => ch.id === settings.requiredChannel;
   const noChannels = !visibleChannels.some(ch => required(ch) || channels.includes(ch.id));
   const telegramWithoutChatId = channels.includes('TELEGRAM') && enabledChannels.includes('TELEGRAM') && chatId === '';
 
-  // Меняем общий черновик. До нажатия «Сохранить» пользователь может отменить выбор.
+  /**
+   * @param id ключ переключаемого канала
+   */
   function toggleChannel(id) {
     onChange(toggleDeliveryChannel(settings, id));
   }
@@ -81,8 +93,10 @@ export default function SettingsTab({ settings, onChange, telegramBotUsername, o
         ))}
       </div>
 
-      {/* Выбор появляется только когда админ разрешил оба варианта (CommentTextMode.USER):
-          в режимах «всегда с текстом» и «всегда без текста» выбора у пользователя нет */}
+      {/*
+       * Вариант сообщения выбирает пользователь только в режиме CommentTextMode.USER. В остальных
+       * режимах текстом управляет администратор.
+       */}
       {(settings.commentTextMode || 'user') === 'user' && (
         <CommentTextChoice
           hidden={Boolean(settings.commentTextHidden)}
@@ -118,7 +132,7 @@ export default function SettingsTab({ settings, onChange, telegramBotUsername, o
         </div>
       )}
 
-      {/* статус рядом с кнопкой: тело модалки скроллится, баннер наверху был бы не виден */}
+      {}
       <div className="in-actions">
         <StatusBanner error={error} success={success} />
         <button type="button" className="aui-button aui-button-primary in-actions-end" onClick={handleSave} disabled={saving}>

@@ -20,8 +20,15 @@ const COMMENT_TEXT_OPTIONS = [
   },
 ];
 
-// Значение hidden относится к цитате в уведомлении. Обе карточки остаются видимыми,
-// чтобы пользователь мог сравнить варианты и изменить выбор.
+/**
+ * Значение hidden относится к цитате в уведомлении. Обе карточки остаются видимыми,
+ * чтобы пользователь мог сравнить варианты и изменить выбор.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.hidden скрывать ли текст комментария в уведомлениях
+ * @param props.onChange обработчик изменения значения
+ * @returns {React.ReactNode} переключатель видимости текста комментариев
+ */
 export default function CommentTextChoice({ hidden, onChange }) {
   return (
     <fieldset className="in-choice">
@@ -31,15 +38,17 @@ export default function CommentTextChoice({ hidden, onChange }) {
       </div>
       <div className="in-choice-grid">
         {COMMENT_TEXT_OPTIONS.map(opt => (
-          // в <label> только строчные элементы: <div> внутри label невалиден,
-          // блочность задаёт CSS
+          // Внутри label используем строчные элементы, как требует HTML. Вертикальную раскладку примера
+          // задаём в CSS.
           <label
             key={opt.id}
             className={'in-choice-card' + (hidden === opt.hidden ? ' is-selected' : '')}
           >
             <span className="in-choice-head">
-              {/* имя радио берём с заголовка карточки: иначе скринридер прочитал бы
-                  вместе с ним весь образец */}
+              {/*
+               * Для доступного имени переключателя достаточно заголовка карточки. Иначе программа чтения
+               * с экрана произнесёт весь пример при каждом переходе.
+               */}
               <input
                 type="radio"
                 name="in-comment-text"
@@ -51,8 +60,10 @@ export default function CommentTextChoice({ hidden, onChange }) {
               <span id={`in-ct-${opt.id}-title`} className="in-choice-title">{opt.title}</span>
             </span>
 
-            {/* образец дублирует подпись под ним, поэтому скрыт от скринридера;
-                «ссылка» — span, чтобы не плодить Tab-стопы */}
+            {/*
+             * Образец повторяет подпись под ним. Скрываем повтор от программы чтения с экрана и не
+             * добавляем демонстрационную ссылку в порядок обхода клавишей Tab.
+             */}
             <span className="in-sample" aria-hidden="true">
               <span className="in-sample-head">
                 <b>Issue Notifier</b>

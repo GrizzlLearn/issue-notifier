@@ -4,13 +4,33 @@ import TemplateHelp, { placeholderText } from './TemplateHelp';
 
 const titles = { MATTERMOST: 'Mattermost', TELEGRAM: 'Telegram', EMAIL: 'Email (тело письма — разметка HTML)' };
 
-// Учитываем несохранённые изменения на вкладке каналов. Скрытие редактора
-// не должно удалять уже настроенный текст отключённого канала.
+/**
+ * Учитываем несохранённые изменения на вкладке каналов. Скрытие редактора
+ * не должно удалять уже настроенный текст отключённого канала.
+ *
+ * @param action описание действия и его каналов
+ * @param settings настройки, действующие для выбранных каналов
+ * @returns доступные каналы доставки с учётом настроек
+ */
 export function activeChannels(action, settings) {
   return action.channels.filter(ch => settings[ch.channel.toLowerCase() + '.enabled'] === 'true');
 }
 
-/** Общая форма шаблонов действий и персональных рассылок. */
+/**
+ * Одна форма обслуживает действия и личные сводки. Состав параметров и шаблонов определяется выбранным
+ * типом сообщения.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.action описание действия и его каналов
+ * @param props.channels каналы, участвующие в операции
+ * @param props.prefix начало ключа настройки шаблона
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.setValue обработчик изменения поля по ключу
+ * @param props.errors ошибки проверки по ключам полей
+ * @param props.readOnly доступен ли шаблон только для чтения
+ * @param props.digest используется ли поле в настройках рассылки
+ * @returns {React.ReactNode} поля шаблонов для включённых каналов
+ */
 export default function TemplateFields({ action, channels, prefix, values, setValue, errors = {}, readOnly = false, digest = false }) {
   if (!channels.length) {
     return <p>Нет активных каналов. Включите нужные способы доставки на вкладке «Каналы».</p>;
@@ -25,6 +45,12 @@ export default function TemplateFields({ action, channels, prefix, values, setVa
         const required = values['delivery.requiredChannel'] === ch.channel;
         // Все варианты текста используют один редактор. По ключу находим значение и ошибку
         // именно этого поля, даже если у канала есть ещё тема и вариант без цитаты.
+        /**
+         * @param key ключ шаблона
+         * @param label подпись поля
+         * @param rows высота поля в строках
+         * @returns поле редактирования шаблона
+         */
         function field(key, label, rows) {
           const id = prefix + '-' + key;
           const props = {

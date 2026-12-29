@@ -1,9 +1,21 @@
 import React, { useState } from 'react';
 import { PAGE_DATA, hintStyle, selectedProjectStatuses } from '../adminData';
 
-// Закрывающие статусы задаются отдельно для каждого выбранного проекта:
-// в разных workflow закрытие называется по-разному. Строка проекта — кнопка:
-// раскрывается список статусов, выбранные видны чипами и без раскрытия.
+/**
+ * Закрывающие статусы задаются отдельно для каждого выбранного проекта:
+ * в разных workflow закрытие называется по-разному. Строка проекта — кнопка:
+ * раскрывается список статусов, выбранные видны чипами и без раскрытия.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.labels подписи элементов по ключам
+ * @param props.selected выбранные элементы
+ * @param props.statuses доступные статусы задач по проектам
+ * @param props.disabled запрещено ли редактирование
+ * @param props.map выбранные статусы по ключам проектов
+ * @param props.onChange обработчик изменения значения
+ * @param props.digest используется ли поле в настройках рассылки
+ * @returns {React.ReactNode} поля выбора статусов для каждого проекта
+ */
 export default function ProjectStatusesField({ labels, selected, statuses, disabled, map, onChange, digest }) {
   const [openProject, setOpenProject] = useState(digest && selected.length === 1 ? selected[0] : null);
   const [search, setSearch] = useState('');
@@ -18,7 +30,13 @@ export default function ProjectStatusesField({ labels, selected, statuses, disab
   const count = selected.filter(key => selectedProjectStatuses(key, map).length).length;
   const statusNames = Object.fromEntries(statuses.map(s => [s.value, s.label]));
 
-  // Один статус может встречаться в нескольких проектах. Меняем только список открытого проекта.
+  // Одинаковый статус может встречаться в нескольких проектах. Обновляем только список того проекта,
+  // который сейчас редактирует администратор.
+  /**
+   * @param projectKey ключ проекта
+   * @param statusId идентификатор статуса
+   * @param checked включить ли статус в выборку
+   */
   function toggleStatus(projectKey, statusId, checked) {
     const current = selectedProjectStatuses(projectKey, map);
     const next = checked ? [...current, statusId] : current.filter(id => id !== statusId);
@@ -76,7 +94,8 @@ export default function ProjectStatusesField({ labels, selected, statuses, disab
                     style={{ marginBottom: 8, padding: 0 }}
                     onClick={() => onChange({
                       ...map,
-                      // дополняем: статус, отмеченный вручную, терять нельзя
+                      // Дополняем список уже выбранных статусов. Замена всего списка потеряла бы
+                      // значения, которые администратор отметил вручную.
                       [key]: [...new Set([...chosen, ...projectStatuses.filter(st => st.done).map(st => st.value)])],
                     })}
                   >

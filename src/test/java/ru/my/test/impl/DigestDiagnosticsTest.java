@@ -107,7 +107,10 @@ public class DigestDiagnosticsTest {
         when(permissions.hasPermission(ProjectPermissions.BROWSE_PROJECTS, issue, admin)).thenReturn(true);
     }
 
-    /** Проверяем конкретный канал и отсутствие запроса к уже подтверждённой задаче. */
+    /**
+     * Проверяем адресный повтор после частичного успеха. Для подтверждённой задачи не должно быть даже
+     * повторного запроса к Jira.
+     */
     @Test
     public void retryOnlyPendingTaskAndOriginalChannel() {
         assertNull(diagnostics.retry("rule", 1, 2, admin));
@@ -116,7 +119,6 @@ public class DigestDiagnosticsTest {
         verify(client, never()).sendMessage(eq("xyz"), anyString(), anyMap());
     }
 
-    /** Если Jira не вернула проект, повтор пропускает задачу до обращения к Mattermost. */
     @Test
     public void retrySkipsIssueWithoutProject() {
         when(issue.getProjectObject()).thenReturn(null);
@@ -125,7 +127,6 @@ public class DigestDiagnosticsTest {
         verifyNoInteractions(client);
     }
 
-    /** После смены статуса или уровня безопасности прежняя выборка не разрешает публикацию. */
     @Test
     public void retryRechecksSelectionAndSecurity() {
         when(issue.getStatusId()).thenReturn("2");
@@ -136,7 +137,6 @@ public class DigestDiagnosticsTest {
         verify(client, never()).sendMessage(anyString(), anyString(), anyMap());
     }
 
-    /** Чужой запуск, истёкший срок хранения и потеря прав исключают повтор. */
     @Test
     public void rejectsMismatchedAndExpiredRuns() {
         assertNotNull(diagnostics.retry("other", 1, 2, admin));
@@ -151,7 +151,6 @@ public class DigestDiagnosticsTest {
         verifyNoInteractions(client);
     }
 
-    /** В деталях нет текста задачи и её идентификатора. Повтор доступен только для остатка. */
     @Test
     public void detailsSubtractConfirmedTasks() {
         var rows = diagnostics.deliveries("rule", 1);
@@ -165,7 +164,6 @@ public class DigestDiagnosticsTest {
         assertEquals(0, resolved.get("failureId"));
     }
 
-    /** Текущий статус подходит, но в момент запуска задача была исключена. */
     @Test
     public void explainsStoredDecisionOnly() {
         var check = mock(DigestCheckEntity.class);

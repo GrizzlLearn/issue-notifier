@@ -40,17 +40,22 @@ public class TelegramClient {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final String API_BASE = "https://api.telegram.org/bot";
 
-    /** Лимит sendMessage у Bot API; более длинное сообщение отбивается с 400. */
+    /**
+     * Bot API отклоняет слишком длинные сообщения целиком. Ограничиваем текст до вызова sendMessage,
+     * чтобы сохранить доступную часть уведомления.
+     */
     public static final int MESSAGE_LIMIT = 4096;
     private static final String ELLIPSIS = "\n…";
 
-    /** Теги, которые ставит форматтер: {@code <b>}, {@code <s>}, {@code <pre>}. */
+    /**
+     * Учитываем теги, которые создаёт форматировщик. При сокращении сообщения их нужно закрыть в
+     * обратном порядке.
+     */
     private static final Pattern TAG = Pattern.compile("<(/?)([a-zA-Z]+)[^>]*>");
 
     /**
-     * Токен бота имеет вид {@code 123456:AAH...}. Проверяем до сборки URL: пробел
-     * или перевод строки в токене роняет {@code URI.create} исключением, в текст
-     * которого JDK вкладывает весь URL — то есть сам токен, и он уезжает в лог.
+     * Проверяем формат токена до построения адреса Bot API. При ошибке {@code URI.create} может включить
+     * в исключение весь адрес вместе с секретом.
      */
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9:_-]{10,200}");
 
@@ -58,12 +63,16 @@ public class TelegramClient {
     private final HttpClient http;
     private final ExecutorService executor;
 
+    /**
+     * Создаёт HTTP-клиент для Bot API. Выделенные потоки можно остановить при выгрузке плагина.
+     *
+     * @param adminSettings общие настройки плагина и каналов доставки
+     */
     @Inject
     public TelegramClient(AdminSettingsService adminSettings) {
         this.adminSettings = adminSettings;
-        // свой executor, чтобы погасить потоки при выгрузке бандла: в Java 17
-        // у HttpClient нет close(), и его собственный пул держал бы
-        // classloader старого плагина после каждого обновления
+        // В Java 17 у HttpClient нет метода close(). Выделяем собственный пул и останавливаем его при
+        // выгрузке, чтобы потоки не удерживали загрузчик классов прежней версии.
         this.executor = Executors.newCachedThreadPool(r -> {
             Thread t = new Thread(r, "telegram-http");
             t.setDaemon(true);
@@ -78,6 +87,11 @@ public class TelegramClient {
     /**
      * Опрос с зафиксированным токеном: offset и запрос относятся к одному боту.
      * Если токен не задан — возвращает JSON-ответ с пустым result без HTTP-вызова.
+     *
+     * @param offset номер первого обновления, которое ещё не обработано
+     * @param token токен для авторизации запроса к API
+     * @return ответ Bot API в формате JSON или пустой список обновлений в JSON без токена
+     * @throws TelegramException если Bot API отклонил запрос или вернул некорректный ответ
      */
     public String getUpdates(long offset, String token) {
         if (token.isBlank()) {
@@ -101,14 +115,26 @@ public class TelegramClient {
         return resp.body();
     }
 
-    /** Отправляет HTML-сообщение в указанный чат. Бросает {@link TelegramException} при сбое. */
+    /**
+     * Отправляет подготовленный HTML в указанный чат. Ошибку Bot API передаёт вызывающему коду как
+     * {@link TelegramException}.
+     *
+     * @param chatId числовой идентификатор чата Telegram
+     * @param htmlText текст сообщения с разметкой Telegram
+     * @throws TelegramException если Bot API отклонил запрос или вернул некорректный ответ
+     */
     public void sendMessage(String chatId, String htmlText) {
         sendMessage(chatId, htmlText, Map.of());
     }
 
     /**
-     * То же, но токен берётся из {@code settings} (несохранённая форма админ-страницы),
-     * а если там пусто — из сохранённых настроек. Используется проверочной отправкой.
+     * Использует токен из проверяемой формы. Если поле пусто, берёт сохранённый токен, чтобы проверить
+     * канал без повторного ввода секрета.
+     *
+     * @param chatId числовой идентификатор чата Telegram
+     * @param htmlText текст сообщения с разметкой Telegram
+     * @param settings параметры Telegram из проверяемой формы
+     * @throws TelegramException если Bot API отклонил запрос или вернул некорректный ответ
      */
     public void sendMessage(String chatId, String htmlText, Map<String, String> settings) {
         String fromForm = settings.get(ChannelKeys.TELEGRAM_BOT_TOKEN);
@@ -141,6 +167,13 @@ public class TelegramClient {
         log.debug("Сообщение отправлено в чат {}", chatId);
     }
 
+    /**
+     * Проверяет признак успеха Bot API до извлечения результата операции.
+     *
+     * @param json исходная строка JSON
+     * @return разобранный ответ Telegram с подтверждением успеха
+     * @throws TelegramException если Bot API отклонил запрос или вернул некорректный ответ
+     */
     public static JsonNode parseResponse(String json) {
         try {
             JsonNode root = json == null ? null : MAPPER.readTree(json);
@@ -161,6 +194,9 @@ public class TelegramClient {
      * {@code parse_mode=HTML} требует закрытых тегов, и недописанный
      * {@code <b>} или {@code <pre>} вернул бы 400 вместо доставки — поэтому
      * оборванный тег отбрасывается, а незакрытые закрываются в обратном порядке.
+     *
+     * @param html текст сообщения с разметкой Telegram
+     * @return исходный текст в пределах лимита либо сокращённый HTML с закрытыми тегами
      */
     public static String trimToLimit(String html) {
         if (html == null || html.length() <= MESSAGE_LIMIT) {
@@ -182,7 +218,13 @@ public class TelegramClient {
         return sb.toString();
     }
 
-    /** Незакрытые теги обрезанного текста, в порядке закрытия — сначала внутренний. */
+    /**
+     * Определяет, какие теги остались открытыми после обрезки текста. Вложенные теги нужно закрыть
+     * раньше внешних.
+     *
+     * @param html текст сообщения с разметкой Telegram
+     * @return теги в порядке закрытия от внутреннего к внешнему
+     */
     private static Deque<String> openTags(String html) {
         Deque<String> stack = new ArrayDeque<>();
         Matcher m = TAG.matcher(html);
@@ -198,9 +240,11 @@ public class TelegramClient {
     }
 
     /**
-     * Токен, которым нельзя собрать URL, до сети не доводим: сообщение
-     * {@link IllegalArgumentException} от {@code URI.create} содержит весь URL
-     * вместе с токеном и маскированию уже не подлежит.
+     * Отклоняет некорректный токен до создания URI. Так в сообщении об ошибке не окажется адрес запроса
+     * с секретом.
+     *
+     * @param token токен для авторизации запроса к API
+     * @throws TelegramException если токен не подходит для адреса запроса
      */
     private static void requireValidToken(String token) {
         if (!TOKEN.matcher(token).matches()) {
@@ -210,7 +254,10 @@ public class TelegramClient {
         }
     }
 
-    /** ponytail: HttpClient в Java 17 не закрывается — гасим хотя бы его пул потоков. */
+    /**
+     * Останавливает потоки клиента при выгрузке плагина. Иначе после обновления они могут продолжать
+     * удерживать прежний загрузчик классов.
+     */
     @PreDestroy
     public void destroy() {
         executor.shutdownNow();
@@ -220,6 +267,11 @@ public class TelegramClient {
      * Единственная точка выхода в сеть — здесь и логируется весь обмен с Bot API.
      * Путь URL содержит токен бота, поэтому в лог он идёт только через {@link #mask}.
      * Тела запросов не пишем: в них уходит текст задач и комментариев.
+     *
+     * @param req HTTP-запрос к внешнему сервису
+     * @param token токен для авторизации запроса к API
+     * @return ответ Bot API до проверки его содержимого
+     * @throws TelegramException если запрос прерван или произошла сетевая ошибка
      */
     private HttpResponse<String> execute(HttpRequest req, String token) {
         String path = mask(req.uri().getPath(), token);
@@ -232,10 +284,9 @@ public class TelegramClient {
         } catch (IOException e) {
             log.debug("Telegram {} {} → сбой за {} мс: {}",
                     req.method(), path, elapsedMs(startedAt), mask(e.getMessage(), token));
-            // cause не тащим: в сообщении исходного IOException остаётся URL с токеном,
-            // и log.error(..., e) выше по стеку напечатал бы его вместе со стектрейсом
-            // класс исключения остаётся в тексте: у ConnectException и
-            // HttpTimeoutException сообщение часто пустое, а причина нужна админу
+            // URL запроса содержит токен бота. Не передаём исходное исключение выше, поскольку журнал
+            // может вывести адрес вместе со стеком вызовов. Имя класса помогает отличить отказ
+            // соединения от тайм-аута.
             throw new TelegramException("Ошибка HTTP-запроса (" + e.getClass().getSimpleName() + "): "
                     + mask(e.getMessage(), token));
         } catch (InterruptedException e) {
@@ -245,6 +296,13 @@ public class TelegramClient {
         }
     }
 
+    /**
+     * Вычисляет длительность запроса по монотонным часам. Перевод системных часов не влияет на
+     * измерение.
+     *
+     * @param startedAt время начала операции по монотонным часам в наносекундах
+     * @return прошедшее время в миллисекундах
+     */
     private static long elapsedMs(long startedAt) {
         return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
     }
@@ -252,6 +310,10 @@ public class TelegramClient {
     /**
      * Bot API требует токен прямо в пути URL, а сообщение сетевой ошибки часто
      * содержит этот URL — и уезжает в plugin.log. Вырезаем токен из текста.
+     *
+     * @param message диагностический текст, который может содержать URL с токеном
+     * @param token токен для авторизации запроса к API
+     * @return текст с маской вместо токена или пустая строка при отсутствии сообщения
      */
     public static String mask(String message, String token) {
         if (message == null) {
@@ -261,7 +323,20 @@ public class TelegramClient {
     }
 
     public static class TelegramException extends RuntimeException {
+        /**
+         * Сохраняет причину ошибки запроса для обработки на уровне канала. В тексте ошибки не следует
+         * передавать секреты или тело сообщения.
+         *
+         * @param message текст сообщения
+         */
         public TelegramException(String message) { super(message); }
+        /**
+         * Сохраняет причину ошибки запроса для обработки на уровне канала. В тексте ошибки не следует
+         * передавать секреты или тело сообщения.
+         *
+         * @param message текст сообщения
+         * @param cause исходное исключение для диагностики причины
+         */
         public TelegramException(String message, Throwable cause) { super(message, cause); }
     }
 }

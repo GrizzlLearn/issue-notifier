@@ -40,7 +40,10 @@ public class MattermostClient {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    /** Предел длины поста Mattermost — 16383 символа; берём с запасом. */
+    /**
+     * Оставляем запас до ограничения длины сообщения Mattermost. Он нужен для завершения разметки при
+     * сокращении текста.
+     */
     public static final int MESSAGE_LIMIT = 16_000;
     private static final String ELLIPSIS = "\n…";
 
@@ -49,25 +52,26 @@ public class MattermostClient {
     private final ExecutorService executor;
 
     /**
-     * Кеш {@code email → channelId}. Direct-канал бот↔пользователь создаётся один раз
-     * и не меняется, а без кеша каждое сообщение каждому получателю стоило двух
-     * синхронных HTTP-запросов: на двадцать получателей — сорок вызовов по 10 секунд
-     * таймаута на пуле из 2–4 потоков.
-     * <p>
-     * Кеш локальный, а не кластерный: это запоминание неизменного факта из
-     * Mattermost, инвалидировать его между нодами нечем и незачем.
+     * Хранит до 10 000 идентификаторов личных каналов на текущем узле в течение 12 часов. Повторная
+     * отправка может обойтись без поиска пользователя и создания личного канала. После ошибки отправки
+     * устаревшую привязку можно удалить.
      */
     private final Cache<String, String> channelIds = CacheBuilder.newBuilder()
             .maximumSize(10_000)
             .expireAfterWrite(12, TimeUnit.HOURS)
             .build();
 
+    /**
+     * Создаёт HTTP-клиент с отдельным пулом потоков. Параметры подключения читает перед отправкой,
+     * чтобы учитывать сохранённые изменения без перезапуска.
+     *
+     * @param adminSettings общие настройки плагина и каналов доставки
+     */
     @Inject
     public MattermostClient(AdminSettingsService adminSettings) {
         this.adminSettings = adminSettings;
-        // свой executor, чтобы погасить потоки при выгрузке бандла: в Java 17
-        // у HttpClient нет close(), и его собственный пул держал бы
-        // classloader старого плагина после каждого обновления
+        // В Java 17 у HttpClient нет метода close(). Выделяем собственный пул и останавливаем его при
+        // выгрузке, чтобы потоки не удерживали загрузчик классов прежней версии.
         this.executor = Executors.newCachedThreadPool(r -> {
             Thread t = new Thread(r, "mattermost-http");
             t.setDaemon(true);
@@ -79,23 +83,52 @@ public class MattermostClient {
                 .build();
     }
 
+    /**
+     * Читает подключение перед началом отправки. Передайте тот же снимок при поиске адресата и
+     * публикации.
+     *
+     * @return согласованные параметры подключения Mattermost
+     */
     public Map<String, String> configuration() {
         return adminSettings.mattermostConfiguration();
     }
 
     /**
-     * Возвращает id прямого канала бот↔пользователь.
-     * Создаёт канал, если не существует (запрос идемпотентен).
-     * Возвращает empty если пользователь с таким email не найден в Mattermost.
+     * Ищет пользователя по почте и получает его личный канал с ботом. При необходимости Mattermost
+     * создаёт канал. Если пользователь не найден, метод возвращает пустой {@link Optional}.
+     *
+     * @param email почтовый адрес, по которому бот ищет пользователя в Mattermost
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @return идентификатор личного канала или пустой {@link Optional}, если пользователь не найден
+     * @throws MattermostException если запрос поиска или создания канала завершился ошибкой
      */
     public Optional<String> findDirectChannelId(String email, Map<String, String> settings) {
         return findChannel("email", email, settings);
     }
 
+    /**
+     * Ищет личный канал по логину Mattermost. Использует отдельную запись кеша, чтобы не смешать
+     * поиск по логину и почте.
+     *
+     * @param username логин в Mattermost после преобразования для стенда
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @return ID личного канала или пустой {@link Optional}, если адресат не найден
+     * @throws MattermostException если запрос поиска или создания канала завершился ошибкой
+     */
     public Optional<String> findByUsername(String username, Map<String, String> settings) {
         return findChannel("username", username, settings);
     }
 
+    /**
+     * Сохраняет только успешный поиск личного канала. Если администратор создаст отсутствующую
+     * учётную запись в Mattermost, следующая отправка сможет найти её без ожидания очистки кеша.
+     *
+     * @param field поле поиска Mattermost, {@code email} или {@code username}
+     * @param address адрес почты или логин, соответствующий способу поиска
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @return идентификатор из кеша или API, пустой {@link Optional} для неизвестного адресата
+     * @throws MattermostException если запрос поиска или создания канала завершился ошибкой
+     */
     private Optional<String> findChannel(String field, String address, Map<String, String> settings) {
         String key = cacheKey(field, address, settings);
         String cached = channelIds.getIfPresent(key);
@@ -113,9 +146,14 @@ public class MattermostClient {
     }
 
     /**
-     * Ключ кеша канала: адрес получателя плюс сервер и бот, от которых этот id
-     * получен. Без них смена домена или бота-отправителя оставляла бы в кеше
-     * до 12 часов id каналов чужого сервера.
+     * Формирует ключ для поиска личного канала. Один адрес может принадлежать разным пользователям на
+     * разных серверах. После смены сервера или бота клиент должен заново определить канал. Токен в
+     * ключ не входит.
+     *
+     * @param field поле поиска Mattermost, {@code email} или {@code username}
+     * @param address адрес почты или логин, соответствующий способу поиска
+     * @param settings снимок подключения, из которого берутся URL сервера и ID бота
+     * @return ключ локального кеша из адреса сервера, ID бота, способа поиска и адреса получателя
      */
     private String cacheKey(String field, String address, Map<String, String> settings) {
         return value(ChannelKeys.MATTERMOST_DOMAIN, settings) + '\u0000'
@@ -123,18 +161,44 @@ public class MattermostClient {
     }
 
     /**
-     * Проверочная отправка с админ-страницы: домен, токен и botId берутся из формы.
-     * Кеш каналов не используется — проверяют, как правило, другой сервер или токен,
-     * и записывать результат проверки в рабочий кеш нельзя.
+     * Проверяет параметры из формы без обращения к кешу личных каналов. Сохранённая привязка могла
+     * относиться к другому серверу или боту.
+     *
+     * @param email адрес электронной почты получателя
+     * @param text текст публикации до ограничения длины
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @throws MattermostException если пользователь не найден или пробное сообщение не удалось
+     *     отправить
      */
     public void sendTest(String email, String text, Map<String, String> settings) {
         sendTestTo("email", email, text, settings);
     }
 
+    /**
+     * Проверяет доставку по логину на стенде. Обходит кеш действующих подключений даже при совпадении
+     * имени бота.
+     *
+     * @param username логин в Mattermost после преобразования для стенда
+     * @param text текст публикации до ограничения длины
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @throws MattermostException если пользователь не найден или пробное сообщение не удалось
+     *     отправить
+     */
     public void sendTestByUsername(String username, String text, Map<String, String> settings) {
         sendTestTo("username", username, text, settings);
     }
 
+    /**
+     * Для полной конфигурации использует копию переданных параметров. Если часть ключей отсутствует,
+     * дополняет сохранённые настройки непустыми полями формы.
+     *
+     * @param field поле поиска Mattermost, {@code email} или {@code username}
+     * @param address адрес почты или логин, соответствующий способу поиска
+     * @param text текст публикации до ограничения длины
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @throws MattermostException если пользователь не найден или пробное сообщение не удалось
+     *     отправить
+     */
     private void sendTestTo(String field, String address, String text, Map<String, String> settings) {
         if (settings.keySet().containsAll(java.util.Set.of(ChannelKeys.MATTERMOST_DOMAIN, ChannelKeys.MATTERMOST_TOKEN, ChannelKeys.MATTERMOST_BOT_ID))) {
             sendTestSnapshot(field, address, text, Map.copyOf(settings));
@@ -145,6 +209,17 @@ public class MattermostClient {
         sendTestSnapshot(field, address, text, Map.copyOf(merged));
     }
 
+    /**
+     * Выполняет поиск и публикацию с одним снимком подключения. Смена настроек между запросами не
+     * меняет адрес сервера и бота.
+     *
+     * @param field поле поиска Mattermost, {@code email} или {@code username}
+     * @param address адрес почты или логин, соответствующий способу поиска
+     * @param text текст публикации до ограничения длины
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @throws MattermostException если пользователь не найден или пробное сообщение не удалось
+     *     отправить
+     */
     private void sendTestSnapshot(String field, String address, String text, Map<String, String> settings) {
         String channelId = resolveDirectChannelId(field, address, settings)
                 .orElseThrow(() -> new MattermostException(
@@ -154,12 +229,29 @@ public class MattermostClient {
                 value(ChannelKeys.MATTERMOST_TOKEN, settings), channelId, text);
     }
 
-    /** Значение настройки: из формы, а если там пусто — из сохранённых настроек. */
+    /**
+     * Читает параметр из переданного снимка. Не обращается к хранилищу повторно, поэтому смена
+     * подключения во время запроса не затронет начатую отправку.
+     *
+     * @param key имя параметра подключения из {@link ChannelKeys}
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @return значение из снимка или пустая строка, если значение отсутствует
+     */
     private String value(String key, Map<String, String> settings) {
         String fromForm = settings.get(key);
         return fromForm == null ? "" : fromForm;
     }
 
+    /**
+     * Ищет пользователя в Mattermost и запрашивает личный канал с ботом. Повторный запрос пары
+     * пользователей возвращает существующий канал.
+     *
+     * @param field поле поиска Mattermost, {@code email} или {@code username}
+     * @param address адрес почты или логин, соответствующий способу поиска
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @return ID канала или пустой {@link Optional} при HTTP 404 на этапе поиска
+     * @throws MattermostException если запрос поиска или создания канала завершился ошибкой
+     */
     private Optional<String> resolveDirectChannelId(String field, String address, Map<String, String> settings) {
         String domain = value(ChannelKeys.MATTERMOST_DOMAIN, settings);
         String token  = value(ChannelKeys.MATTERMOST_TOKEN, settings);
@@ -173,7 +265,8 @@ public class MattermostClient {
         requireSuccess(userResp, "username".equals(field) ? "поиск по логину" : "поиск по email");
         String userId = extractId(userResp.body());
 
-        // POST /api/v4/channels/direct — идемпотентно, возвращает существующий канал
+        // Запрашивает личный канал для пары пользователей. Повторный запрос возвращает существующий
+        // канал, поэтому отдельно искать его перед созданием не требуется.
         String body = "[" + JsonUtil.jsonString(botId) + "," + JsonUtil.jsonString(userId) + "]";
         HttpResponse<String> chanResp = post(domain, token, "/api/v4/channels/direct", body);
         requireSuccess(chanResp, "открытие личного канала");
@@ -182,13 +275,22 @@ public class MattermostClient {
     }
 
     /**
-     * Сбрасывает кеш канала: пользователя могли удалить или пересоздать в Mattermost,
-     * и тогда сохранённый id перестаёт работать до следующего резолва.
+     * Удаляет привязку после ошибки отправки. При следующем обращении клиент заново найдёт канал для
+     * учётной записи, которую могли пересоздать.
+     *
+     * @param email адрес, использованный при первоначальном поиске личного канала
+     * @param settings снимок параметров подключения Mattermost для этой операции
      */
     public void forgetChannel(String email, Map<String, String> settings) {
         channelIds.invalidate(cacheKey("email", email, settings));
     }
 
+    /**
+     * Удаляет только привязку, найденную по логину. Кеш поиска по почте имеет отдельный ключ.
+     *
+     * @param username логин в Mattermost после преобразования для стенда
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     */
     void forgetUsername(String username, Map<String, String> settings) {
         channelIds.invalidate(cacheKey("username", username, settings));
     }
@@ -215,6 +317,10 @@ public class MattermostClient {
     /**
      * Исключает архивные каналы, личные и групповые чаты.
      * При совпадении имён сохраняет доступ по ID каждого канала.
+     *
+     * @param channels массив каналов из ответа Mattermost
+     * @return соответствие имён и идентификаторов каналов их ID, пустая строка для неоднозначного
+     *     имени
      */
     public static Map<String, String> indexChannels(JsonNode channels) {
         Map<String, String> result = new java.util.HashMap<>();
@@ -228,16 +334,43 @@ public class MattermostClient {
         return result;
     }
 
-    /** Отправляет сообщение в канал. Бросает {@link MattermostException} при сбое. */
+    /**
+     * Отправляет готовый текст в выбранный канал. При сбое передаёт {@link MattermostException}
+     * вызывающему коду для учёта неудачной попытки.
+     *
+     * @param channelId идентификатор канала Mattermost для публикации
+     * @param text текст публикации до ограничения длины
+     * @throws MattermostException если запрос не выполнен или сервер отклонил публикацию
+     * @throws MattermostException если запрос не выполнен или сервер отклонил публикацию
+     */
     public void sendMessage(String channelId, String text) {
         sendMessage(channelId, text, configuration());
     }
 
+    /**
+     * Публикует сообщение с теми же параметрами, с которыми определили канал. Не перечитывает
+     * подключение во время отправки.
+     *
+     * @param channelId идентификатор канала Mattermost для публикации
+     * @param text текст публикации до ограничения длины
+     * @param settings снимок параметров подключения Mattermost для этой операции
+     * @throws MattermostException если запрос не выполнен или сервер отклонил публикацию
+     */
     public void sendMessage(String channelId, String text, Map<String, String> settings) {
         postMessage(value(ChannelKeys.MATTERMOST_DOMAIN, settings),
                 value(ChannelKeys.MATTERMOST_TOKEN, settings), channelId, text);
     }
 
+    /**
+     * Ограничивает длину текста и кодирует поля в JSON. Считает публикацию успешной только при ответе
+     * HTTP 2xx.
+     *
+     * @param domain базовый URL сервера Mattermost
+     * @param token токен для авторизации запроса к API
+     * @param channelId идентификатор канала Mattermost для публикации
+     * @param text текст публикации до ограничения длины
+     * @throws MattermostException если запрос не выполнен или сервер отклонил публикацию
+     */
     private void postMessage(String domain, String token, String channelId, String text) {
         String body = "{\"channel_id\":" + JsonUtil.jsonString(channelId)
                 + ",\"message\":" + JsonUtil.jsonString(trimToLimit(text)) + "}";
@@ -245,14 +378,26 @@ public class MattermostClient {
         log.debug("Сообщение отправлено в канал {}", channelId);
     }
 
-    /** ponytail: HttpClient в Java 17 не закрывается — гасим хотя бы его пул потоков. */
+    /**
+     * Останавливает потоки клиента при выгрузке плагина. Иначе после обновления они могут продолжать
+     * удерживать прежний загрузчик классов.
+     */
     @PreDestroy
     public void destroy() {
         executor.shutdownNow();
     }
 
-    // ---- HTTP-обёртки ----
 
+    /**
+     * Выполняет чтение с токеном бота. Вызывающий метод отдельно трактует HTTP 404 при поиске
+     * пользователя.
+     *
+     * @param domain базовый URL сервера Mattermost
+     * @param token токен для авторизации запроса к API
+     * @param path путь API с параметрами поиска
+     * @return ответ Mattermost до проверки кода HTTP
+     * @throws MattermostException если соединение прервано или запрос не выполнен
+     */
     private HttpResponse<String> get(String domain, String token, String path) {
         return execute(HttpRequest.newBuilder()
                 .uri(URI.create(domain + path))
@@ -261,6 +406,16 @@ public class MattermostClient {
                 .GET().build());
     }
 
+    /**
+     * Отправляет JSON от имени бота. Проверку результата выполняет код конкретной операции.
+     *
+     * @param domain базовый URL сервера Mattermost
+     * @param token токен для авторизации запроса к API
+     * @param path путь API для создания канала или отправки сообщения
+     * @param body тело запроса в формате JSON
+     * @return ответ Mattermost с кодом HTTP и телом
+     * @throws MattermostException если соединение прервано или запрос не выполнен
+     */
     private HttpResponse<String> post(String domain, String token, String path, String body) {
         return execute(HttpRequest.newBuilder()
                 .uri(URI.create(domain + path))
@@ -274,6 +429,10 @@ public class MattermostClient {
     /**
      * Единственная точка выхода в сеть — здесь и логируется весь обмен с Mattermost.
      * Тела запросов не пишем: в них уходит текст задач и комментариев.
+     *
+     * @param req HTTP-запрос к внешнему сервису
+     * @return ответ сервера вместе с кодом HTTP, который проверяет вызывающий метод
+     * @throws MattermostException если соединение прервано или запрос не выполнен
      */
     private HttpResponse<String> execute(HttpRequest req) {
         long startedAt = System.nanoTime();
@@ -294,14 +453,24 @@ public class MattermostClient {
         }
     }
 
+    /**
+     * Вычисляет длительность запроса по монотонным часам. Перевод системных часов не влияет на
+     * измерение.
+     *
+     * @param startedAt время начала операции по монотонным часам в наносекундах
+     * @return прошедшее время в миллисекундах
+     */
     private static long elapsedMs(long startedAt) {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
     }
 
     /**
-     * Тело ответа в текст исключения не попадает: оно уходит администратору в поле
-     * {@code error} проверочной отправки и в plugin.log, а домен задаёт он же —
-     * это превращало проверку канала в чтение ответов произвольного хоста.
+     * Проверяет код HTTP перед разбором ответа. В диагностику передаёт название операции и статус без
+     * содержимого ответа.
+     *
+     * @param resp ответ внешнего сервиса
+     * @param operation название операции для журнала ошибок
+     * @throws MattermostException если код ответа находится вне диапазона 200–299
      */
     private static void requireSuccess(HttpResponse<String> resp, String operation) {
         int status = resp.statusCode();
@@ -311,6 +480,14 @@ public class MattermostClient {
         }
     }
 
+    /**
+     * Извлекает строковый идентификатор из ответа Mattermost. Пустое значение не позволяет адресовать
+     * следующий запрос.
+     *
+     * @param json ответ поиска пользователя или создания личного канала
+     * @return непустой идентификатор из корневого поля {@code id}
+     * @throws MattermostException если ответ не содержит непустое строковое поле {@code id}
+     */
     public static String extractId(String json) {
         try {
             JsonNode root = json == null ? null : MAPPER.readTree(json);
@@ -319,15 +496,19 @@ public class MattermostClient {
                 return id.textValue();
             }
         } catch (IOException e) {
-            // Не включаем ответ сервера в исключение.
+            // Ответ сервера может содержать данные сообщения. Не включаем его в исключение, которое
+            // попадёт в журнал Jira.
         }
         throw new MattermostException("Некорректный ответ Mattermost: ожидается строковое поле 'id'");
     }
 
     /**
-     * Обрезает сообщение под предел поста Mattermost: длинное правка описания
-     * иначе даёт 400 на каждом получателе. Если обрезали внутри блока кода,
-     * забор закрывается — иначе остаток сообщения рендерится как код.
+     * Сокращает сообщение с учётом места для многоточия. Если обрезка оставила блок кода открытым,
+     * добавляет закрывающие кавычки после сокращённого текста.
+     *
+     * @param text текст публикации до ограничения длины
+     * @return исходный текст, включая {@code null}, или сокращённое сообщение с завершённым блоком
+     *     кода
      */
     public static String trimToLimit(String text) {
         if (text == null || text.length() <= MESSAGE_LIMIT) {
@@ -341,6 +522,13 @@ public class MattermostClient {
         return sb.toString();
     }
 
+    /**
+     * Подсчитывает границы блоков кода. Нечётное число указывает на незавершённый блок после
+     * сокращения текста.
+     *
+     * @param text текст публикации до ограничения длины
+     * @return число последовательностей из трёх обратных кавычек
+     */
     private static int countFences(String text) {
         int count = 0;
         for (int i = text.indexOf("```"); i >= 0; i = text.indexOf("```", i + 3)) {
@@ -350,7 +538,20 @@ public class MattermostClient {
     }
 
     public static class MattermostException extends RuntimeException {
+        /**
+         * Сохраняет причину ошибки запроса для обработки на уровне канала. В тексте ошибки не следует
+         * передавать секреты или тело сообщения.
+         *
+         * @param message текст сообщения
+         */
         public MattermostException(String message) { super(message); }
+        /**
+         * Сохраняет причину ошибки запроса для обработки на уровне канала. В тексте ошибки не следует
+         * передавать секреты или тело сообщения.
+         *
+         * @param message текст сообщения
+         * @param cause исходное исключение для диагностики причины
+         */
         public MattermostException(String message, Throwable cause) { super(message, cause); }
     }
 }

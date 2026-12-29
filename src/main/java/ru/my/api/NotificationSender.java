@@ -6,9 +6,8 @@ import ru.my.model.NotificationChannel;
 import java.util.Map;
 
 /**
- * Транспортный уровень доставки уведомлений: отвечает только за отправку
- * уже сформированного сообщения по конкретному каналу.
- * Форматирование текста — ответственность {@link MessageFormatter}.
+ * Доставляет готовое сообщение по одному каналу. Разметку и экранирование значений выполняет {@link
+ * MessageFormatter} до вызова отправщика.
  */
 public interface NotificationSender {
 
@@ -26,10 +25,12 @@ public interface NotificationSender {
     void send(ApplicationUser recipient, String message);
 
     /**
-     * То же, но с темой — она нужна письму. Остальные каналы тему игнорируют:
-     * в чате сообщение одно, и заголовок в нём был бы лишней строкой.
+     * Отправляет сообщение с темой письма. Каналы без отдельного поля для темы передают только тело
+     * сообщения.
      *
+     * @param recipient фактический получатель сообщения
      * @param subject тема письма; {@code null} или пусто — канал решает сам
+     * @param message текст сообщения
      */
     default void send(ApplicationUser recipient, String subject, String message) {
         send(recipient, message);
@@ -59,8 +60,10 @@ public interface NotificationSender {
     }
 
     /**
-     * Канал, который обслуживает этот отправщик.
-     * Используется для построения маппинга в {@link ru.my.impl.NotificationServiceImpl}.
+     * Указывает канал доставки. По нему {@link ru.my.impl.NotificationServiceImpl} выбирает отправщика
+     * для готового сообщения.
+     *
+     * @return канал, через который отправщик доставляет сообщение
      */
     NotificationChannel channel();
 }

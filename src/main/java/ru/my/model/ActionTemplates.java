@@ -21,6 +21,12 @@ public final class ActionTemplates {
     private static final Pattern PLACEHOLDER = Pattern.compile(
             "\\{(author|assignee|reporter|recipient)}\\.?\\{(displayName|email|username)}|\\{([a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)?)}");
 
+    /**
+     * Объединяет два варианта записи составного поля пользователя.
+     *
+     * @param matcher текущее совпадение с параметром шаблона
+     * @return имя параметра без фигурных скобок
+     */
     private static String placeholderName(Matcher matcher) {
         return matcher.group(1) == null ? matcher.group(3) : matcher.group(1) + "." + matcher.group(2);
     }
@@ -49,12 +55,22 @@ public final class ActionTemplates {
     /**
      * Ключ темы письма, например {@code "action.mention.subject.email"}.
      * Тема есть только у почты: у чатов темы нет, там всё в одном сообщении.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @return ключ темы письма для действия
      */
     public static String subjectKey(NotificationAction action) {
         return "action." + action.key() + ".subject." + NotificationChannel.EMAIL.name().toLowerCase(Locale.ROOT);
     }
 
-    /** Ключ шаблона канала, например {@code "action.mention.template.mattermost"}. */
+    /**
+     * Определяет ключ шаблона для сочетания действия и канала. Например, для упоминания в Mattermost
+     * используется {@code action.mention.template.mattermost}.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @param channel канал, для которого выполняется операция
+     * @return ключ основного шаблона для действия и канала
+     */
     public static String templateKey(NotificationAction action, NotificationChannel channel) {
         return "action." + action.key() + ".template." + channel.name().toLowerCase(Locale.ROOT);
     }
@@ -65,6 +81,10 @@ public final class ActionTemplates {
      * <p>
      * Отдельный шаблон вместо заглушки вместо {@code {comment}}: текст «Комментарий:»
      * перед пустым местом выглядит сбоем, а формулировка без текста обычно другая.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @param channel канал, для которого выполняется операция
+     * @return ключ шаблона без цитаты комментария
      */
     public static String templateKeyNoText(NotificationAction action, NotificationChannel channel) {
         return templateKey(action, channel) + NO_TEXT_SUFFIX;
@@ -74,6 +94,7 @@ public final class ActionTemplates {
      * Возвращает действие, которому принадлежит ключ шаблона — обычного или
      * без текста комментария.
      *
+     * @param key ключ настройки шаблона
      * @return действие или {@code null}, если ключ не является ключом шаблона
      */
     public static NotificationAction actionOfTemplateKey(String key) {
@@ -112,23 +133,35 @@ public final class ActionTemplates {
     /**
      * То же, но без экранирования: тема письма — обычный текст, и {@code &amp;}
      * в ней выглядел бы опечаткой, а не разметкой.
+     *
+     * @param template текст шаблона до подстановки параметров
+     * @param values значения для подстановки по именам параметров
+     * @return текст после подстановки значений без экранирования для разметки канала
      */
     public static String renderPlain(String template, Map<String, String> values) {
         return substitute(template, values, value -> value == null ? "" : value);
     }
 
+    /**
+     * Обходит исходный шаблон один раз. Вставленный текст не участвует в дальнейшем поиске
+     * параметров.
+     *
+     * @param template текст шаблона до подстановки параметров
+     * @param values значения для подстановки по именам параметров
+     * @param prepare преобразование значения перед вставкой в шаблон
+     * @return сообщение с подставленными значениями и сохранёнными неизвестными параметрами
+     */
     private static String substitute(String template, Map<String, String> values,
                                      UnaryOperator<String> prepare) {
-        // один проход по шаблону, а не замена значений по очереди: иначе значение,
-        // внутри которого оказался текст вида {comment} (например, в summary),
-        // подменялось бы следующей итерацией уже как плейсхолдер
+        // Читаем параметры только из исходного шаблона. Если в названии задачи встретится {comment},
+        // оставляем его частью названия. Неизвестные параметры сохраняем в тексте.
         Matcher matcher = PLACEHOLDER.matcher(template);
         StringBuilder result = new StringBuilder(template.length());
         while (matcher.find()) {
             String name = placeholderName(matcher);
             String replacement = values.containsKey(name)
                     ? prepare.apply(values.get(name))
-                    : matcher.group();   // неизвестный плейсхолдер остаётся в тексте как есть
+                    : matcher.group();
             matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
         }
         matcher.appendTail(result);
@@ -139,6 +172,8 @@ public final class ActionTemplates {
      * Проверяет шаблон на плейсхолдеры, которых нет у действия — иначе опечатка
      * вроде {@code {issuekey}} молча уедет в сообщение в сыром виде.
      *
+     * @param template текст шаблона до подстановки параметров
+     * @param action действие, для которого формируется уведомление
      * @return список неизвестных плейсхолдеров без скобок; пустой — шаблон корректен
      */
     public static List<String> unknownPlaceholders(String template, NotificationAction action) {
@@ -154,14 +189,12 @@ public final class ActionTemplates {
     }
 
     /**
-     * Telegram и письмо — разметка HTML, поэтому спецсимволы в значениях экранируются.
-     * Для Mattermost экранируется только забор блока кода: остальные
-     * markdown-спецсимволы в свободном тексте безвредны, а обратные слэши были бы
-     * видны получателю.
-     * <p>
-     * Тело письма администратор пишет разметкой сам, поэтому экранируются только
-     * подставляемые значения: заголовок задачи с {@code <b>} не должен стать
-     * разметкой в письме.
+     * Экранирует значения для разметки выбранного канала. В HTML письма и Telegram защищает специальные
+     * символы. В Mattermost обрабатывает последовательности, которые могут закрыть блок кода.
+     *
+     * @param value значение параметра из задачи до экранирования
+     * @param channel канал, для которого выполняется операция
+     * @return значение, подготовленное для разметки указанного канала
      */
     private static String escape(String value, NotificationChannel channel) {
         if (value == null) {
@@ -177,18 +210,15 @@ public final class ActionTemplates {
     }
 
     /**
-     * Нейтрализует забор блока кода Mattermost. Три обратные кавычки в значении
-     * закрывают блок ```` ```diff ````, который ставит форматтер или шаблон, и дальше
-     * текст задачи рендерится как разметка — вплоть до картинки с внешнего хоста
-     * в личном сообщении получателя.
-     * <p>
-     * ponytail: между кавычками вставляется символ нулевой ширины — получатель
-     * видит тот же текст, а забором эта последовательность быть перестаёт.
+     * Разрывает последовательности обратных кавычек символом нулевой ширины. Иначе текст задачи может
+     * закрыть блок кода и превратить оставшуюся часть сообщения в активную разметку Mattermost.
+     *
+     * @param value значение параметра из задачи до экранирования
+     * @return текст без последовательностей, способных завершить блок кода
      */
     public static String breakCodeFence(String value) {
-        // символ нулевой ширины ставится после каждой кавычки, у которой следом ещё
-        // две: простой replace("```", …) на четырёх кавычках оставлял три подряд
-        // в хвосте, то есть забор по-прежнему закрывался
+        // Разрываем все перекрывающиеся тройки обратных кавычек символом нулевой ширины. Одна замена в
+        // последовательности из четырёх кавычек может оставить ещё три и закрыть блок кода.
         return value == null ? "" : value.replaceAll("`(?=``)", "`\u200B");
     }
 }

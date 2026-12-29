@@ -13,6 +13,10 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Проверяет разметку Bot API для коротких значений и многострочных изменений. Теги форматирования
+ * должны сохраниться, а символы из задачи должны остаться текстом.
+ */
 public class TelegramMessageFormatterTest {
 
     private final TelegramMessageFormatter formatter = new TelegramMessageFormatter();
@@ -95,10 +99,25 @@ public class TelegramMessageFormatterTest {
         assertTrue(result.contains("<pre>"));
     }
 
+    /**
+     * Оставляет в истории одно поле, чтобы проверить форматирование старого и нового значений
+     * отдельно от других изменений.
+     *
+     * @param field имя поля Jira
+     * @param from исходное значение поля или {@code null}, если поле было пустым
+     * @param to новое значение поля или {@code null} после очистки
+     * @return набор из одного изменения
+     */
     private static DiffResult singleChange(String field, String from, String to) {
         return new DiffResult(List.of(new DiffResult.FieldChange(field, from, to)));
     }
 
+    /**
+     * Предоставляет форматировщику сведения о задаче без подключения Jira.
+     *
+     * @param summary заголовок задачи Jira
+     * @return задача с заданным заголовком
+     */
     private static Issue mockIssue(String summary) {
         Issue issue = mock(Issue.class);
         when(issue.getKey()).thenReturn("PROJ-1");

@@ -1,3 +1,5 @@
+// Проверяем порядок работы клавиатуры при открытом диалоге. Нажатие Escape во вложенном элементе не
+// должно закрыть сразу несколько уровней интерфейса.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const fs = require('node:fs');
@@ -19,6 +21,11 @@ test('Tab wraps inside the visible panel and skips disabled and inert controls',
   const ctx = { document, dialogRef: { current: dialog }, getComputedStyle: el => el };
   const start = source.indexOf('function handleDialogKeyDown(');
   vm.runInNewContext(source.slice(start, source.indexOf('\n  }', start) + 4), ctx);
+  /**
+   * @param from элемент с исходным фокусом
+   * @param shiftKey нажата ли клавиша Shift
+   * @param expected ожидаемый элемент после перехода
+   */
   function tab(from, shiftKey, expected) {
     from.focus();
     let prevented = false;

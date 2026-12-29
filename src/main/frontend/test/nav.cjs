@@ -1,3 +1,5 @@
+// Воспроизводим загрузку диалога по нажатию на пункт меню. Проверяем, как обработчик завершает
+// попытку, если загрузчик и таймер отвечают в разное время.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const fs = require('node:fs');

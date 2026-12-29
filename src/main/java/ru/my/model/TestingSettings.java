@@ -5,7 +5,10 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.Map;
 
-/** Тестовые опции не меняют идентификаторы и права пользователей Jira. */
+/**
+ * Управляет проверками на стенде. Преобразование имени для поиска адресата не меняет учётную запись и
+ * права в Jira.
+ */
 public final class TestingSettings {
     public static final String ENV = "testing.environment";
     public static final String PROD = "prod";
@@ -17,11 +20,25 @@ public final class TestingSettings {
 
     private TestingSettings() {}
 
+    /**
+     * Проверяет режим стенда и разрешение на упоминание себя. В рабочем окружении тестовый флаг не
+     * действует.
+     *
+     * @param settings параметры окружения и преобразования логина
+     * @return {@code true}, если автор может получить собственное упоминание
+     */
     public static boolean allowSelfMention(AdminSettingsService settings) {
         return STAGE.equals(settings.get(ENV, PROD)) && Boolean.parseBoolean(settings.get(SELF, "false"));
     }
 
-    /** null означает обычный поиск Mattermost по email. */
+    /**
+     * Определяет имя для поиска на стенде. Если метод возвращает {@code null}, поиск Mattermost
+     * выполняется по адресу электронной почты.
+     *
+     * @param login логин пользователя Jira до преобразования для стенда
+     * @param settings параметры окружения и преобразования логина
+     * @return логин Mattermost без префикса в нижнем регистре или {@code null} для поиска по почте
+     */
     public static String mattermostLogin(String login, Map<String, String> settings) {
         if (login == null || !STAGE.equals(settings.get(ENV)) || !Boolean.parseBoolean(settings.get(STRIP))) {
             return null;

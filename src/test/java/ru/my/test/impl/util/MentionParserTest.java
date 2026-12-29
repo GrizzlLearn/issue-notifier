@@ -9,6 +9,10 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+/**
+ * Проверяет, какие логины станут получателями после разбора комментария. Повторы одного имени не
+ * должны увеличивать список адресатов.
+ */
 public class MentionParserTest {
 
     @Test
@@ -28,7 +32,10 @@ public class MentionParserTest {
         assertTrue(MentionParser.parse(null).isEmpty());
     }
 
-    /** Сотня упоминаний в одном комментарии — это рассылка, а не уведомление. */
+    /**
+     * Ограничиваем число адресатов одного комментария. Проверяем поведение на длинном списке упоминаний,
+     * который превышает допустимый предел.
+     */
     @Test
     public void stopsAfterLimit() {
         StringBuilder text = new StringBuilder();

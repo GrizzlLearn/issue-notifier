@@ -16,6 +16,10 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Воспроизводит записи истории Jira без загрузки задачи. Проверяет, что заполнение и очистка поля
+ * различаются и что тип пользовательского поля сохраняется независимо от его названия.
+ */
 @RunWith(MockitoJUnitRunner.class)
 public class DiffFormatterTest {
 
@@ -46,9 +50,6 @@ public class DiffFormatterTest {
         assertEquals(2, result.getChanges().size());
     }
 
-    /**
-     * Поле было очищено — newstring = null (Jira ставит null, не пустую строку).
-     */
     @Test
     public void handlesFieldClearedToNull() {
         GenericValue item = mockItem("Fix Version", "1.0", null);
@@ -59,9 +60,6 @@ public class DiffFormatterTest {
         assertNull(result.getChanges().get(0).toValue());
     }
 
-    /**
-     * Поле заполнено впервые — oldstring = null.
-     */
     @Test
     public void handlesFieldSetForFirstTime() {
         GenericValue item = mockItem("Due Date", null, "2026-12-31");
@@ -72,9 +70,6 @@ public class DiffFormatterTest {
         assertEquals("2026-12-31", result.getChanges().get(0).toValue());
     }
 
-    /**
-     * Запись с пустым полем field (защита от мусорных данных Jira).
-     */
     @Test
     public void skipsItemsWithBlankFieldName() {
         GenericValue blank = mockItem("", "old", "new");
@@ -86,8 +81,8 @@ public class DiffFormatterTest {
     }
 
     /**
-     * Кастомное поле распознаётся по {@code fieldtype}: по нему админская галка
-     * «Кастомные поля» отличает их от системных, а не по имени поля.
+     * Название пользовательского поля может совпасть с системным. Проверяем, что разбор сохраняет
+     * признак {@code fieldtype} из истории.
      */
     @Test
     public void marksCustomFieldChange() {
@@ -101,8 +96,16 @@ public class DiffFormatterTest {
         assertFalse(result.getChanges().get(1).isCustom());
     }
 
-    // ---- вспомогательные методы ----------------------------------------
 
+    /**
+     * Воспроизводит значения дочерней записи истории Jira. Отдельные аргументы позволяют проверить
+     * заполнение и очистку поля.
+     *
+     * @param field имя поля Jira
+     * @param oldString прежнее текстовое значение поля
+     * @param newString новое текстовое значение поля
+     * @return запись изменения для преобразования
+     */
     private GenericValue mockItem(String field, String oldString, String newString) {
         GenericValue item = mock(GenericValue.class);
         when(item.getString("field")).thenReturn(field);
@@ -111,6 +114,11 @@ public class DiffFormatterTest {
         return item;
     }
 
+    /**
+     * Проверяет отсутствие значения после чтения записи истории.
+     *
+     * @param value значение для обработки
+     */
     private static void assertNull(Object value) {
         org.junit.Assert.assertNull(value);
     }

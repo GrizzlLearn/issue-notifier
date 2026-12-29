@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { telegramCoverage } from '../../api';
 
-/** Показывает доступность Telegram для выбранных пользователей. */
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.all проверять ли всех пользователей
+ * @param props.keys ключи пользователей для запроса
+ * @returns {React.ReactNode} сведения о доступности чата Telegram для пользователей
+ */
 export default function TelegramCoverage({ all, keys }) {
   const [message, setMessage] = useState('');
   // Состав получателей может измениться во время запроса. При смене списка

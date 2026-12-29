@@ -1,3 +1,5 @@
+// Проверяем работу списка доступа с сохранёнными ключами. Выбранные пользователи должны оставаться
+// доступными при смене поисковой выдачи.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -53,6 +55,10 @@ const last = renderToStaticMarkup(React.cloneElement(column, { atLimit: true }))
 assert.doesNotMatch(last, /Показать ещё/);
 assert.match(last, /100 совпадениями/);
 
+/**
+ * @param value ключ режима доступа
+ * @returns свойства переключателя выбранного режима
+ */
 function mode(value) {
   return render().props.children[2].find(label => label.key === value).props.children[0].props;
 }

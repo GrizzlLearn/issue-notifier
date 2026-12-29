@@ -58,8 +58,8 @@ import ru.my.model.ProjectContext;
 import ru.my.model.ProjectContexts;
 
 /**
- * Проверяет оркестрацию: фильтрацию наблюдателей, делегирование,
- * выбор каналов, исключение автора события и изоляцию ошибок отправщика.
+ * Проверяет путь от выбора исходных адресатов до подтверждения доставки. Сценарии различают совпадение
+ * получателей, повторы каналов в профиле и восстановление после частичной ошибки.
  */
 @RunWith(MockitoJUnitRunner.class)
 public class NotificationServiceTest {
@@ -82,7 +82,6 @@ public class NotificationServiceTest {
     private ApplicationUser watcher;
     private Issue issue;
 
-    // diff-фикстуры: с изменениями и без
     private static final DiffResult EMPTY_DIFF = new DiffResult(List.of());
     private static final DiffResult NON_EMPTY_DIFF = new DiffResult(
             List.of(new DiffResult.FieldChange("Status", "Open", "In Progress")));
@@ -97,15 +96,14 @@ public class NotificationServiceTest {
 
         lenient().when(adminSettingsService.get(org.mockito.ArgumentMatchers.startsWith("features."), eq("false")))
                 .thenReturn("true");
-        // рассылка наблюдателям выключена по умолчанию — в тестах processEvent включаем,
-        // кроме теста, который эту дефолтную выключенность и проверяет.
-        // Матчер на дефолтное значение любой: иначе смена дефолта в коде оставила бы
-        // мок без стаба, processEvent тихо выходил бы, а негативные тесты остались
-        // бы зелёными по неверной причине
+        // Рассылка наблюдателям при первой установке выключена. Включаем её для проверки фильтров, кроме
+        // сценария, который проверяет исходное состояние.
+        // Не привязываем ответ Mockito ко второму аргументу чтения настройки. Иначе смена значения по
+        // умолчанию остановит обработку до проверяемого фильтра, а тест на отсутствие отправки всё равно
+        // пройдёт.
         lenient().when(adminSettingsService.get(eq(ActionTemplates.WATCHERS_ENABLED_KEY), anyString()))
                 .thenReturn("true");
 
-        // право видеть задачу есть у всех, кроме отдельно оговорённых тестов
         lenient().when(permissionManager.hasPermission(
                 eq(ProjectPermissions.BROWSE_PROJECTS), any(Issue.class), any(ApplicationUser.class)))
                 .thenReturn(true);
@@ -132,7 +130,6 @@ public class NotificationServiceTest {
 
     @Test
     public void skipsWhenNoFormattersRegistered() {
-        // Пустые карты — гонка инициализации или незарегистрированные каналы
         NotificationServiceImpl emptyService = new NotificationServiceImpl(
                 watcherManager, customFieldManager, permissionManager,
                 commentManager, commentPermissionManager, userSettingsService,
@@ -154,7 +151,10 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    /** Записи в настройках нет — рассылка наблюдателям не идёт: это дефолт плагина. */
+    /**
+     * В базе ещё нет переключателя наблюдения. Проверяем начальное состояние отдельно от случая, когда
+     * администратор явно отключил функцию.
+     */
     @Test
     public void skipsEventWhenWatcherNotificationsNotConfigured() {
         when(adminSettingsService.get(eq(ActionTemplates.WATCHERS_ENABLED_KEY), anyString())).thenReturn("");
@@ -166,8 +166,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Админ оставил только «Описание», а менялся статус — уведомлять не о чем,
-     * наблюдателей даже не спрашиваем.
+     * Изменился статус, а в фильтре выбрано только описание. Проверяем ранний выход до загрузки списка
+     * наблюдателей.
      */
     @Test
     public void skipsEventWhenChangedFieldGroupIsUnchecked() {
@@ -204,7 +204,6 @@ public class NotificationServiceTest {
 
     @Test
     public void doesNotSendTwiceWhenChannelIsDuplicated() {
-        // channels содержит MATTERMOST дважды — LinkedHashSet защищает от двойной отправки
         when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
         when(userSettingsService.getSettings(watcher))
                 .thenReturn(UserSettings.builder()
@@ -279,9 +278,6 @@ public class NotificationServiceTest {
         verify(sender).send(watcher, "msg");
     }
 
-    /**
-     * Автор изменения — наблюдатель: он не должен получать уведомление о собственном действии.
-     */
     @Test
     public void skipsWatcherIfIsAuthorOfChange() {
         when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
@@ -291,9 +287,6 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    /**
-     * Другой наблюдатель получает уведомление, даже если автор тоже наблюдатель.
-     */
     @Test
     public void sendsToOtherWatcherWhenAuthorIsAlsoWatcher() {
         ApplicationUser other = new MockApplicationUser("bob");
@@ -332,9 +325,6 @@ public class NotificationServiceTest {
         verify(sender, never()).send(eq(watcher), any());
     }
 
-    /**
-     * Делегат без каналов не должен получать делегированные уведомления.
-     */
     @Test
     public void skipsDelegateWithoutChannels() {
         ApplicationUser delegate = new MockApplicationUser("bob");
@@ -381,7 +371,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Если watcher == recipient (нет делегирования) — второй вызов getSettings не делается.
+     * Без делегирования исходный и конечный адресаты совпадают. Их настройки достаточно прочитать один
+     * раз.
      */
     @Test
     public void doesNotCallGetSettingsTwiceWhenNoDelegate() {
@@ -394,9 +385,6 @@ public class NotificationServiceTest {
         verify(userSettingsService, times(1)).getSettings(watcher);
     }
 
-    /**
-     * Неактивный пользователь-наблюдатель должен быть пропущен ещё до обращения к его настройкам.
-     */
     @Test
     public void skipsInactiveWatcher() {
         ApplicationUser inactive = mock(ApplicationUser.class);
@@ -410,8 +398,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Если два наблюдателя делегировали уведомления одному получателю,
-     * сообщение должно уйти ровно один раз, а не дважды.
+     * Два наблюдателя передали уведомления одному коллеге. Проверяем число фактических отправок после
+     * объединения адресатов.
      */
     @Test
     public void sendsOnceWhenTwoWatchersDelegateToSameRecipient() {
@@ -438,8 +426,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Admin-флаги каналов должны читаться один раз на всё событие,
-     * независимо от числа получателей.
+     * Добавляем нескольких получателей одного события. Число чтений общих настроек каналов должно
+     * остаться прежним.
      */
     @Test
     public void checksAdminChannelFlagsOncePerEvent() {
@@ -461,7 +449,6 @@ public class NotificationServiceTest {
         verify(adminSettingsService, times(1)).isChannelEnabled(NotificationChannel.MATTERMOST);
     }
 
-    /** Получателю уведомления о действии второе сообщение об изменении полей не уходит. */
     @Test
     public void excludedRecipientGetsNoFieldChangeMail() {
         when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
@@ -472,9 +459,7 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    // ---- уведомления о действиях ----------------------------------------
 
-    /** Контекстов нет вообще — значит действие нигде не включено, и плагин молчит. */
     @Test
     public void actionIsSkippedWhenNoContextEnablesIt() {
         service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher), Map.of());
@@ -483,7 +468,6 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    /** Действие есть в контексте, но выключено — уведомления не уходят. */
     @Test
     public void actionIsSkippedWhenDisabledInContext() {
         ProjectContext context = new ProjectContext(ProjectContexts.DEFAULT_ID, "Остальные проекты",
@@ -643,7 +627,6 @@ public class NotificationServiceTest {
         service.processAction(issue, null, NotificationAction.MENTION, List.of(watcher),
                 Map.of("issueKey", "PROJ-1"));
 
-        // получатели переданы явно — наблюдателей задачи не спрашиваем
         verify(watcherManager, never()).getWatchers(any(), any());
         verify(sender).send(watcher, "Упомянули в PROJ-1");
     }
@@ -659,7 +642,6 @@ public class NotificationServiceTest {
         verify(sender).send(watcher, "Комментарий в PROJ-1");
     }
 
-    /** Запрет администратора переключает сообщение на шаблон без текста комментария. */
     @Test
     public void adminBanOnCommentTextSwitchesTemplate() {
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий: {comment}");
@@ -675,7 +657,6 @@ public class NotificationServiceTest {
         verify(sender).send(watcher, "Новый комментарий в PROJ-1");
     }
 
-    /** Личная настройка получателя действует, даже если администратор текст разрешил. */
     @Test
     public void userCanHideCommentTextForThemselves() {
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий: {comment}");
@@ -696,8 +677,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Режим «всегда с текстом»: личная галка получателя не спрашивается — иначе
-     * администратор не может гарантировать, что текст дойдёт до всех.
+     * Администратор выбрал обязательный показ текста. Сохранённое личное предпочтение не должно
+     * переключить шаблон в этом режиме.
      */
     @Test
     public void shownModeIgnoresUserHiddenFlag() {
@@ -716,7 +697,6 @@ public class NotificationServiceTest {
         verify(sender).send(watcher, "Комментарий: секрет");
     }
 
-    /** Режим «всегда без текста» переключает на шаблон без комментария. */
     @Test
     public void hiddenModeSwitchesTemplateEvenIfUserAllowsText() {
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий: {comment}");
@@ -732,7 +712,10 @@ public class NotificationServiceTest {
         verify(sender).send(watcher, "Новый комментарий в PROJ-1");
     }
 
-    /** Текст не должен уехать через шаблон «без текста», даже если в нём оставили {comment}. */
+    /**
+     * Намеренно оставляем параметр комментария в шаблоне без текста. Проверяем, что содержимое удалено
+     * ещё до подстановки значений.
+     */
     @Test
     public void noTextTemplateNeverCarriesCommentBody() {
         enableAction(NotificationAction.COMMENT_ADDED, "неважно");
@@ -748,7 +731,6 @@ public class NotificationServiceTest {
         verify(sender).send(watcher, "Комментарий: ");
     }
 
-    /** Список получателей нужен слушателю, чтобы не слать им второе уведомление. */
     @Test
     public void actionReturnsRecipientsItReached() {
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий в {issueKey}");
@@ -758,7 +740,6 @@ public class NotificationServiceTest {
                 NotificationAction.COMMENT_ADDED, List.of(), Map.of()));
     }
 
-    /** Сбой одного канала не должен глушить остальные. */
     @Test
     public void actionContinuesOnOtherChannelWhenOneFails() {
         NotificationSender telegramSender = mock(NotificationSender.class);
@@ -780,7 +761,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Упали все каналы — событие должно остаться в очереди для повторной попытки.
+     * Все способы доставки завершились ошибкой. Обработчик должен сообщить о сбое очереди, чтобы она
+     * сохранила задание для повтора.
      */
     @Test
     public void actionDoesNotMarkRecipientNotifiedWhenDeliveryFails() {
@@ -793,7 +775,6 @@ public class NotificationServiceTest {
                 issue, null, NotificationAction.COMMENT_ADDED, List.of(), Map.of()));
     }
 
-    /** Без шаблона сообщение не ушло — значит получателя в результате нет. */
     @Test
     public void actionWithoutTemplateReturnsNobody() {
         enableAction(NotificationAction.CLOSED, "");
@@ -813,8 +794,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Действие, включённое в чужом контексте, в этом проекте не работает:
-     * задача попадёт во встроенный контекст, где оно выключено.
+     * Правило включено только в другом контексте. Встроенный контекст не должен перенимать его настройки
+     * для остальных проектов.
      */
     @Test
     public void actionEnabledInAnotherContextIsSkipped() {
@@ -840,8 +821,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Получателей задаёт контекст: выбран автор задачи, поэтому наблюдателей
-     * даже не спрашиваем.
+     * В качестве источника выбран автор задачи. Отсутствие запроса наблюдателей подтверждает, что сервер
+     * не подменил явную настройку значением по умолчанию.
      */
     @Test
     public void actionSendsToRecipientsFromContext() {
@@ -861,7 +842,10 @@ public class NotificationServiceTest {
         verify(watcherManager, never()).getWatchers(any(), any());
     }
 
-    /** A делегировал уведомления B; B прокомментировал — B не должен узнать о себе. */
+    /**
+     * Автор комментария одновременно замещает одного из получателей. Проверяем, что после подстановки
+     * делегата сообщение не вернётся автору.
+     */
     @Test
     public void skipsDelegateWhoIsTheAuthor() {
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий в {issueKey}");
@@ -875,7 +859,10 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    /** Список проектов в настройках получателя относится только к изменениям задач. */
+    /**
+     * Личный список проектов ограничивает только наблюдение за полями. Уведомления о действиях следуют
+     * правилам контекста.
+     */
     @Test
     public void actionIgnoresRecipientProjectFilter() {
         enableAction(NotificationAction.MENTION, "Упомянули в {issueKey}");
@@ -890,11 +877,13 @@ public class NotificationServiceTest {
         verify(sender).send(watcher, "Упомянули в PROJ-1");
     }
 
-    // ---- вспомогательные методы ----------------------------------------
 
     /**
-     * Включает действие и задаёт оба шаблона Mattermost — единственного канала в тестах:
-     * обычный и на случай, когда текст комментария отправлять нельзя.
+     * Готовит оба варианта шаблона Mattermost. Благодаря этому тест отличает запрет показа текста от
+     * пропуска отправки из-за пустого шаблона.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @param template текст шаблона до подстановки параметров
      */
     private void enableAction(NotificationAction action, String template) {
         enableActionInContext(action, "", "");
@@ -904,7 +893,8 @@ public class NotificationServiceTest {
             lenient().when(adminSettingsService.get(
                     ActionTemplates.templateKeyNoText(action, channel), "")).thenReturn(template);
         }
-        // тема письма по умолчанию не задана: сервис отдаёт дефолт, мок иначе вернул бы null
+        // Имитируем чтение отсутствующей темы письма. Сервис настроек возвращает переданное значение по
+        // умолчанию, тогда как Mockito без явной настройки вернул бы null.
         lenient().when(adminSettingsService.get(ActionTemplates.subjectKey(action), "")).thenReturn("");
         when(adminSettingsService.isChannelEnabled(NotificationChannel.MATTERMOST)).thenReturn(true);
     }
@@ -913,6 +903,10 @@ public class NotificationServiceTest {
      * Включает действие в контексте проектов: во встроенном «Остальные проекты»,
      * если {@code projects} пуст, иначе в контексте с этими проектами. Получатели
      * задаются строкой в формате {@link IssueRecipients}; пустая — по умолчанию.
+     *
+     * @param action действие, для которого формируется уведомление
+     * @param projects ключи выбранных проектов
+     * @param recipients исходные получатели до делегирования
      */
     private void enableActionInContext(NotificationAction action, String projects, String recipients) {
         Set<String> projectKeys = projects.isEmpty()
@@ -927,8 +921,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Делегат прав на задачу не имеет: наблюдателем он не является, а содержимое
-     * закрытой задачи иначе уехало бы человеку без доступа к проекту.
+     * Проверяем права фактического адресата после делегирования. Доступ наблюдателя к задаче не
+     * распространяется на его коллегу.
      */
     @Test
     public void skipsDelegateWithoutBrowsePermission() {
@@ -943,7 +937,10 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    /** Делегирование пережило увольнение делегата. */
+    /**
+     * После деактивации сотрудника запись о делегировании могла сохраниться. Проверяем поведение при
+     * выборе адресата по такой записи.
+     */
     @Test
     public void revokedDelegateFallsBackToOriginalRecipient() {
         enableAction(NotificationAction.MENTION, "hello");
@@ -1037,12 +1034,10 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    // ---- ограничения комментария (К3) -----------------------------------
 
     /**
-     * Комментарий с ограничением по группе: получателю, который в эту группу не
-     * входит, уведомление не уходит вовсе. Раньше проверялось только право на
-     * проект задачи, и текст резался у всех разом.
+     * Право на просмотр проекта не снимает ограничение комментария по группе. Проверяем отсутствие
+     * самого уведомления для пользователя вне группы.
      */
     @Test
     public void skipsRecipientWithoutPermissionOnComment() {
@@ -1130,9 +1125,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Внутренний комментарий Service Desk делегату не пересылается: право видеть
-     * его даёт роль агента, а делегат её не обязан иметь — поэтому делегирование
-     * по такому комментарию вообще не спрашивается.
+     * Делегат может не иметь прав агента Service Desk. Проверяем, что внутреннюю заметку не пересылают
+     * даже при действующем делегировании.
      */
     @Test
     public void internalServiceDeskCommentIsNotDelegated() {
@@ -1152,9 +1146,8 @@ public class NotificationServiceTest {
     }
 
     /**
-     * Комментарий удалили или не прочитали, пока событие ждало в очереди:
-     * рассказывать не о чем, а рассылка без комментария осталась бы без проверки
-     * прав на него.
+     * Комментарий удалили после записи события. Без него нельзя проверить права по текущим ограничениям,
+     * поэтому рассылка должна остановиться.
      */
     @Test
     public void doesNotNotifyWhenCommentCannotBeRead() {
@@ -1167,9 +1160,11 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any());
     }
 
-    // ---- изоляция сбоев и повторное использование сообщения --------------
 
-    /** Сбой на одном получателе не должен стоить уведомления остальным (С7). */
+    /**
+     * Ошибка одного адресата не должна останавливать обход. Проверяем и сообщение об ошибке, и отправку
+     * оставшимся получателям.
+     */
     @Test
     public void failureOnOneRecipientDoesNotStopOthers() {
         enableAction(NotificationAction.COMMENT_ADDED, "Комментарий в {issueKey}");
@@ -1188,7 +1183,10 @@ public class NotificationServiceTest {
         verify(sender).send(second, "Комментарий в PROJ-1");
     }
 
-    /** Сообщение об изменениях одинаково для всех: форматтер зовём один раз на канал (С12). */
+    /**
+     * Адресаты одного канала получают одинаковое описание полей. Проверяем, что повторная доставка
+     * другому человеку не запускает сравнение текста заново.
+     */
     @Test
     public void formatsMessageOncePerChannel() {
         MockApplicationUser second = new MockApplicationUser("bob", "Bob", "bob@example.com");
@@ -1209,9 +1207,11 @@ public class NotificationServiceTest {
         verify(sender).send(second, "текст");
     }
 
-    // ---- письмо: тема и тело ---------------------------------------------
 
-    /** Тема письма берётся из настройки администратора и рендерится без экранирования. */
+    /**
+     * Значения темы передаются как обычный текст. HTML-экранирование здесь привело бы к появлению
+     * служебных последовательностей в списке входящих.
+     */
     @Test
     public void emailActionUsesConfiguredSubject() {
         enableAction(NotificationAction.MENTION, "<p>Упомянули в {issueKey}</p>");
@@ -1227,7 +1227,6 @@ public class NotificationServiceTest {
                 "<p>Упомянули в PROJ-1</p>");
     }
 
-    /** Темы нет в настройках — берётся дефолт с ключом задачи. */
     @Test
     public void emailActionFallsBackToDefaultSubject() {
         enableAction(NotificationAction.MENTION, "<p>Упомянули в {issueKey}</p>");
@@ -1240,7 +1239,6 @@ public class NotificationServiceTest {
         verify(emailSender).send(watcher, "Jira: PROJ-1 — Заголовок", "<p>Упомянули в PROJ-1</p>");
     }
 
-    /** Значения в теле письма экранируются: заголовок с разметкой не должен стать разметкой. */
     @Test
     public void emailBodyEscapesValues() {
         enableAction(NotificationAction.MENTION, "<p>{summary}</p>");
@@ -1254,7 +1252,6 @@ public class NotificationServiceTest {
                 "<p>&lt;b&gt;жирно&lt;/b&gt;</p>");
     }
 
-    /** У чатов темы не бывает — им уходит обычный send, без лишнего параметра. */
     @Test
     public void chatChannelsGetNoSubject() {
         enableAction(NotificationAction.MENTION, "Упомянули в {issueKey}");
@@ -1267,7 +1264,6 @@ public class NotificationServiceTest {
         verify(sender, never()).send(any(), any(), any());
     }
 
-    /** Письмо об изменениях полей: в теме ключ задачи, а не одна константа на всех. */
     @Test
     public void fieldChangeEmailSubjectCarriesIssueKey() {
         when(issue.getKey()).thenReturn("PROJ-1");
@@ -1285,7 +1281,11 @@ public class NotificationServiceTest {
         verify(emailSender).send(watcher, "Jira: PROJ-1 — Заголовок", "<html/>");
     }
 
-    /** Сервис с зарегистрированным каналом email — остальные тесты работают на Mattermost. */
+    /**
+     * Подключает отправку по почте для проверки темы и HTML-письма отдельно от сообщений чата.
+     *
+     * @return сервис с почтовым каналом
+     */
     private NotificationServiceImpl emailService() {
         Map<NotificationChannel, MessageFormatter> formatters = new EnumMap<>(NotificationChannel.class);
         formatters.put(NotificationChannel.EMAIL, emailFormatter);
@@ -1297,6 +1297,13 @@ public class NotificationServiceTest {
                 delegationService, adminSettingsService, formatters, senders, jsm);
     }
 
+    /**
+     * Ограничивает доступные каналы заданным набором. Это позволяет воспроизвести частичный сбой
+     * рассылки.
+     *
+     * @param senders доступные отправщики уведомлений
+     * @return сервис с переданными отправщиками
+     */
     private NotificationServiceImpl serviceWithSenders(Map<NotificationChannel, NotificationSender> senders) {
         Map<NotificationChannel, MessageFormatter> formatters = new EnumMap<>(NotificationChannel.class);
         formatters.put(NotificationChannel.MATTERMOST, formatter);
@@ -1306,10 +1313,21 @@ public class NotificationServiceTest {
                 delegationService, adminSettingsService, formatters, senders, jsm);
     }
 
+    /**
+     * Назначает наблюдателю каналы для проверки выбора доставки при изменении полей.
+     *
+     * @param channels выбранные каналы доставки
+     */
     private void setupWatcherWithChannels(List<NotificationChannel> channels) {
         setupStandardWatcher(List.of("*"), channels);
     }
 
+    /**
+     * Связывает личный фильтр проектов и каналы с наблюдателем проверяемой задачи.
+     *
+     * @param projects ключи выбранных проектов
+     * @param channels выбранные каналы доставки
+     */
     private void setupStandardWatcher(List<String> projects, List<NotificationChannel> channels) {
         when(watcherManager.getWatchers(issue, Locale.ROOT)).thenReturn(List.of(watcher));
         when(userSettingsService.getSettings(watcher))

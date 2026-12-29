@@ -22,7 +22,12 @@ public class DelegationInfo {
         this.activeUntil = activeUntil;
     }
 
-    /** Ключи пользователей, которым перенаправляются уведомления. */
+    /**
+     * Определяет, кому перенаправить уведомления. Ключи позволяют найти актуальные профили делегатов
+     * перед отправкой.
+     *
+     * @return ключи пользователей, которые замещают владельца правила
+     */
     public List<String> getToUserKeys() {
         return toUserKeys;
     }
@@ -30,6 +35,8 @@ public class DelegationInfo {
     /**
      * Момент окончания делегации. {@code null} означает бессрочную делегацию.
      * Для проверки актуальности используйте {@link #isActive()}.
+     *
+     * @return момент окончания делегирования или {@code null} для бессрочного правила
      */
     public Instant getActiveUntil() {
         return activeUntil;
@@ -38,6 +45,8 @@ public class DelegationInfo {
     /**
      * {@code true} — делегация ещё действует.
      * Делегация считается истёкшей если {@code activeUntil} задан и уже в прошлом.
+     *
+     * @return {@code true}, если срок делегирования ещё не истёк или не ограничен
      */
     public boolean isActive() {
         return activeUntil == null || activeUntil.isAfter(Instant.now());

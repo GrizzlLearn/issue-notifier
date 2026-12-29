@@ -5,10 +5,27 @@ import { applyCopy, compareText, copyPlan, templateActions } from './templateCop
 
 const names = { EMAIL: 'Email', MATTERMOST: 'Mattermost', TELEGRAM: 'Telegram' };
 const channels = [...new Set(templateActions.flatMap(a => a.channels?.map(ch => ch.channel) || []))];
+/**
+ * @param list текущий список выбранных ключей
+ * @param key ключ элемента
+ * @returns список с добавленным ключом или без него, если он уже был выбран
+ */
 const toggle = (list, key) => list.includes(key) ? list.filter(k => k !== key) : [...list, key];
 
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.row предлагаемые изменения одного поля шаблона
+ * @param props.checked выбрана ли строка для копирования
+ * @param props.onChange обработчик изменения значения
+ * @returns {React.ReactNode} сравнение старого и нового текста поля
+ */
 function Preview({ row, checked, onChange }) {
   const [left, right] = React.useMemo(() => compareText(row.before, row.after), [row.before, row.after]);
+  /**
+   * @param parts фрагменты текста с отметками отличий
+   * @param Tag элемент разметки изменённых фрагментов
+   * @returns текст с выделенными изменениями
+   */
   function render(parts, Tag) {
     return parts.map((part, i) => part.changed ? <Tag key={i}>{part.text}</Tag> : part.text);
   }
@@ -26,6 +43,17 @@ function Preview({ row, checked, onChange }) {
   );
 }
 
+/**
+ * Сначала сравниваем тексты выбранных контекстов. Администратор может исключить отдельные замены до
+ * применения, поэтому выбор строк храним отдельно от исходных шаблонов.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.apply обработчик применения выбранных изменений
+ * @param props.close обработчик закрытия диалога
+ * @returns {React.ReactNode} форма выбора контекстов и полей для копирования
+ */
 export function CopyForm({ contexts, values, apply, close }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -41,10 +69,21 @@ export function CopyForm({ contexts, values, apply, close }) {
   const rows = plan.rows.filter(row => !excluded.includes(row.key));
   const replaced = rows.filter(row => row.before.trim()).length;
 
+  /**
+   * @param c контекст для отображения в списке
+   * @returns название контекста с учётом варианта для остальных проектов
+   */
   function contextName(c) {
     return c.id === DEFAULT_CONTEXT ? 'Остальные проекты' : c.name?.trim() || `Контекст без названия №${contexts.indexOf(c) + 1}`;
   }
 
+  /**
+   * @param label подпись списка
+   * @param value ключ выбранного контекста
+   * @param setValue обработчик выбора
+   * @param omit контекст, исключённый из списка
+   * @returns поле выбора контекста
+   */
   function contextPicker(label, value, setValue, omit) {
     return <label>{label}
       <select className="select" value={value} onChange={e => {
@@ -101,6 +140,13 @@ export function CopyForm({ contexts, values, apply, close }) {
   </>;
 }
 
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.setContexts обработчик обновления списка контекстов
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @returns {React.ReactNode} элементы управления копированием шаблонов
+ */
 export default function CopyTemplates({ contexts, setContexts, values }) {
   const dialog = useRef(null);
   const [open, setOpen] = useState(false);
@@ -109,6 +155,10 @@ export default function CopyTemplates({ contexts, setContexts, values }) {
     if (open) dialog.current.showModal();
   }, [open]);
   function close() { dialog.current.close(); }
+  /**
+   * @param target контекст назначения
+   * @param rows отмеченные изменения шаблонов
+   */
   function apply(target, rows) {
     setContexts(applyCopy(contexts, target, rows));
     setMessage(`Скопировано полей: ${rows.length}. Сохраните настройки для применения изменений.`);

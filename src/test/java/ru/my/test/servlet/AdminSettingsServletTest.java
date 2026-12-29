@@ -40,8 +40,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * Проверяет охрану админ-страницы: без логина — редирект, без прав администратора —
- * 403, и только администратору отдаётся HTML со справочниками.
+ * Проверяет доступ к странице администрирования до построения HTML. Гостю нужен переход на страницу
+ * входа, пользователю без полномочий нужен HTTP 403. Только администратор должен получить страницу
+ * настроек.
  */
 @RunWith(MockitoJUnitRunner.class)
 public class AdminSettingsServletTest {

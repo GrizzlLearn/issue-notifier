@@ -12,6 +12,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+/**
+ * Проверяет фильтрацию по типу поля из истории Jira. Имя пользовательского поля может совпасть с
+ * системным и само по себе не определяет группу.
+ */
 public class WatchedFieldsTest {
 
     private static final DiffResult.FieldChange DESCRIPTION =
@@ -36,7 +40,6 @@ public class WatchedFieldsTest {
         assertEquals(List.of(DESCRIPTION, CUSTOM), filtered.getChanges());
     }
 
-    /** Кастомное поле с именем системного всё равно попадает в группу «Кастомные». */
     @Test
     public void customFieldIsRecognizedByFieldTypeNotByName() {
         DiffResult.FieldChange customNamedLikeSystem =

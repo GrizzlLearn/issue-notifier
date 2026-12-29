@@ -10,6 +10,13 @@ public final class JsonUtil {
 
     private JsonUtil() {}
 
+    /**
+     * Экранирует содержимое строки и добавляет кавычки. Отсутствующее значение записывается отдельным
+     * литералом JSON.
+     *
+     * @param s исходная строка
+     * @return строка JSON с кавычками либо литерал {@code null}
+     */
     public static String jsonString(String s) {
         if (s == null) return "null";
         StringBuilder sb = new StringBuilder(s.length() + 2).append('"');
@@ -17,7 +24,8 @@ public final class JsonUtil {
             int cp = s.codePointAt(i);
             i += Character.charCount(cp);
             if (cp > 0xFFFF) {
-                // символ вне BMP (например, emoji) — валиден в UTF-8, передаём как есть
+                // Корректная пара суррогатов кодирует один символ за пределами BMP. Сохраняем оба
+                // элемента, чтобы не повредить символ при передаче в UTF-8.
                 sb.appendCodePoint(cp);
             } else {
                 char c = (char) cp;
@@ -29,7 +37,8 @@ public final class JsonUtil {
                     case '\t' -> sb.append("\\t");
                     default   -> {
                         if (c < 0x20 || Character.isSurrogate(c)) {
-                            // управляющие символы и одиночные суррогаты → unicode escape
+                            // Управляющие символы и непарные суррогаты нельзя безопасно вставить в
+                            // строку напрямую. Записываем их в форме escape-последовательности Unicode.
                             sb.append(String.format("\\u%04x", (int) c));
                         } else {
                             sb.append(c);

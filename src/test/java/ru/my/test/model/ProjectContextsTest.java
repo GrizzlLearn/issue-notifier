@@ -25,6 +25,8 @@ public class ProjectContextsTest {
      * Проверяет сохранение условий и независимых периодов в контексте.
      * Условия без исполнителя и без его комментария совместимы только в режиме ИЛИ.
      * Дробное число часов при чтении JSON не должно округляться до допустимого значения.
+     *
+     * @throws Exception если не удалось записать или прочитать условия рассылки
      */
     @Test
     public void digestConditionsRoundTripAndValidation() throws Exception {
@@ -130,11 +132,27 @@ public class ProjectContextsTest {
         }
     }
 
+    /**
+     * Задаёт состав проектов и правила до записи в JSON. Позволяет сравнить их с восстановленной
+     * моделью.
+     *
+     * @param id идентификатор записи
+     * @param projects ключи выбранных проектов
+     * @param categories идентификаторы категорий проектов
+     * @param actions настройки действий по их ключам
+     * @return контекст с переданными привязками
+     */
     private static ProjectContext context(String id, Set<String> projects, Set<String> categories,
                                           Map<String, ProjectContext.ActionSetting> actions) {
         return new ProjectContext(id, "Контекст " + id, projects, categories, actions, Map.of());
     }
 
+    /**
+     * Оставляет только действие упоминания, чтобы отделить его состояние от параметров соседних
+     * действий.
+     *
+     * @return настройки упоминания для тестового контекста
+     */
     private static Map<String, ProjectContext.ActionSetting> mentionOnly() {
         return Map.of(NotificationAction.MENTION.key(), new ProjectContext.ActionSetting(true, ""));
     }
@@ -159,8 +177,8 @@ public class ProjectContextsTest {
     }
 
     /**
-     * Название контекста админ пишет руками, поэтому в нём легко окажутся кавычки,
-     * запятые и двоеточия — разделители старых настроек плагина. JSON их выдерживает.
+     * В имени контекста могут встретиться кавычки и разделители. Проверяем восстановление исходного
+     * названия после записи и чтения JSON.
      */
     @Test
     public void roundTripKeepsNameWithJsonSpecialCharacters() {
@@ -189,7 +207,10 @@ public class ProjectContextsTest {
         assertEquals("reporter,assignee", loaded.recipients(NotificationAction.CLOSED));
     }
 
-    /** Порядок проектов не должен меняться между запусками JVM: иначе дифф настроек шумит. */
+    /**
+     * Одни и те же настройки должны давать одинаковую последовательность проектов. Случайная
+     * перестановка создала бы ложное изменение при сравнении версий.
+     */
     @Test
     public void roundTripKeepsProjectOrder() {
         java.util.Set<String> ordered = new java.util.LinkedHashSet<>(
@@ -208,7 +229,6 @@ public class ProjectContextsTest {
         assertEquals(1, ProjectContexts.parse("[\"строка\", 42, null]").size());
     }
 
-    /** Контекст без id нельзя ни настроить, ни удалить — он отбрасывается. */
     @Test
     public void parseDropsContextWithoutId() {
         List<ProjectContext> contexts = ProjectContexts.parse("[{\"name\":\"Без id\"}]");
@@ -217,7 +237,6 @@ public class ProjectContextsTest {
         assertTrue(contexts.get(0).isDefault());
     }
 
-    /** Опечатка в ключе действия не должна жить в настройках и путать при отладке. */
     @Test
     public void parseDropsUnknownActionKey() {
         String raw = "[{\"id\":\"a1\",\"actions\":{\"mentoin\":{\"enabled\":true}}}]";
@@ -254,8 +273,8 @@ public class ProjectContextsTest {
     }
 
     /**
-     * Исключение «категория целиком, кроме одного проекта»: проект, вынесенный
-     * в свой контекст, должен работать по нему, а не по контексту своей категории.
+     * Проект состоит в категории, но для него есть отдельная настройка. Проверяем, что явное назначение
+     * имеет приоритет над категорией.
      */
     @Test
     public void resolvePrefersExplicitProjectOverCategory() {
@@ -267,7 +286,10 @@ public class ProjectContextsTest {
         assertEquals("byProject", ProjectContexts.resolve(contexts, "HELP", 10000L).id());
     }
 
-    /** Уникальность проверяется при сохранении; при дублях в хранилище побеждает первый. */
+    /**
+     * Новые конфликты отклоняются при сохранении. Для старых данных с повторяющимися привязками
+     * проверяем выбор первой записи.
+     */
     @Test
     public void resolveTakesFirstContextWhenProjectIsDuplicated() {
         List<ProjectContext> contexts = List.of(
@@ -289,7 +311,10 @@ public class ProjectContextsTest {
         assertFalse(resolved.isEnabled(NotificationAction.MENTION));
     }
 
-    /** Категория, удалённая в Jira, остаётся в настройке — резолв не должен падать. */
+    /**
+     * После удаления категории в Jira её ключ может остаться в настройках. Обработка остальных проектов
+     * должна продолжаться.
+     */
     @Test
     public void resolveHandlesMissingCategory() {
         List<ProjectContext> contexts = List.of(
@@ -327,7 +352,10 @@ public class ProjectContextsTest {
         assertNull(ProjectContexts.byId(contexts, "нет такого"));
     }
 
-    /** Сохранённый default не должен продублироваться добавленным при разборе. */
+    /**
+     * Встроенный контекст уже сохранён в настройках. При чтении нельзя добавить ещё один экземпляр с
+     * начальными значениями.
+     */
     @Test
     public void parseKeepsSingleDefaultContext() {
         String raw = ProjectContexts.format(List.of(

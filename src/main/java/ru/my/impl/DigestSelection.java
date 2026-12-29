@@ -26,6 +26,15 @@ final class DigestSelection {
     private final ZonedDateTime time;
     private final ChangeHistoryManager history;
 
+    /**
+     * Фиксирует время для всех проверок запуска. Каждое включённое условие использует собственный
+     * период относительно этого времени.
+     *
+     * @param rule параметры рассылки для текущего запуска
+     * @param time время запуска в часовом поясе Jira
+     * @param history история переходов задачи между статусами
+     * @param comments служба чтения комментариев Jira
+     */
     DigestSelection(DigestRule rule, ZonedDateTime time, ChangeHistoryManager history, CommentManager comments) {
         this.time = time;
         this.history = history;
@@ -72,7 +81,14 @@ final class DigestSelection {
         });
     }
 
-    /** Подставляет данные один раз. Экранирование выполняет шаблон конечного канала. */
+    /**
+     * Читает данные для строки сводки. Историю статусов запрашивает только при наличии
+     * соответствующего параметра в шаблоне. Отсутствующие значения заменяет прочерками.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @param template шаблон одной строки списка задач
+     * @return значения полей для строки задачи, с прочерками вместо отсутствующих данных
+     */
     Map<String, String> fields(Issue issue, String template) {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("key", issue.getKey());
@@ -101,18 +117,38 @@ final class DigestSelection {
         return values;
     }
 
+    /**
+     * Для задачи без исполнителя сохраняет место поля в строке сводки.
+     *
+     * @param user пользователь Jira, для которого выполняется проверка
+     * @return отображаемое имя или прочерк при отсутствии пользователя
+     */
     private static String name(ApplicationUser user) {
         return user == null ? "—" : user.getDisplayName();
     }
 
-    /** Ссылка зависит от доступа конкретного получателя к порталу. */
+    /**
+     * Выбираем ссылку для конкретного адресата. Участники одной рассылки могут иметь разные права
+     * доступа к порталу.
+     *
+     * @param template шаблон одной строки списка задач
+     * @param values изменяемая карта параметров задачи, в которую метод добавит ссылку
+     * @param prefix начало ссылки на задачу для выбранного адресата
+     * @return одна строка со ссылкой для получателя или прочерк для пустого результата
+     */
     static String row(String template, Map<String, String> values, String prefix) {
         values.put("url", prefix + values.get("key"));
         String row = ActionTemplates.renderPlain(template, values).replaceAll("\\R", " ");
         return row.isBlank() ? "—" : row;
     }
 
-    /** Для И достаточно первой причины. При ИЛИ отказ означает, что не выполнено ни одно условие. */
+    /**
+     * Для связки «И» достаточно одного невыполненного условия. При связке «ИЛИ» отклоняем задачу только
+     * после проверки всех вариантов.
+     *
+     * @param issue задача Jira, к которой относится событие
+     * @return причина исключения или {@code null}, если задача прошла отбор
+     */
     String rejection(Issue issue) {
         for (var entry : filters.entrySet()) {
             if (entry.getValue().test(issue)) {

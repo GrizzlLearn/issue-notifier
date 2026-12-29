@@ -4,6 +4,16 @@ import ItemPicker from '../contexts/ItemPicker';
 import ChannelNames from './ChannelNames';
 import { LIMIT, MAP } from './digestChannels';
 
+/**
+ * Общая форма хранит карту проектов одной строкой JSON. При изменении проекта обновляем карту
+ * целиком, чтобы сохранить привязки остальных проектов.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.setValue обработчик изменения поля по ключу
+ * @param props.minimum минимальный лимит каналов для действующих правил
+ * @returns {React.ReactNode} редактор привязок каналов к проектам
+ */
 export default function DigestChannelMap({ values, setValue, minimum }) {
   const map = JSON.parse(values[MAP] || '{}');
   const update = next => setValue(MAP, JSON.stringify(next));

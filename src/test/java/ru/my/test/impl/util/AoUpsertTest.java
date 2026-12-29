@@ -13,6 +13,10 @@ import ru.my.ao.AdminSettingsEntity;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Воспроизводит одновременное создание строки двумя узлами. Повторное чтение выполняется в новой
+ * транзакции. Если строка не появилась, вызывающий код должен получить исходную ошибку создания.
+ */
 public class AoUpsertTest {
     private final ActiveObjects ao = mock(ActiveObjects.class);
     private final AdminSettingsEntity row = mock(AdminSettingsEntity.class);

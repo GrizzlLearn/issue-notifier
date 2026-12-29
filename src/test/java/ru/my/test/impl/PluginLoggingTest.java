@@ -22,6 +22,10 @@ import java.util.Set;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет содержимое файла после записи сообщений разных уровней. При обычной настройке
+ * администратор должен видеть результаты доставки и сбои без подробных отладочных данных.
+ */
 public class PluginLoggingTest {
     @Rule public TemporaryFolder home = new TemporaryFolder();
 

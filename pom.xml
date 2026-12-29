@@ -7,7 +7,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>ru.noname.atlassian.jira</groupId>
     <artifactId>in</artifactId>
-    <version>1.2.2.0</version>
+    <version>1.2.2.1</version>
 
     <organization>
         <name>Example Company</name>
@@ -19,7 +19,8 @@
     <packaging>atlassian-plugin</packaging>
 
     <dependencies>
-        <!-- API JSM предоставляется установленным приложением, в JAR его не включаем. -->
+        <!-- Интерфейсы JSM нужны при компиляции. При запуске их предоставляет установленное приложение,
+             поэтому в JAR плагина они не входят. -->
         <dependency>
             <groupId>com.atlassian.servicedesk</groupId>
             <artifactId>jira-servicedesk-api</artifactId>
@@ -47,31 +48,22 @@
             <version>6.0.8</version>
             <scope>provided</scope>
         </dependency>
-        <!-- log4j-core: только чтобы приложить свой файловый appender (PluginLogging).
-             Версия — та, что стоит в Jira ${jira.version}; в рантайме класс берётся из хоста. -->
+        <!-- Для отдельного файла журнала PluginLogging подключает обработчик Log4j. Используем версию
+             Jira, чтобы работать с её контекстом журналирования. -->
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-core</artifactId>
             <version>${log4j.version}</version>
             <scope>provided</scope>
         </dependency>
-        <!-- PluginRetrievalService: свой Plugin (и его ключ) в рантайме, без хардкода ключа в коде -->
+        <!-- PluginRetrievalService возвращает установленный плагин. Сервлет получает ключ из его описания
+             и использует для адресов ресурсов. -->
         <dependency>
             <groupId>com.atlassian.plugins</groupId>
             <artifactId>atlassian-plugins-osgi-bridge</artifactId>
             <version>${atlassian.plugins.version}</version>
             <scope>provided</scope>
         </dependency>
-        <!-- Add dependency on jira-core if you want access to JIRA implementation classes as well as the sanctioned API. -->
-        <!-- This is not normally recommended, but may be required eg when migrating a plugin originally developed against JIRA 4.x -->
-        <!--
-        <dependency>
-            <groupId>com.atlassian.jira</groupId>
-            <artifactId>jira-core</artifactId>
-            <version>${jira.version}</version>
-            <scope>provided</scope>
-        </dependency>
-        -->
         <dependency>
             <groupId>com.atlassian.activeobjects</groupId>
             <artifactId>activeobjects-plugin</artifactId>
@@ -84,8 +76,8 @@
             <version>${sal.version}</version>
             <scope>provided</scope>
         </dependency>
-        <!-- кластерный кеш и планировщик: приходят из Jira, объявлены явно,
-             чтобы версия не уехала вместе с транзитивной зависимостью -->
+        <!-- Jira предоставляет кеш и планировщик во время выполнения. Явные версии исключают случайное
+             изменение API при обновлении транзитивных зависимостей. -->
         <dependency>
             <groupId>com.atlassian.cache</groupId>
             <artifactId>atlassian-cache-api</artifactId>
@@ -105,7 +97,8 @@
             <version>4.13.2</version>
             <scope>test</scope>
         </dependency>
-        <!-- настоящий кеш в unit-тестах: мокать CacheManager дороже, чем поднять in-memory -->
+        <!-- В модульных тестах используем кеш в памяти. Так тесты проверяют чтение и обновление записей
+             без запуска Jira. -->
         <dependency>
             <groupId>com.atlassian.cache</groupId>
             <artifactId>atlassian-cache-memory</artifactId>
@@ -169,7 +162,6 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- WIRED TEST RUNNER DEPENDENCIES -->
         <dependency>
             <groupId>com.atlassian.plugins</groupId>
             <artifactId>atlassian-plugins-osgi-testrunner</artifactId>
@@ -189,16 +181,6 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- Uncomment to use TestKit in your project. Details at https://bitbucket.org/atlassian/jira-testkit -->
-        <!-- You can read more about TestKit at https://developer.atlassian.com/display/JIRADEV/Plugin+Tutorial+-+Smarter+integration+testing+with+TestKit -->
-        <!--
-        <dependency>
-            <groupId>com.atlassian.jira.tests</groupId>
-            <artifactId>jira-testkit-client</artifactId>
-            <version>${testkit.version}</version>
-            <scope>test</scope>
-        </dependency>
-        -->
     </dependencies>
 
     <build>
@@ -229,7 +211,8 @@
                         <phase>generate-resources</phase>
                         <configuration>
                             <arguments>run build</arguments>
-                            <!-- ключ плагина в JS-бандл: WRM.require требует полный ключ ресурса -->
+                            <!-- Передаём Webpack тот же ключ, который использует дескриптор. Для загрузки
+                                 модуля через WRM.require нужен полный ключ ресурса. -->
                             <environmentVariables>
                                 <PLUGIN_KEY>${atlassian.plugin.key}</PLUGIN_KEY>
                             </environmentVariables>
@@ -246,41 +229,27 @@
                 <configuration>
                     <productVersion>${jira.version}</productVersion>
                     <productDataVersion>${jira.version}</productDataVersion>
-                    <!-- Uncomment to install TestKit backdoor in JIRA. -->
-                    <!--
-                    <pluginArtifacts>
-                        <pluginArtifact>
-                            <groupId>com.atlassian.jira.tests</groupId>
-                            <artifactId>jira-testkit-plugin</artifactId>
-                            <version>${testkit.version}</version>
-                        </pluginArtifact>
-                    </pluginArtifacts>
-                    -->
                     <enableQuickReload>true</enableQuickReload>
 
-                    <!-- See here for an explanation of default instructions: -->
-                    <!-- https://developer.atlassian.com/docs/advanced-topics/configuration-of-instructions-in-atlassian-plugins -->
                     <instructions>
                         <Atlassian-Plugin-Key>${atlassian.plugin.key}</Atlassian-Plugin-Key>
 
-                        <!-- Add package to export here -->
                         <Export-Package>
                             ru.my.api,
                             ru.my.model,
                         </Export-Package>
 
-                        <!-- Add package import here -->
                         <Import-Package>
                             javax.ws.rs.*;version="[2.0,3)",
                             com.atlassian.servicedesk.api.*;resolution:="optional",
                             org.springframework.osgi.*;resolution:="optional",
-                            <!-- нужен только для своего файла лога (PluginLogging); без него плагин работает -->
+                            <!-- PluginLogging использует эти пакеты для отдельного файла. Если пакеты
+                                 недоступны, остаётся общий журнал Jira. -->
                             org.apache.logging.log4j.core.*;resolution:="optional",
                             org.eclipse.gemini.blueprint.*;resolution:="optional",
                             *
                         </Import-Package>
 
-                        <!-- Ensure plugin is spring powered -->
                         <Spring-Context>*</Spring-Context>
                     </instructions>
 
@@ -336,13 +305,13 @@
         <amps.version>9.1.1</amps.version>
         <plugin.testrunner.version>2.0.9</plugin.testrunner.version>
         <atlassian.spring.scanner.version>5.1.0</atlassian.spring.scanner.version>
-        <!-- версия atlassian-plugins-api, которую тянет jira-api ${jira.version} -->
         <atlassian.plugins.version>8.1.1</atlassian.plugins.version>
-        <!-- версия log4j2 в Jira ${jira.version}, см. WEB-INF/lib -->
+        <!-- Версию сверяем с библиотеками в WEB-INF/lib целевой Jira. Плагин подключает обработчик к уже
+             загруженному Log4j. -->
         <log4j.version>2.20.0</log4j.version>
-        <!-- This property ensures consistency between the key in atlassian-plugin.xml and the OSGi bundle's key. -->
+        <!-- Дескриптор и OSGi используют один ключ. Менять координаты установленного плагина нельзя,
+             поскольку от ключа зависит префикс таблиц Active Objects. -->
         <atlassian.plugin.key>${project.groupId}.${project.artifactId}</atlassian.plugin.key>
-        <!-- TestKit version 6.x for JIRA 6.x -->
         <testkit.version>6.3.11</testkit.version>
         <ao.version>6.1.1</ao.version>
         <sal.version>6.0.5</sal.version>

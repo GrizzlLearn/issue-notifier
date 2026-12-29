@@ -42,6 +42,11 @@ import java.security.NoSuchAlgorithmException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
+/**
+ * Принимает настройки администратора и проверяет их совместимость до записи. Для пробной отправки
+ * разрешает использовать несохранённые поля, а при включении канала сверяет их с последней успешной
+ * проверкой.
+ */
 @Named
 @Path("/admin/settings")
 @Produces(MediaType.APPLICATION_JSON)
@@ -51,14 +56,15 @@ public class AdminSettingsResource {
     private static final Logger log = LoggerFactory.getLogger(AdminSettingsResource.class);
 
     /**
-     * Суффикс read-only ключа, который показывает задан ли соответствующий секрет.
-     * Например, {@code "mattermost.token.isSet"} → {@code "true"} / {@code "false"}.
-     * Сам секретный ключ ({@code "mattermost.token"}) в GET всегда возвращается пустым
-     * и принимается в PUT только если значение непустое (write-only семантика).
+     * Обозначает признак наличия секрета, например {@code mattermost.token.isSet}. Форма показывает этот
+     * признак без доступа к самому токену.
      */
     public static final String IS_SET_SUFFIX = ".isSet";
 
-    /** Абсолютный URL без завершающего слэша — к нему клиент дописывает {@code /api/v4/...}. */
+    /**
+     * Задаёт базовый адрес Mattermost. Клиент добавляет путь {@code /api/v4/...}, поэтому адрес должен
+     * быть абсолютным и без завершающей косой черты.
+     */
     private static final Pattern DOMAIN = Pattern.compile("https?://[^\\s/]+(/[^\\s]*[^\\s/])?");
 
     public static final List<String> KNOWN_KEYS = buildKnownKeys();
@@ -66,6 +72,8 @@ public class AdminSettingsResource {
     /**
      * Постоянные ключи плюс ключи каталога действий — они генерируются из
      * {@link NotificationAction}, чтобы новое действие не требовало правок здесь.
+     *
+     * @return ключи настроек, которые распознаёт REST-ресурс
      */
     private static List<String> buildKnownKeys() {
         List<String> keys = new ArrayList<>(List.of(
@@ -95,15 +103,23 @@ public class AdminSettingsResource {
         return List.copyOf(keys);
     }
 
-    // секретные ключи — write-only: GET возвращает "", PUT сохраняет только непустое значение
+    // Секреты доступны только для записи. Пустое поле при сохранении означает, что администратор оставил
+    // прежнее значение.
     static final Set<String> SECRETS = Set.of(
             ChannelKeys.MATTERMOST_TOKEN,
             ChannelKeys.TELEGRAM_BOT_TOKEN
     );
 
-    // ключи с булевой семантикой — принимают только "true" или "false"
+    // Проверяем переключатели до преобразования строки в логическое значение. Иначе опечатка может
+    // незаметно отключить функцию.
     public static final Set<String> BOOLEAN_KEYS = buildBooleanKeys();
 
+    /**
+     * Выделяет переключатели из общего набора параметров. Для них требуется отдельная проверка
+     * значений при записи.
+     *
+     * @return ключи настроек с логическими значениями
+     */
     private static Set<String> buildBooleanKeys() {
         Set<String> keys = new LinkedHashSet<>(Set.of(
                 ActionTemplates.WATCHERS_ENABLED_KEY,
@@ -121,7 +137,9 @@ public class AdminSettingsResource {
         return Set.copyOf(keys);
     }
 
-    /** Почтовый адрес: проверяем только форму, доставку проверит сама отправка. */
+    /**
+     * Проверяем только форму адреса. Узнать, принимает ли он письма, можно при отправке.
+     */
     private static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s.]+\\.[^@\\s]+");
 
     private final JiraAuthenticationContext authContext;
@@ -130,6 +148,16 @@ public class AdminSettingsResource {
     private final UserManager userManager;
     private final Map<NotificationChannel, NotificationSender> senders;
 
+    /**
+     * Связывает форму с общими настройками и отправщиками. Для проверки конкретного адресата
+     * использует каталог пользователей Jira.
+     *
+     * @param authContext контекст текущего пользователя Jira
+     * @param globalPermissionManager проверка глобальных прав Jira
+     * @param adminSettingsService общие настройки плагина и каналов доставки
+     * @param userManager служба поиска профилей Jira по ключу и логину
+     * @param senders доступные отправщики уведомлений
+     */
     @Inject
     public AdminSettingsResource(
             @ComponentImport JiraAuthenticationContext authContext,
@@ -144,6 +172,12 @@ public class AdminSettingsResource {
         this.senders = senders.byChannel();
     }
 
+    /**
+     * Подготавливает значения общей формы. Для каждого секрета возвращает только признак его наличия
+     * и пустое поле ввода.
+     *
+     * @return снимок настроек для администратора либо ошибка доступа
+     */
     @GET
     public Response get() {
         ApplicationUser user = authContext.getLoggedInUser();
@@ -154,10 +188,8 @@ public class AdminSettingsResource {
         Map<String, String> settings = new LinkedHashMap<>();
         for (String key : KNOWN_KEYS) {
             if (SECRETS.contains(key)) {
-                // write-only: никогда не возвращаем реальное значение
                 settings.put(key, "");
             } else if (isIsSetKey(key)) {
-                // производный ключ: читаем реальный секрет и возвращаем факт его наличия
                 String secretKey = key.substring(0, key.length() - IS_SET_SUFFIX.length());
                 boolean isSet = !saved.getOrDefault(secretKey, "").isBlank();
                 settings.put(key, String.valueOf(isSet));
@@ -165,22 +197,20 @@ public class AdminSettingsResource {
                 settings.put(key, saved.getOrDefault(key, defaultFor(key, saved)));
             }
         }
-        // Диагностика только для чтения, не входит в проверку версии настроек.
+        // Диагностика меняется независимо от настроек. Если включить её в версию формы, новые события
+        // будут вызывать ложный конфликт сохранения.
         String result = saved.get(ru.my.impl.TaskDigestJob.LAST_RESULT);
         if (result != null) settings.put(ru.my.impl.TaskDigestJob.LAST_RESULT, result);
         return Response.ok(settings).build();
     }
 
     /**
-     * Сохраняет настройки плагина. Возвращает {@code 204} при успехе.
-     * <p>
-     * Правила фильтрации входящих ключей:
-     * <ul>
-     *   <li>неизвестные ключи с ненулевым значением — молча игнорируются;</li>
-     *   <li>{@code .isSet} ключи — read-only, игнорируются;</li>
-     *   <li>секретные ключи с пустым значением — не перезаписывают существующий секрет;</li>
-     *   <li>булевы ключи с недопустимым значением — возвращают {@code 400}.</li>
-     * </ul>
+     * Сохраняет известные настройки и при успехе возвращает HTTP 204. Пропускает вычисляемые признаки
+     * {@code .isSet} и пустые значения секретов. Если значение переключателя недопустимо, отклоняет весь
+     * запрос до записи.
+     *
+     * @param request параметры, переданные администратором
+     * @return HTTP 204 после сохранения или ответ с описанием ошибки
      */
     @PUT
     public Response set(Map<String, String> request) {
@@ -192,7 +222,14 @@ public class AdminSettingsResource {
         @JsonProperty public List<ProjectContextDto> contexts;
     }
 
-    /** Совместная проверка и запись настроек и контекстов из одной формы. */
+    /**
+     * Проверяет общие настройки и контексты как единое изменение. Если версия формы устарела, ни одна
+     * часть запроса не должна заменить более свежие данные.
+     *
+     * @param request параметры, переданные администратором
+     * @param ifMatch версия контекстов из заголовка {@code If-Match}
+     * @return сохранённые контексты с новой версией или ответ с причиной отказа
+     */
     @PUT
     @Path("/configuration")
     public Response configure(Configuration request, @HeaderParam("If-Match") String ifMatch) {
@@ -200,6 +237,14 @@ public class AdminSettingsResource {
         return save(request.settings, request.contexts, ifMatch);
     }
 
+    /**
+     * Проверяет совместимость настроек из формы и при наличии контекстов сохраняет обе части вместе.
+     *
+     * @param request параметры, переданные администратором
+     * @param contexts список контекстов для совместной записи или {@code null} для отдельных настроек
+     * @param ifMatch версия контекстов из заголовка {@code If-Match}
+     * @return подтверждение записи или ответ с причиной отказа
+     */
     private Response save(Map<String, String> request, List<ProjectContextDto> contexts, String ifMatch) {
         log.debug("Сохранение настроек плагина: ключей {}", request == null ? 0 : request.size());
         ApplicationUser user = authContext.getLoggedInUser();
@@ -210,8 +255,8 @@ public class AdminSettingsResource {
         Map<String, String> body = new LinkedHashMap<>(request);
         normalizeServerUrls(body);
         for (Map.Entry<String, String> e : body.entrySet()) {
-            // null дошёл бы до БД, а потом cache.put(key, null) ронял бы каждый
-            // get этого ключа — одна опечатка в клиенте отравила бы настройку
+            // Кеш не принимает null. Отклоняем такое значение до записи, иначе каждое чтение
+            // сохранённого ключа завершится ошибкой.
             if (e.getValue() == null) {
                 return UserSettingsResource.badRequest(
                         "Пустое значение (null) для '" + e.getKey() + "': передайте строку");
@@ -261,12 +306,12 @@ public class AdminSettingsResource {
 
         java.util.Map<String, String> updates = body.entrySet().stream()
                 .filter(e -> KNOWN_KEYS.contains(e.getKey()))
-                .filter(e -> !isBlankBoolean(e.getKey(), e.getValue()))                   // «не задано» — не трогаем
-                .filter(e -> !isIsSetKey(e.getKey()))                                      // read-only
-                .filter(e -> !SECRETS.contains(e.getKey()) || !e.getValue().isBlank())     // пустой секрет — не трогаем
+                .filter(e -> !isBlankBoolean(e.getKey(), e.getValue()))
+                .filter(e -> !isIsSetKey(e.getKey()))
+                .filter(e -> !SECRETS.contains(e.getKey()) || !e.getValue().isBlank())
                 .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        // Сравниваем с формой до записи. Проверка снимка внутри транзакции
-        // отдельно защищает от изменений между этим чтением и записью.
+        // Сначала сверяем версию формы с прочитанными настройками. Повторная проверка в транзакции
+        // обнаружит правку другого администратора между чтением и записью.
         List<String> access = List.of(UserAccess.DISABLED, UserAccess.ALL, UserAccess.KEY);
         if (access.stream().anyMatch(updates::containsKey)) {
             for (String key : access) {
@@ -288,6 +333,7 @@ public class AdminSettingsResource {
      * Проверяет все правила с учётом изменений общих настроек и контекстов.
      * Если правилу нужно больше каналов, добавляет новый лимит в тот же набор изменений.
      *
+     * @param service служба чтения и записи общих настроек
      * @param saved снимок до правки для проверки одновременных изменений
      * @param updates изменяемая карта параметров для одной транзакции
      * @return 204 при сохранении, 400 при ошибке проверки или 409 при конфликте версий
@@ -331,7 +377,8 @@ public class AdminSettingsResource {
             }
         }
         if (limit > channels.limit()) updates.put(DigestChannels.LIMIT, Integer.toString(limit));
-        // Даже если во время отключения ни один узел не запускал планировщик.
+        // Период отключения исключаем даже при простое всего кластера. Во время простоя узлы
+        // не обновляют время последнего обхода.
         if ("false".equals(updates.get(UserAccess.DISABLED)) && "true".equals(saved.get(UserAccess.DISABLED))) {
             updates.put(ru.my.impl.TaskDigestJob.COVERAGE_START, Long.toString(System.currentTimeMillis()));
         }
@@ -343,14 +390,13 @@ public class AdminSettingsResource {
     }
 
     /**
-     * Проверочная отправка сообщения администратору, нажавшему «Проверить».
-     * <p>
-     * Значения канала берутся из тела запроса — из формы, которую админ ещё не сохранил;
-     * чего в теле нет, берётся из сохранённых настроек. Сохраняет только отпечаток успешной проверки и не смотрит
-     * на галку «Включить канал»: канал обычно проверяют до включения.
+     * Отправляет пробное сообщение выбранному адресату до включения канала. Использует значения из формы
+     * и дополняет их сохранёнными настройками. После успеха записывает только отпечаток проверенной
+     * конфигурации.
      *
-     * @return {@code 200} с полем {@code message} — что именно произошло,
-     *         {@code 400} с полем {@code error} — текст ошибки канала
+     * @param request параметры канала, адресат и способ поиска для пробной отправки
+     * @return {@code 200} с полем {@code message} — что именно произошло, {@code 400} с полем
+     *     {@code error} — текст ошибки канала
      */
     @POST
     @Path("/test")
@@ -391,14 +437,15 @@ public class AdminSettingsResource {
         }
         normalizeServerUrls(settings);
         settings = Map.copyOf(settings);
-        // домен приходит из формы и уходит в HTTP-запрос: без проверки проверочная
-        // отправка ходила бы по любому адресу, включая внутренние (PUT его проверяет)
+        // Пробная отправка использует адрес из несохранённой формы. Проверяем его до HTTP-запроса по тем
+        // же правилам, что и при сохранении.
         Response invalidDomain = validateDomain(ChannelKeys.MATTERMOST_DOMAIN,
                 settings.get(ChannelKeys.MATTERMOST_DOMAIN));
         if (invalidDomain != null) {
             return invalidDomain;
         }
-        // разметка у каналов разная: Markdown в Mattermost, HTML в Telegram, письмо в почте
+        // Проверяем и доставку, и разметку конкретного канала. Для Mattermost нужен Markdown, для
+        // Telegram и письма нужны разные варианты HTML.
         String message = TestMessages.forChannel(channel, user.getDisplayName());
 
         try {
@@ -435,7 +482,8 @@ public class AdminSettingsResource {
             return UserSettingsResource.badRequest(
                     e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         }
-        // запоминаем, что именно проверено: без этого PUT не даст включить канал
+        // Запоминаем проверенную конфигурацию. При включении канала сравним её с отправленными на
+        // сохранение значениями.
         adminSettingsService.set(testedKey(channel), fingerprint(channel, settings, saved));
 
         return Response.ok(Map.of("message", channel == NotificationChannel.EMAIL
@@ -444,9 +492,11 @@ public class AdminSettingsResource {
     }
 
     /**
-     * Ключ отпечатка проверенной конфигурации канала, например
-     * {@code "mattermost.testedConfig"}. Через PUT не принимается и в GET не отдаётся:
-     * его пишет только успешная проверка, иначе запрет обходился бы одним запросом.
+     * Хранит отпечаток последней успешной проверки канала. Только сервер может записать этот ключ после
+     * пробной отправки. Форма не получает его и не может подменить через PUT.
+     *
+     * @param channel канал, для которого выполняется операция
+     * @return служебный ключ отметки об успешной проверке
      */
     public static String testedKey(NotificationChannel channel) {
         return channel.name().toLowerCase(Locale.ROOT) + ".testedConfig";
@@ -456,6 +506,9 @@ public class AdminSettingsResource {
      * Ключи настроек канала, кроме флага включённости: по ним считается отпечаток.
      * У email своих ключей нет — его отпечаток одинаков всегда, и это верно:
      * проверять там нечего, кроме самой отправки через почту Jira.
+     *
+     * @param channel канал, для которого выполняется операция
+     * @return ключи параметров, от которых зависит результат проверки канала
      */
     private static List<String> configKeys(NotificationChannel channel) {
         String prefix = channel.name().toLowerCase(Locale.ROOT) + ".";
@@ -474,7 +527,10 @@ public class AdminSettingsResource {
      * иначе админ проверил бы рабочий токен, а включил канал с другим.
      * Хеш односторонний, поэтому секреты в настройках он не раскрывает.
      *
+     * @param channel канал, для которого выполняется операция
      * @param overrides значения, которые переопределяют сохранённые (форма или тело PUT)
+     * @param saved снимок общих настроек до применения изменений
+     * @return отпечаток проверяемой конфигурации для сравнения при включении канала
      */
     private String fingerprint(NotificationChannel channel, Map<String, String> overrides, Map<String, String> saved) {
         StringBuilder canonical = new StringBuilder();
@@ -494,16 +550,17 @@ public class AdminSettingsResource {
             }
             return hex.toString();
         } catch (NoSuchAlgorithmException e) {
-            // SHA-256 есть в любой JVM — но если нет, включать канал без проверки нельзя
+            // Если вычислить отпечаток не удалось, подтвердить проверку нельзя. Оставляем канал без
+            // разрешения на включение.
             throw new IllegalStateException("Нет SHA-256 для отпечатка настроек канала", e);
         }
     }
 
     /**
-     * Канал включают этим запросом, и проверки для той конфигурации, которую
-     * включают, не было. Уже включённый канал под это не попадает: правка домена
-     * или токена сохраняется как раньше.
+     * Определяет, пытается ли клиент включить канал с непроверенными параметрами. Для уже работающего
+     * канала обычное изменение настроек не считается новым включением.
      *
+     * @param saved снимок общих настроек до применения изменений
      * @return ответ 400 или {@code null}, если включать можно
      */
     private static Map<String, String> validationKeys(Map<String, String> saved) {
@@ -514,6 +571,14 @@ public class AdminSettingsResource {
         return expected;
     }
 
+    /**
+     * Сверяет отпечатки каналов, которые администратор включает в этом запросе. Проверка должна
+     * относиться к тем же параметрам подключения.
+     *
+     * @param body проверяемые изменения общих настроек
+     * @param saved снимок общих настроек до применения изменений
+     * @return ответ об ошибке или {@code null}, если включение допустимо
+     */
     private Response requireSuccessfulTest(Map<String, String> body, Map<String, String> saved) {
         for (NotificationChannel channel : NotificationChannel.values()) {
             boolean turningOn = "true".equals(body.get(channel.enabledKey()))
@@ -534,6 +599,9 @@ public class AdminSettingsResource {
      * Значения с формы, которые разрешено использовать в проверке: только известные
      * ключи настроек. Всё остальное игнорируется, чтобы через проверку нельзя было
      * подсунуть произвольную настройку.
+     *
+     * @param fromForm параметры подключения из черновика формы
+     * @return разрешённые параметры пробной отправки
      */
     private static Map<String, String> formSettings(Map<String, String> fromForm) {
         if (fromForm == null) {
@@ -549,9 +617,11 @@ public class AdminSettingsResource {
     }
 
     /**
-     * Проверяет шаблон действия на неизвестные плейсхолдеры: опечатка вроде
-     * {@code {issuekey}} иначе молча уйдёт получателю в сыром виде.
+     * Проверяет имена параметров до сохранения шаблона. Опечатка в регистре оставила бы в сообщении
+     * получателя буквальный текст вроде {@code {issuekey}}.
      *
+     * @param key ключ настройки
+     * @param value введённое значение настройки
      * @return ответ 400 при ошибке или {@code null}, если проверять нечего
      */
     static Response validateTemplate(String key, String value) {
@@ -573,6 +643,10 @@ public class AdminSettingsResource {
      * <p>
      * Для булевых ключей нужен явный ответ: клиент отправляет
      * полученное значение обратно, и {@code ""} не прошло бы валидацию PUT.
+     *
+     * @param key ключ настройки
+     * @param saved снимок общих настроек до применения изменений
+     * @return начальное значение для формы при отсутствии сохранённого ключа
      */
     private String defaultFor(String key, Map<String, String> saved) {
         if (DigestChannels.MAP.equals(key)) return "{}";
@@ -596,6 +670,9 @@ public class AdminSettingsResource {
     /**
      * Ищет пользователя по логину, а если не нашёлся — по ключу: администратор
      * копирует то, что видит в профиле, а это разные строки.
+     *
+     * @param nameOrKey логин или ключ пользователя Jira
+     * @return пользователь Jira или {@code null}, если оба способа поиска не дали результата
      */
     private ApplicationUser resolveUser(String nameOrKey) {
         if (nameOrKey.isEmpty()) {
@@ -605,12 +682,19 @@ public class AdminSettingsResource {
         return found != null ? found : userManager.getUserByKey(nameOrKey);
     }
 
+    /**
+     * Убирает завершающие косые черты в адресе подключения. Оставляет одиночную черту для проверки
+     * ошибочного адреса.
+     *
+     * @param settings изменяемые параметры подключения из формы
+     */
     private static void normalizeServerUrls(Map<String, String> settings) {
         settings.computeIfPresent(ChannelKeys.MATTERMOST_DOMAIN, (key, value) -> {
             String url = value.trim();
             int end = url.length();
             while (end > 0 && url.charAt(end - 1) == '/') end--;
-            // Одиночный "/" должен пройти проверку как ошибочный адрес, а не очистить поле.
+            // Одиночная косая черта обозначает некорректный адрес. Удаление её до проверки превратит
+            // ошибку ввода в команду очистить поле.
             return end == 0 ? url : url.substring(0, end);
         });
     }
@@ -619,6 +703,10 @@ public class AdminSettingsResource {
      * Домен Mattermost должен быть абсолютным URL: {@code URI.create(domain + path)}
      * на пустом или относительном значении бросает {@link IllegalArgumentException},
      * и в логе отправки это выглядит как «неизвестная ошибка» вместо внятной причины.
+     *
+     * @param key ключ настройки
+     * @param value введённое значение настройки
+     * @return ответ об ошибке адреса или {@code null}, если запрос допустим
      */
     private static Response validateDomain(String key, String value) {
         if (!ChannelKeys.MATTERMOST_DOMAIN.equals(key) || value == null || value.isBlank()) {
@@ -631,7 +719,14 @@ public class AdminSettingsResource {
                 "Домен Mattermost должен начинаться с http:// или https:// и не содержать пробелов");
     }
 
-    /** Режим текста комментария принимает только значения {@link CommentTextMode}. */
+    /**
+     * Принимает только режимы из {@link CommentTextMode}. При неизвестном значении форма должна показать
+     * ошибку до сохранения.
+     *
+     * @param key ключ настройки
+     * @param value введённое значение настройки
+     * @return ответ об ошибке режима или {@code null}, если запрос допустим
+     */
     private static Response validateCommentTextMode(String key, String value) {
         if (!CommentTextMode.KEY.equals(key) || value == null || value.isBlank()) {
             return null;
@@ -644,14 +739,24 @@ public class AdminSettingsResource {
     }
 
     /**
-     * Пустое значение булевого ключа — «настройка не задана»: так его отдавали
-     * старые версии GET, и страница, открытая до обновления плагина, шлёт его обратно.
-     * Такой ключ пропускаем молча вместо 400.
+     * Распознаёт пустое значение переключателя из формы, открытой до обновления. Старый клиент мог
+     * вернуть пустую строку для отсутствующего ключа. Пропускаем такую правку, чтобы не менять
+     * действующее значение.
+     *
+     * @param key ключ настройки
+     * @param value введённое значение настройки
+     * @return {@code true}, если для переключателя передано пустое значение
      */
     private static boolean isBlankBoolean(String key, String value) {
         return BOOLEAN_KEYS.contains(key) && (value == null || value.isBlank());
     }
 
+    /**
+     * Распознаёт производные признаки наличия секретов. Их нельзя изменять через общую запись формы.
+     *
+     * @param key ключ настройки
+     * @return {@code true}, если ключ обозначает доступный только для чтения признак
+     */
     private static boolean isIsSetKey(String key) {
         String candidate = key.endsWith(IS_SET_SUFFIX)
                 ? key.substring(0, key.length() - IS_SET_SUFFIX.length())

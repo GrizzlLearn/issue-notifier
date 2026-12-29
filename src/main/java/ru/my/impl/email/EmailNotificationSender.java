@@ -19,6 +19,10 @@ import javax.inject.Named;
 import java.util.Locale;
 import java.util.Map;
 
+/**
+ * Передаёт письмо в почтовую очередь Jira. Успешный возврат означает, что Jira приняла письмо.
+ * Дальнейшая доставка через SMTP происходит вне очереди плагина.
+ */
 @Named
 @ExportAsService(NotificationSender.class)
 public class EmailNotificationSender implements NotificationSender {
@@ -31,6 +35,14 @@ public class EmailNotificationSender implements NotificationSender {
     private final MailServerManager mailServerManager;
     private final MailSettings mailSettings;
 
+    /**
+     * Подключает почтовую очередь Jira. До передачи письма проверяет наличие сервера и разрешение на
+     * отправку.
+     *
+     * @param mailQueue очередь исходящей почты Jira
+     * @param mailServerManager источник настроек исходящего SMTP-сервера
+     * @param mailSettings проверка разрешения на отправку почты из Jira
+     */
     @Inject
     public EmailNotificationSender(@ComponentImport MailQueue mailQueue,
                                    @ComponentImport MailServerManager mailServerManager,
@@ -40,6 +52,13 @@ public class EmailNotificationSender implements NotificationSender {
         this.mailSettings = mailSettings;
     }
 
+    /**
+     * Доставляет готовое уведомление по настройкам адресата. Ошибку передаёт вызывающему коду для
+     * учёта результата этого канала.
+     *
+     * @param recipient фактический получатель сообщения
+     * @param message текст сообщения
+     */
     @Override
     public void send(ApplicationUser recipient, String message) {
         send(recipient, null, message);
@@ -49,6 +68,10 @@ public class EmailNotificationSender implements NotificationSender {
      * Тема приходит от вызывающего: у уведомлений о действиях она своя, настроенная
      * администратором, у рассылки об изменениях полей — собранная из ключа задачи.
      * Пустая тема означает «своей нет» — тогда ставим общую.
+     *
+     * @param recipient фактический получатель сообщения
+     * @param subject тема письма
+     * @param message текст сообщения
      */
     @Override
     public void send(ApplicationUser recipient, String subject, String message) {
@@ -67,15 +90,12 @@ public class EmailNotificationSender implements NotificationSender {
     }
 
     /**
-     * Своих настроек у канала нет, поэтому проверка — та же отправка, но своей
-     * темой и телом (см. {@link TestMessages}): в ящике письмо лежит рядом с
-     * настоящими уведомлениями и должно от них отличаться.
-     * <p>
-     * Письмо попадает в почтовую очередь Jira: успех здесь означает, что оно
-     * принято в очередь, а не что дошло до ящика. Поэтому перед постановкой
-     * проверяется исходящий SMTP-сервер Jira — без него {@code addItem} тоже
-     * успешен, и проверка канала подтверждала бы работу неработающей почты,
-     * а запрет «не включить канал без успешной проверки» был бы формальным.
+     * Проверяет доставку через ту же очередь Jira, что и обычные письма. Тему и содержимое предоставляет
+     * {@link TestMessages}, поэтому для проверки не нужен готовый шаблон действия.
+     *
+     * @param recipient фактический получатель сообщения
+     * @param message текст сообщения
+     * @param settings параметры пробной отправки, почтовый сервер берётся из Jira
      */
     @Override
     public void sendTest(ApplicationUser recipient, String message, Map<String, String> settings) {
@@ -87,6 +107,13 @@ public class EmailNotificationSender implements NotificationSender {
         sendTestTo(address, message, settings);
     }
 
+    /**
+     * Проверяет доставку по указанному адресу без записи в профиль Jira.
+     *
+     * @param email адрес электронной почты получателя
+     * @param message текст сообщения
+     * @param settings параметры пробной отправки, почтовый сервер берётся из Jira
+     */
     @Override
     public void sendTestTo(String email, String message, Map<String, String> settings) {
         requireSmtpServer();
@@ -99,8 +126,8 @@ public class EmailNotificationSender implements NotificationSender {
     }
 
     /**
-     * Исходящая почта Jira настраивается штатно (Администрирование → Почта),
-     * своих настроек у канала нет — проверять остаётся только её наличие.
+     * Проверяет наличие исходящего сервера и разрешение на отправку в Jira. Без этой проверки очередь
+     * могла бы принять письмо даже при отключённой почте.
      */
     private void requireSmtpServer() {
         if (mailServerManager.getDefaultSMTPMailServer() == null) {
@@ -108,10 +135,9 @@ public class EmailNotificationSender implements NotificationSender {
                     "В Jira не настроен исходящий SMTP-сервер — письма отправлять некуда "
                     + "(Администрирование → Система → Исходящая почта)");
         }
-        // сервер настроен, но отправка выключена флагом запуска (-Datlassian.mail.senddisabled)
-        // или из интерфейса: очередь примет письмо и никуда его не отправит.
-        // Спрашиваем MailSettings Jira, а не статический MailFactory: тот вне
-        // контейнера тянет конфигурацию OFBiz и падает
+        // Наличие почтового сервера не гарантирует отправку. Jira примет письмо в очередь даже при
+        // запрете отправки в настройках или через atlassian.mail.senddisabled. Проверяем разрешение
+        // через MailSettings до постановки письма в очередь.
         if (mailSettings.send().isDisabled()) {
             throw new IllegalStateException(
                     "Исходящая почта Jira отключена — включите отправку, иначе письма "
@@ -119,6 +145,11 @@ public class EmailNotificationSender implements NotificationSender {
         }
     }
 
+    /**
+     * Позволяет выбрать этот компонент при подготовке или отправке сообщения.
+     *
+     * @return канал, который обслуживает компонент
+     */
     @Override
     public NotificationChannel channel() {
         return NotificationChannel.EMAIL;

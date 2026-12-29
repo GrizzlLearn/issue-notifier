@@ -4,7 +4,15 @@ import DigestChannelMap from './DigestChannelMap';
 import ChannelCard from './ChannelCard';
 import TelegramCoverage from './TelegramCoverage';
 
-/** Настраивает доступные каналы и обязательный канал доставки. */
+/**
+ * @param {Object} props Данные компонента.
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.setValue обработчик изменения поля по ключу
+ * @param props.checks результаты проверок по каналам
+ * @param props.setChecks обработчик обновления результатов проверок
+ * @param props.minimum минимальный лимит каналов для действующих правил
+ * @returns {React.ReactNode} вкладка настройки способов доставки
+ */
 export default function ChannelsTab({ values, setValue, checks, setChecks, minimum }) {
   // Список обязательных каналов зависит от ещё не сохранённых переключателей.
   // Если прежний канал выключили, показываем приглашение выбрать другой.

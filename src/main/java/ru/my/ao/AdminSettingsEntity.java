@@ -7,26 +7,41 @@ import net.java.ao.schema.Table;
 import net.java.ao.schema.Unique;
 
 /**
- * AO-сущность: глобальные настройки плагина в формате key-value.
- * <p>
- * Каждая настройка — отдельная строка. Такой формат позволяет добавлять
- * новые ключи без миграции схемы. Доступ только через {@link ru.my.api.AdminSettingsService}.
- * <p>
- * Примеры ключей: {@code mattermost.enabled}, {@code mattermost.domain},
- * {@code mattermost.token}, {@code mattermost.botId},
- * {@code telegram.enabled}, {@code telegram.botToken}, {@code email.enabled}.
+ * Хранит каждую общую настройку в отдельной строке. Для нового параметра достаточно добавить ключ.
+ * Структура таблицы при этом остаётся прежней.
  */
 @Table("ADMIN_SETTINGS")
 public interface AdminSettingsEntity extends Entity {
 
-    /** Ключ настройки, например {@code "mattermost.token"}. */
+    /**
+     * Определяет параметр, например {@code mattermost.token}. По этому ключу сервис находит строку для
+     * чтения или обновления.
+     *
+     * @return уникальный ключ общей настройки
+     */
     @Unique
     @NotNull
     String getSettingKey();
+    /**
+     * Задаёт уникальный ключ общей настройки.
+     *
+     * @param settingKey уникальный ключ общей настройки
+     */
+    @SuppressWarnings("unused") // Active Objects определяет свойство по сигнатуре метода.
     void setSettingKey(String settingKey);
 
-    /** Значение настройки. */
+    /**
+     * Хранит значение в строковом виде. Тип параметра определяет код, который читает настройку по
+     * ключу.
+     *
+     * @return сохранённое строковое значение
+     */
     @StringLength(StringLength.UNLIMITED)
     String getSettingValue();
+    /**
+     * Задаёт значение общей настройки в строковом виде.
+     *
+     * @param settingValue значение общей настройки в строковом виде
+     */
     void setSettingValue(String settingValue);
 }

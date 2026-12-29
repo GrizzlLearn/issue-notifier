@@ -1,7 +1,13 @@
 import { baseTemplateAction, visibleActions } from './adminData';
 
-// Проверяем шаблоны до отправки: сервер отвечает 400 с именем ключа вроде
-// action.closed.template.mattermost, а поле при этом может быть на другой вкладке.
+/**
+ * Проверяем шаблоны до отправки: сервер отвечает 400 с именем ключа вроде
+ * action.closed.template.mattermost, а поле при этом может быть на другой вкладке.
+ *
+ * @param values значения полей формы с учётом несохранённых правок
+ * @param context контекст, для которого действуют настройки
+ * @returns ошибки заполнения шаблонов по ключам полей
+ */
 export function templateErrors(values, context) {
   const templates = context.templates || {};
   const errors = {};
@@ -33,8 +39,14 @@ export function templateErrors(values, context) {
   return errors;
 }
 
-// Перед отправкой убираем read-only .isSet ключи и пустые секреты
-// (пустое значение секрета означает «не менять», см. AdminSettingsResource).
+/**
+ * Перед отправкой убираем read-only .isSet ключи и пустые секреты
+ * (пустое значение секрета означает «не менять», см. AdminSettingsResource).
+ *
+ * @param values значения полей формы с учётом несохранённых правок
+ * @param saved сохранённые значения для сравнения с формой
+ * @returns изменения, которые нужно передать серверу при сохранении
+ */
 export function buildPayload(values, saved) {
   const changes = Object.fromEntries(
     Object.entries(values).filter(([key, val]) => {
@@ -48,7 +60,8 @@ export function buildPayload(values, saved) {
       return saved[key] !== val;
     })
   );
-  // Проверяем всю группу даже при правке одного поля в старой вкладке.
+  // При изменении одного поля остальные значения могут остаться от прежней версии формы. Проверяем всю
+  // группу перед отправкой на сервер.
   const access = ['access.disabled', 'access.all', 'access.userKeys'];
   if (access.some(key => key in changes)) {
     access.forEach(key => { changes['expected.' + key] = saved[key]; });

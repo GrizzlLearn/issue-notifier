@@ -5,6 +5,10 @@ import ru.my.impl.EventIntakeDiagnostics;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
+/**
+ * Проверяет границы локальной диагностики. После создания нового экземпляра счётчики начинаются с
+ * нуля, а произвольный текст исключений не попадает в ответ.
+ */
 public class EventIntakeDiagnosticsTest {
     @Test
     public void countsFailuresWithoutExceptionMessagesAndResetsWithNewInstance() {

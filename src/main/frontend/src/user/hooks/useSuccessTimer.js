@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
-/** При повторном сохранении отсчитывает задержку заново. */
+/**
+ * @param delay время показа сообщения в миллисекундах
+ * @returns признак успеха и функция временного показа сообщения
+ */
 export function useSuccessTimer(delay = 2500) {
   const [success, setSuccess] = useState(false);
   const timerRef = useRef(null);

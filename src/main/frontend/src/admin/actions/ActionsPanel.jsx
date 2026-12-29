@@ -8,13 +8,29 @@ import TemplateFields, { activeChannels } from '../templates/TemplateFields';
 
 const CLOSED_ACTION = 'closed';
 
-// Для каждого действия показываем получателей и шаблоны выбранного контекста.
-// При отключении сохраняем прежние значения и блокируем их редактирование.
+/**
+ * Для каждого действия показываем получателей и шаблоны выбранного контекста.
+ * При отключении сохраняем прежние значения и блокируем их редактирование.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.actions действия, доступные для настройки
+ * @param props.labels подписи элементов по ключам
+ * @param props.context контекст, для которого действуют настройки
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.statuses доступные статусы задач по проектам
+ * @param props.values значения полей формы с учётом несохранённых правок
+ * @param props.setContext обработчик обновления текущего контекста
+ * @param props.errors ошибки проверки по ключам полей
+ * @returns {React.ReactNode} настройки действий выбранного контекста
+ */
 export default function ActionsPanel({ actions, labels, context, contexts, statuses, values: globalValues, setContext, errors }) {
   // Старые контексты читают общие шаблоны. Правки сохраняем только в текущем
   // контексте, иначе они затронут и остальные проекты.
   const values = { ...globalValues, ...context.templates };
-  // Переносим в контекст только изменённый ключ. Остальные общие значения по-прежнему наследуются.
+  /**
+   * @param key ключ настройки
+   * @param value новое значение
+   */
   function setValue(key, value) {
     setContext({ ...context, templates: { ...context.templates, [key]: value } });
   }
@@ -23,6 +39,9 @@ export default function ActionsPanel({ actions, labels, context, contexts, statu
   const jsmProjects = selected.filter(key => PAGE_DATA.projects.some(p => p.value === key && p.serviceDesk));
   // При первом переключении задаём получателей, но оставляем действия выключенными.
   // Повторное переключение должно сохранить выбор администратора, включая пустой список.
+  /**
+   * @param checked разделять ли внешние и внутренние комментарии JSM
+   */
   function splitComments(checked) {
     const next = { ...context.actions };
     for (const [key, recipients] of [['externalComment', 'reporter,assignee'], ['internalComment', 'assignee']]) {
@@ -31,8 +50,12 @@ export default function ActionsPanel({ actions, labels, context, contexts, statu
     setContext({ ...context, separateJsm: checked, actions: next });
   }
 
-  // Получатели и признак включения редактируются независимо. Если заменить запись
-  // целиком при снятии галочки, при повторном включении пропадёт список адресатов.
+  // При отключении меняем только признак активности. Если заменить всю запись, после повторного
+  // включения придётся заново выбирать получателей.
+  /**
+   * @param actionKey ключ действия
+   * @param patch изменения параметров действия
+   */
   function setAction(actionKey, patch) {
     const current = contextAction(context, actionKey);
     setContext({
@@ -75,8 +98,6 @@ export default function ActionsPanel({ actions, labels, context, contexts, statu
         const broken = enabled && (noTemplates || missingRequired || noRecipients || noStatuses);
 
         return (
-          // <details> вместо своего состояния: раскрытие, фокус и клавиатура —
-          // штатное поведение браузера, а действий со временем станет больше
           <details key={action.key} className="in-action">
             <summary className="in-action-head">
               <span className="in-action-title">{action.title}</span>

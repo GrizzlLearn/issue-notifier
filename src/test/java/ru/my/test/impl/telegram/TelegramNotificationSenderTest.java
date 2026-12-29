@@ -14,6 +14,10 @@ import java.util.Map;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.*;
 
+/**
+ * Различает личную отправку и проверку по номеру чата. Для проверки достаточно адреса из формы, а
+ * обычная доставка требует настройки получателя.
+ */
 public class TelegramNotificationSenderTest {
 
     private final TelegramClient client = mock(TelegramClient.class);
@@ -44,8 +48,8 @@ public class TelegramNotificationSenderTest {
     }
 
     /**
-     * Пустой chat_id — ошибка, а не тихий пропуск: иначе вызывающий считает
-     * получателя уведомлённым, хотя не ушло ничего.
+     * Пустой идентификатор чата не позволяет отправить сообщение. Отправщик должен сообщить об ошибке до
+     * фиксации успешной доставки.
      */
     @Test(expected = IllegalStateException.class)
     public void failsWhenChatIdIsNull() {
@@ -77,6 +81,11 @@ public class TelegramNotificationSenderTest {
         verify(client).sendMessage("123456", "проверка", form);
     }
 
+    /**
+     * Подготавливает профиль Jira для выбора адреса доставки без обращения к каталогу.
+     *
+     * @return пользователь с данными тестового сценария
+     */
     private static ApplicationUser mockUser() {
         ApplicationUser user = mock(ApplicationUser.class);
         when(user.getDisplayName()).thenReturn("Test User");

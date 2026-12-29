@@ -27,7 +27,14 @@ public final class MentionParser {
     private MentionParser() {
     }
 
-    /** Подменяет wiki-упоминания только для отображения. Исходные логины служат для поиска получателей. */
+    /**
+     * Заменяет обозначения упоминаний читаемыми именами только в сообщении. Для выбора адресатов
+     * сохраняет исходные логины из комментария.
+     *
+     * @param text исходный текст сообщения
+     * @param lookup поиск отображаемого имени по логину из упоминания
+     * @return текст для отображения с именами вместо упоминаний Jira
+     */
     public static String displayNames(String text, java.util.function.Function<String, String> lookup) {
         if (text == null) return "";
         java.util.Map<String, String> names = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -42,12 +49,25 @@ public final class MentionParser {
         });
     }
 
-    /** Для предварительного отбора достаточно первого совпадения. */
+    /**
+     * Предварительная проверка отвечает только на вопрос о наличии упоминаний. После первого совпадения
+     * полный обход текста не нужен.
+     *
+     * @param text исходный текст сообщения
+     * @return {@code true}, если текст содержит хотя бы одно упоминание
+     */
     public static boolean hasMention(String text) {
         return text != null && MENTION.matcher(text).find();
     }
 
-    /** Сравниваем со всем исходным текстом, даже если упоминаний было больше лимита. */
+    /**
+     * Лимит адресатов ограничивает рассылку. Сравнение со всей прежней версией нужно, чтобы старое
+     * упоминание за пределами лимита не стало новым после правки.
+     *
+     * @param before текст комментария до правки
+     * @param after текст комментария после правки
+     * @return логины, которые появились только в новой редакции, с учётом лимита адресатов
+     */
     public static List<String> added(String before, String after) {
         Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         Matcher previous = MENTION.matcher(before);

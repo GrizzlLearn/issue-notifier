@@ -29,6 +29,10 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 import static ru.my.model.NotificationChannel.*;
 
+/**
+ * Проверяет восстановление рассылки по данным в базе. Следующая попытка должна учитывать
+ * подтверждения прежнего узла, но не должна автоматически запускать ручную отправку.
+ */
 public class DigestJournalTest {
     private final ActiveObjects ao = mock(ActiveObjects.class);
     private final DigestJournal journal = new DigestJournal(ao, null);
@@ -54,7 +58,6 @@ public class DigestJournalTest {
         });
     }
 
-    /** Отдельная ручная отправка не попадает в очередь автоматических повторов. */
     @Test
     public void manualFailureIsAvailableForTargetedRetry() {
         var run = mock(DigestRunEntity.class);
@@ -168,7 +171,10 @@ public class DigestJournalTest {
         verify(ao).delete(run);
     }
 
-    /** В ошибку записываем только остаток. Другая нода восстанавливает подтверждения по ID задачи. */
+    /**
+     * Сохраняем только задачи без подтверждения. Другой узел восстанавливает состояние из журнала и
+     * продолжает отправку с оставшихся задач.
+     */
     @Test
     public void secondPartFailsAndAnotherWorkerRestoresConfirmedIssueIds() {
         var admin = mock(AdminSettingsService.class);

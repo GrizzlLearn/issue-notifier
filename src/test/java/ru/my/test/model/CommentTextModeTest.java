@@ -6,6 +6,10 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 
+/**
+ * Проверяет выбор режима по сохранённому ключу. Если настройка отсутствует или неизвестна, решение о
+ * показе текста остаётся за пользователем.
+ */
 public class CommentTextModeTest {
 
     @Test

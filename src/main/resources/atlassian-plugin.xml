@@ -7,7 +7,8 @@
         <param name="plugin-logo">images/pluginLogo.png</param>
     </plugin-info>
 
-    <!-- Active Objects — настройки плагина и очередь уведомлений -->
+    <!-- Здесь перечислены сущности, для которых Active Objects управляет таблицами. При добавлении нового
+         журнала зарегистрируйте его интерфейс вместе с остальными сущностями. -->
     <ao key="ao-module" name="Issue Notifier Active Objects">
         <description>Настройки плагина и очередь уведомлений</description>
         <entity>ru.my.ao.UserNotificationSettingsEntity</entity>
@@ -20,7 +21,6 @@
         <entity>ru.my.ao.DigestCheckEntity</entity>
     </ao>
 
-    <!-- REST API плагина -->
     <rest-migration key="issue-notifier-rest-migration">
         <rest-v2/>
     </rest-migration>
@@ -29,14 +29,12 @@
         <description>REST API для управления настройками уведомлений</description>
     </rest>
 
-    <!-- Кнопка в шапке Jira — открывает пользовательские настройки -->
     <web-item key="issue-notifier-nav-item" name="Issue Notifier Settings" section="system.top.navigation.bar" weight="200">
         <condition class="ru.my.impl.UserAccessCondition"/>
         <label>Уведомления</label>
         <link linkId="issue-notifier-nav-link">/</link>
     </web-item>
 
-    <!-- Пункт в Manage Apps -->
     <web-section key="issue-notifier-admin-section" name="Issue Notifier" location="admin_plugins_menu" weight="100">
         <label>Issue Notifier</label>
     </web-section>
@@ -45,14 +43,12 @@
         <link>/plugins/servlet/issue-notifier/admin</link>
     </web-item>
 
-    <!-- Сервлет admin-страницы -->
     <servlet key="issue-notifier-admin-servlet" class="ru.my.servlet.AdminSettingsServlet">
         <url-pattern>/issue-notifier/admin</url-pattern>
     </servlet>
 
-    <!-- Загрузчик пункта в шапке: единственное, что грузится на каждой странице.
-         Сам диалог подтягивается по клику через WRM.require — иначе React разбирался бы
-         при открытии любой задачи, доски и дашборда. -->
+    <!-- На всех страницах Jira подключаем только обработчик меню. Сам диалог загрузится после первого
+         нажатия, поэтому просмотр задач не требует загрузки React плагина. -->
     <web-resource key="user-nav-resources" name="Issue Notifier Nav">
         <dependency>com.atlassian.auiplugin:ajs</dependency>
         <resource type="download" name="user-nav.js" location="/js/user-nav.min.js"/>
@@ -63,17 +59,19 @@
         <resource type="download" name="notifier-react.js" location="/js/notifier-react.min.js"/>
     </web-resource>
 
-    <!-- JS-бандл пользовательского диалога: без context, грузится только по требованию -->
+    <!-- У ресурса нет общего контекста. Его запрашивает загрузчик меню через WRM.require, когда
+         пользователь открывает настройки. -->
     <web-resource key="user-settings-resources" name="Issue Notifier User Settings">
         <dependency>com.atlassian.auiplugin:ajs</dependency>
-        <!-- jira/ajs/select/multi-select — тот же виджет, что рендерит User Picker/Fix Versions
-             в самой Jira; используем его для пикеров проектов и делегатов в модалке -->
+        <!-- Для выбора проектов и делегатов нужен виджет Jira AJS.MultiSelect. Подключаем его вместе с
+             диалогом, чтобы он был доступен при создании полей. -->
         <dependency>${atlassian.plugin.key}:notifier-react</dependency>
         <dependency>jira.webresources:frother-multiselect</dependency>
         <resource type="download" name="user-settings.js" location="/js/user-settings.min.js"/>
     </web-resource>
 
-    <!-- JS-бандл для admin-страницы (подключается сервлетом напрямую) -->
+    <!-- Сервлет запрашивает этот набор только для страницы администрирования. Имена отложенных модулей
+         должны совпадать с именами файлов Webpack. -->
     <web-resource key="admin-settings-resources" name="Issue Notifier Admin Settings">
         <resource type="download" name="admin-settings.js" location="/js/admin-settings.min.js"/>
         <resource type="download" name="admin-contexts.min.js" location="/js/admin-contexts.min.js"/>
@@ -89,7 +87,6 @@
         <resource type="download" name="notification-flow.svg" location="/js/notification-flow.svg"/>
     </web-resource>
 
-    <!-- Общие ресурсы (CSS) -->
     <web-resource key="issue-notifier-resources" name="Issue Notifier Common Resources">
         <resource type="download" name="issue-notifier.css" location="/css/issue-notifier.css"/>
         <resource type="download" name="images/" location="/images"/>

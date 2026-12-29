@@ -17,6 +17,10 @@ import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+/**
+ * Разделяет доступность почтового сервера и разрешение Jira на отправку. При запрете отправки
+ * успешное добавление письма в очередь дало бы ложное подтверждение.
+ */
 public class EmailNotificationSenderTest {
 
     private final MailQueue mailQueue = mock(MailQueue.class);
@@ -26,7 +30,6 @@ public class EmailNotificationSenderTest {
     private final EmailNotificationSender sender =
             new EmailNotificationSender(mailQueue, mailServerManager, mailSettings);
 
-    /** Проверка канала требует настроенной и включённой исходящей почты. */
     @org.junit.Before
     public void smtpConfigured() {
         when(mailServerManager.getDefaultSMTPMailServer()).thenReturn(mock(SMTPMailServer.class));
@@ -73,7 +76,6 @@ public class EmailNotificationSenderTest {
         sender.send(mockUser(null), "body");
     }
 
-    /** Своих настроек у канала нет — проверка это обычная постановка в очередь. */
     @Test
     public void testSendQueuesMessage() {
         sender.sendTest(mockUser("alice@example.com"), "проверка", Map.of());
@@ -81,6 +83,12 @@ public class EmailNotificationSenderTest {
         verify(mailQueue).addItem(any(MailQueueItem.class));
     }
 
+    /**
+     * Подготавливает профиль Jira для выбора адреса доставки без обращения к каталогу.
+     *
+     * @param email адрес электронной почты получателя
+     * @return пользователь с данными тестового сценария
+     */
     private static ApplicationUser mockUser(String email) {
         ApplicationUser user = mock(ApplicationUser.class);
         when(user.getEmailAddress()).thenReturn(email);
@@ -89,9 +97,8 @@ public class EmailNotificationSenderTest {
     }
 
     /**
-     * Без исходящего SMTP-сервера проверка канала должна падать: {@code addItem}
-     * успешен и без почты, и раньше проверка подтверждала работу неработающей
-     * почты, а запрет «не включить канал без проверки» был формальным (С2).
+     * Jira может принять письмо в очередь даже без исходящего сервера. Проверяем отказ до постановки
+     * письма, чтобы администратор не получил ложное подтверждение.
      */
     @Test
     public void testFailsWhenSmtpServerIsNotConfigured() {
@@ -106,7 +113,10 @@ public class EmailNotificationSenderTest {
         verify(mailQueue, never()).addItem(any(MailQueueItem.class));
     }
 
-    /** SMTP настроен, но отправка отключена: очередь письмо примет и никуда не отправит. */
+    /**
+     * Сервер настроен, но отправка отключена. Наличие SMTP-конфигурации само по себе не подтверждает
+     * готовность канала.
+     */
     @Test
     public void testFailsWhenSendingIsDisabled() {
         when(sendSettings.isDisabled()).thenReturn(true);

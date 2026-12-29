@@ -142,7 +142,8 @@ assert.equal(links.match(/<select/g).length, 3);
 assert.equal(links.match(/<option selected="" value="portal"/g)?.length || links.match(/<option value="portal" selected=""/g)?.length, 2);
 assert.match(links, /один раз со ссылкой на портал/);
 
-// Базовое действие скрыто глобальной настройкой, но его тексты доступны для JSM.
+// Общий переключатель может скрыть исходное действие. Его шаблоны нужны для наследования в JSM даже при
+// выключенной рассылке.
 const email = key => ({ channel: 'EMAIL', templateKey: key, templateKeyNoText: key + '.short',
   subjectKey: key + '.subject', subjectDefault: 'Тема' });
 actions[1].channels = [email('base')];

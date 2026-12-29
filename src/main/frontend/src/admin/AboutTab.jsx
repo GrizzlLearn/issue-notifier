@@ -7,9 +7,20 @@ const base = (window.AJS ? AJS.contextPath() : '') + '/download/resources/' + __
 const diagram = base + diagramFile;
 let cachedReadme;
 
+/**
+ * @param title заголовок раздела или примера
+ * @returns идентификатор раздела для внутренних ссылок
+ */
 const anchor = title => 'in-doc-' + title.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
 
-// Поддерживаем разметку README. HTML из примеров выводится только как текст.
+/**
+ * Разбираем только разметку, которую использует справка. HTML в примерах шаблонов должен остаться
+ * видимым текстом.
+ *
+ * @param text исходный текст для обработки
+ * @param openDiagram обработчик открытия схемы в отдельном окне
+ * @returns фрагменты строки с разметкой и ссылками
+ */
 function inline(text, openDiagram) {
   const tokens = /\x60([^\x60]+)\x60|\*\*(.+?)\*\*|(!?)\[([^\]]+)]\(([^)]+)\)/g;
   const parts = [];
@@ -34,8 +45,14 @@ function inline(text, openDiagram) {
   return parts;
 }
 
-// Читаем README по строкам. Для таблиц и списков сразу забираем весь блок,
-// чтобы следующая итерация начиналась с первого ещё не разобранного абзаца.
+/**
+ * Читаем README по строкам. Для таблиц и списков сразу забираем весь блок,
+ * чтобы следующая итерация начиналась с первого ещё не разобранного абзаца.
+ *
+ * @param readme содержимое README в формате Markdown
+ * @param openDiagram обработчик открытия схемы в отдельном окне
+ * @returns блоки документа в порядке чтения
+ */
 function documentBlocks(readme, openDiagram) {
   const lines = readme.split(/\r?\n/);
   const blocks = [];
@@ -84,7 +101,14 @@ function documentBlocks(readme, openDiagram) {
   return { sections, blocks };
 }
 
-// Связываем оглавление с разделами документа, а миниатюру схемы — с диалогом для просмотра в полном размере.
+/**
+ * Ссылки оглавления используют идентификаторы разделов текущего документа. Для схемы открываем
+ * увеличенное изображение в диалоге, чтобы сохранить позицию чтения.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.readme содержимое README в формате Markdown
+ * @returns {React.ReactNode} содержимое README с навигацией
+ */
 export function Documentation({ readme }) {
   const dialog = useRef(null);
   const { sections, blocks } = documentBlocks(readme, () => dialog.current.showModal());
@@ -103,7 +127,12 @@ export function Documentation({ readme }) {
   );
 }
 
-// При повторном открытии вкладки берём уже загруженный README из памяти страницы.
+/**
+ * При повторном открытии используем уже загруженный текст. Кеш живёт только до перезагрузки страницы
+ * Jira.
+ *
+ * @returns {React.ReactNode} вкладка с документацией плагина
+ */
 export default function AboutTab() {
   const [readme, setReadme] = useState(cachedReadme);
   const [failed, setFailed] = useState(false);
@@ -111,7 +140,9 @@ export default function AboutTab() {
   useEffect(() => {
     if (readme || failed) return undefined;
     const controller = new AbortController();
-    // В кеш должен попасть только проверенный текст документации из ресурсов установленного плагина.
+    /**
+     * @returns {Promise<void>} завершается после загрузки данных для отображения
+     */
     async function load() {
       // После истечения сессии Jira может вернуть страницу входа с кодом 200.
       // Не сохраняем её в кеше документации.

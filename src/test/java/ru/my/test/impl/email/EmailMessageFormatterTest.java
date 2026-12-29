@@ -15,6 +15,10 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Проверяет структуру письма по сформированному HTML. Ссылка должна открывать задачу, а разметка
+ * изменения должна различать прежнее и новое значения.
+ */
 public class EmailMessageFormatterTest {
 
     private final ApplicationProperties applicationProperties = mock(ApplicationProperties.class);
@@ -24,7 +28,6 @@ public class EmailMessageFormatterTest {
         when(applicationProperties.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://jira.example.com");
     }
 
-    /** Из ящика нужно попадать в задачу: ключ в письме — ссылка. */
     @Test
     public void headerLinksToIssue() {
         String html = formatter.format(mockIssue("PROJ-1", "Заголовок"),
@@ -107,10 +110,8 @@ public class EmailMessageFormatterTest {
 
         assertTrue(html.contains("<pre"));
         assertTrue(html.contains("colspan=\"2\""));
-        // изменённые строки помечены цветом
-        assertTrue(html.contains("color:#c00")); // удалено
-        assertTrue(html.contains("color:#060")); // добавлено
-        // неизменённые строки присутствуют как контекст
+        assertTrue(html.contains("color:#c00"));
+        assertTrue(html.contains("color:#060"));
         assertTrue(html.contains("строка один"));
     }
 
@@ -126,6 +127,13 @@ public class EmailMessageFormatterTest {
         assertFalse(html.contains("colspan"));
     }
 
+    /**
+     * Предоставляет форматировщику сведения о задаче без подключения Jira.
+     *
+     * @param key ключ задачи Jira
+     * @param summary заголовок задачи Jira
+     * @return задача с заданным заголовком
+     */
     private static Issue mockIssue(String key, String summary) {
         Issue issue = mock(Issue.class);
         when(issue.getKey()).thenReturn(key);

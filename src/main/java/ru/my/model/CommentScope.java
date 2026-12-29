@@ -13,7 +13,9 @@ package ru.my.model;
  */
 public final class CommentScope {
 
-    /** Событие не про комментарий — ограничений нет. */
+    /**
+     * Обозначает событие без комментария. В этом случае проверка видимости комментария не требуется.
+     */
     public static final CommentScope NONE = new CommentScope(null, false);
 
     private final Long commentId;
@@ -21,27 +23,58 @@ public final class CommentScope {
 
     private final String eventBody;
 
+    /**
+     * Связывает уведомление с исходным комментарием. Сервис повторно проверяет его доступность перед
+     * доставкой.
+     *
+     * @param commentId идентификатор комментария или {@code null} для события без комментария
+     * @param serviceDeskInternal признак внутренней заметки Service Desk
+     */
     public CommentScope(Long commentId, boolean serviceDeskInternal) {
         this(commentId, serviceDeskInternal, null);
     }
 
-    /** Исходная версия нужна только для сверки с текущим текстом перед доставкой. */
+    /**
+     * Сохраняет версию текста на момент события. Перед отправкой сравниваем её с текущей, чтобы заметить
+     * правку за время ожидания.
+     *
+     * @param commentId идентификатор комментария или {@code null} для события без комментария
+     * @param serviceDeskInternal признак внутренней заметки Service Desk
+     * @param eventBody исходный текст для сравнения с текущей редакцией
+     */
     public CommentScope(Long commentId, boolean serviceDeskInternal, String eventBody) {
         this.eventBody = eventBody;
         this.commentId = commentId;
         this.serviceDeskInternal = serviceDeskInternal;
     }
 
+    /**
+     * Сравнивает текущий текст с версией из очереди. Без сохранённого текста установить факт
+     * изменения нельзя.
+     *
+     * @param currentBody актуальная редакция комментария из Jira
+     * @return {@code true}, если сохранённый текст существует и отличается от текущего
+     */
     public boolean changedSinceEvent(String currentBody) {
         return eventBody != null && !eventBody.equals(currentBody);
     }
 
-    /** id комментария или {@code null}, если событие не про комментарий. */
+    /**
+     * Связывает событие с комментарием для повторной проверки прав. У событий без комментария возвращает
+     * {@code null}.
+     *
+     * @return идентификатор комментария или {@code null} для события без комментария
+     */
     public Long commentId() {
         return commentId;
     }
 
-    /** Внутренний комментарий Service Desk: заказчик его не видит. */
+    /**
+     * Указывает на внутреннюю заметку Service Desk. Заказчик не видит такую заметку, поэтому для неё
+     * действуют отдельные правила доставки.
+     *
+     * @return {@code true}, если событие относится к внутренней заметке JSM
+     */
     public boolean isServiceDeskInternal() {
         return serviceDeskInternal;
     }
@@ -50,6 +83,8 @@ public final class CommentScope {
      * Делегирование по такому комментарию не применяется: право видеть внутренний
      * комментарий Service Desk даёт роль агента, а делегат её не обязан иметь —
      * и штатной проверки на это у нас нет, в отличие от ограничения по группе.
+     *
+     * @return {@code true}, если для комментария запрещено делегирование
      */
     public boolean blocksDelegation() {
         return serviceDeskInternal;

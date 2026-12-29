@@ -8,6 +8,10 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
+/**
+ * Сравнивает порядок строк и признаки добавления или удаления. Неизменившиеся строки нужны как
+ * контекст, по которому получатель найдёт нужный фрагмент.
+ */
 public class TextDiffTest {
 
     @Test
@@ -61,10 +65,10 @@ public class TextDiffTest {
         List<TextDiff.Line> lines = TextDiff.diff("a\nb\nc", "a\nB\nc");
 
         assertEquals(4, lines.size());
-        assertEquals(' ', lines.get(0).marker()); // a — контекст
-        assertEquals('-', lines.get(1).marker()); // b — удалено
-        assertEquals('+', lines.get(2).marker()); // B — добавлено
-        assertEquals(' ', lines.get(3).marker()); // c — контекст
+        assertEquals(' ', lines.get(0).marker());
+        assertEquals('-', lines.get(1).marker());
+        assertEquals('+', lines.get(2).marker());
+        assertEquals(' ', lines.get(3).marker());
     }
 
     @Test
@@ -72,9 +76,9 @@ public class TextDiffTest {
         List<TextDiff.Line> lines = TextDiff.diff("a\nc", "a\nb\nc");
 
         assertEquals(3, lines.size());
-        assertEquals(' ', lines.get(0).marker()); // a
-        assertEquals('+', lines.get(1).marker()); // b добавлено
-        assertEquals(' ', lines.get(2).marker()); // c
+        assertEquals(' ', lines.get(0).marker());
+        assertEquals('+', lines.get(1).marker());
+        assertEquals(' ', lines.get(2).marker());
     }
 
     @Test
@@ -82,14 +86,14 @@ public class TextDiffTest {
         List<TextDiff.Line> lines = TextDiff.diff("a\nb\nc", "a\nc");
 
         assertEquals(3, lines.size());
-        assertEquals(' ', lines.get(0).marker()); // a
-        assertEquals('-', lines.get(1).marker()); // b удалено
-        assertEquals(' ', lines.get(2).marker()); // c
+        assertEquals(' ', lines.get(0).marker());
+        assertEquals('-', lines.get(1).marker());
+        assertEquals(' ', lines.get(2).marker());
     }
 
     /**
-     * Поле в тысячи строк: LCS-матрица m×n съела бы десятки мегабайт, поэтому
-     * такое изменение отдаётся целиком, без построчного сравнения.
+     * Матрица сравнения растёт как произведение длин двух списков строк. На большом тексте проверяем
+     * переход к выводу обеих версий целиком.
      */
     @Test
     public void returnsWholeVersionsWhenTooManyLines() {

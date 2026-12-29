@@ -15,6 +15,10 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Проверяет сочетание таблицы коротких значений и построчного сравнения. Специальные символы внутри
+ * текста задачи не должны завершать блок кода раньше времени.
+ */
 public class MattermostMessageFormatterTest {
 
     private final ApplicationProperties applicationProperties = mock(ApplicationProperties.class);
@@ -74,27 +78,42 @@ public class MattermostMessageFormatterTest {
         assertTrue(result.contains("```diff"));
         assertTrue(result.contains("- строка два"));
         assertTrue(result.contains("+ строка ДВА"));
-        assertTrue(result.contains("  строка один")); // контекст
+        assertTrue(result.contains("  строка один"));
     }
 
     @Test
     public void mixedShortAndLongChanges() {
-        String longFrom = "x\n".repeat(80);  // 160 символов
-        String longTo   = "y\n".repeat(80);  // 160 символов, суммарно > DIFF_THRESHOLD
+        String longFrom = "x\n".repeat(80);
+        String longTo   = "y\n".repeat(80);
         DiffResult diff = new DiffResult(List.of(
                 new DiffResult.FieldChange("Status", "Open", "Done"),
                 new DiffResult.FieldChange("Description", longFrom, longTo)));
 
         String result = formatter.format(mockIssue("X"), diff);
 
-        assertTrue(result.contains("| Поле | Было | Стало |")); // таблица для Status
-        assertTrue(result.contains("```diff"));                 // блок для Description
+        assertTrue(result.contains("| Поле | Было | Стало |"));
+        assertTrue(result.contains("```diff"));
     }
 
+    /**
+     * Оставляет в истории одно поле, чтобы проверить форматирование старого и нового значений
+     * отдельно от других изменений.
+     *
+     * @param field имя поля Jira
+     * @param from исходное значение поля или {@code null}, если поле было пустым
+     * @param to новое значение поля или {@code null} после очистки
+     * @return набор из одного изменения
+     */
     private static DiffResult singleChange(String field, String from, String to) {
         return new DiffResult(List.of(new DiffResult.FieldChange(field, from, to)));
     }
 
+    /**
+     * Предоставляет форматировщику сведения о задаче без подключения Jira.
+     *
+     * @param summary заголовок задачи Jira
+     * @return задача с заданным заголовком
+     */
     private static Issue mockIssue(String summary) {
         Issue issue = mock(Issue.class);
         when(issue.getKey()).thenReturn("PROJ-1");
@@ -103,8 +122,8 @@ public class MattermostMessageFormatterTest {
     }
 
     /**
-     * Из блока ```diff нельзя выйти строкой с тремя кавычками: иначе дальше
-     * рендерится разметка, включая картинку с внешнего хоста (С17).
+     * Вставляем обратные кавычки внутрь значения поля. Блок сравнения должен завершиться только там, где
+     * его закрывает форматировщик.
      */
     @Test
     public void cannotEscapeDiffBlockWithBackticks() {
@@ -114,11 +133,17 @@ public class MattermostMessageFormatterTest {
 
         String message = formatter.format(mockIssue("Задача"), diff);
 
-        // заборов два — открывающий ```diff и закрывающий
         assertEquals(2, countFences(message));
         assertTrue(message.contains("evil.example.com"));
     }
 
+    /**
+     * Подсчитывает границы блоков кода. Нечётное число указывает на незавершённый блок после
+     * сокращения текста.
+     *
+     * @param text исходный текст сообщения
+     * @return число последовательностей из трёх обратных кавычек
+     */
     private static int countFences(String text) {
         int count = 0;
         for (int i = text.indexOf("```"); i >= 0; i = text.indexOf("```", i + 3)) {

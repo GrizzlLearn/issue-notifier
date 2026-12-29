@@ -1,3 +1,6 @@
+/**
+ * @returns путь к REST API плагина с учётом контекстного пути Jira
+ */
 export const apiBase = () => {
   const ctx = window.AJS ? AJS.contextPath() : '';
   return `${ctx}/rest/issue-notifier/1`;
@@ -8,8 +11,13 @@ const mutationHeaders = {
   'X-Atlassian-Token': 'no-check',
 };
 
-// Бэкенд отдаёт ошибки как {"error":"..."} — показываем текст, а не сырой JSON.
-// При истёкшей сессии Jira возвращает HTML логин-страницы: её в баннер пускать нельзя.
+/**
+ * В ответе REST ожидаем поле error. После истечения сессии Jira может вернуть страницу входа, поэтому не
+ * выводим тело ответа без проверки.
+ *
+ * @param resp ответ сервера до проверки кода HTTP
+ * @returns {Promise} успешный ответ сервера
+ */
 async function checkOk(resp) {
   if (resp.ok) return resp;
   if (resp.status === 401 || resp.status === 403) {
@@ -20,14 +28,24 @@ async function checkOk(resp) {
   try {
     message = JSON.parse(text).error || text;
   } catch (e) {
-    // не JSON — оставляем как есть, но HTML-страницу целиком не показываем
     if (text.trimStart().startsWith('<') || text.length > 300) message = '';
   }
   throw new Error(message || resp.statusText || 'Ошибка запроса');
 }
 
-// После перенаправления на страницу входа Jira может вернуть 200 и HTML.
-// Для чтения ждём JSON, а для операций без тела сверяем код с контрактом метода.
+/**
+ * После перенаправления на страницу входа Jira может вернуть 200 и HTML.
+ * Для чтения ждём JSON, а для операций без тела сверяем код с контрактом метода.
+ *
+ * @param path путь ресурса относительно корня REST API плагина
+ * @param {Object} options Параметры запроса.
+ * @param options.method метод HTTP, по умолчанию GET
+ * @param options.data данные для передачи в запросе
+ * @param options.headers дополнительные заголовки запроса
+ * @param options.signal сигнал отмены запроса при смене данных или закрытии формы
+ * @param options.expected ожидаемый код успешного ответа, по умолчанию 200
+ * @returns {Promise} ответ с ожидаемым кодом HTTP
+ */
 async function request(path, { method = 'GET', data, headers, signal, expected = 200 } = {}) {
   const response = await checkOk(await fetch(`${apiBase()}${path}`, {
     method,
@@ -45,70 +63,123 @@ async function request(path, { method = 'GET', data, headers, signal, expected =
   return response;
 }
 
-// Для обычной загрузки данных возвращаем разобранное тело. Методы, которым нужны заголовки, работают с ответом напрямую.
+/**
+ * Для обычного чтения достаточно разобранного JSON. Методы сохранения контекстов дополнительно читают
+ * ETag, поэтому получают исходный ответ.
+ *
+ * @param path путь ресурса относительно корня REST API плагина
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} данные ответа после разбора JSON
+ */
 async function getJson(path, signal) {
   return (await request(path, { signal })).json();
 }
 
-// Обе вкладки личных настроек начинают с одной версии параметров доставки и наблюдения.
+/**
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} личные настройки текущего пользователя
+ */
 export function getUserSettings(signal) {
   return getJson('/user/settings', signal);
 }
 
-// Сервер принимает весь черновик и отвечает без тела. Снимок для сравнения остаётся у формы.
+/**
+ * @param data личные настройки пользователя
+ * @returns {Promise<void>} подтверждение сохранения личных настроек
+ */
 export async function saveUserSettings(data) {
   await request('/user/settings', { expected: 204, method: 'PUT', data });
 }
 
-// Замещение загружается отдельно от каналов. Его доступность определяет, показывать ли вкладку.
+/**
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} действующие параметры делегирования
+ */
 export function getDelegation(signal) {
   return getJson('/user/delegation', signal);
 }
 
-// Список заместителей и срок действия отправляем вместе как одно правило.
+/**
+ * @param data выбранные заместители и срок делегирования
+ * @returns {Promise<void>} подтверждение сохранения делегирования
+ */
 export async function saveDelegation(data) {
   await request('/user/delegation', { expected: 204, method: 'PUT', data });
 }
 
-// Удаляем правило целиком, включая срок действия. Остальные личные настройки сохраняются.
+/**
+ * @returns {Promise<void>} подтверждение отмены делегирования
+ */
 export async function removeDelegation() {
   await request('/user/delegation', { expected: 204, method: 'DELETE' });
 }
 
-// Пикеры пропускают HTTP-ошибки, но сетевые ошибки и отмена запроса доходят до вызывающего.
+/**
+ * Если запись недоступна, поле выбора может показать сохранённый ключ. Сетевой сбой и отмену запроса
+ * передаём вызывающему коду для отдельной обработки.
+ *
+ * @param type раздел справочника Jira для поиска подписи
+ * @param key ключ элемента
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} подпись из справочника или null при неуспешном ответе
+ */
 async function resolveLabel(type, key, signal) {
   const resp = await fetch(`${apiBase()}/${type}/${encodeURIComponent(key)}`, { credentials: 'same-origin', signal });
   return resp.ok ? (await resp.json()).label : null;
 }
 
-// В настройках хранится ключ проекта. Для отображения выбранного значения запрашиваем его название.
+/**
+ * @param key ключ проекта Jira
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} название проекта или null при неуспешном ответе
+ */
 export function resolveProject(key, signal) {
   return resolveLabel('projects', key, signal);
 }
 
-// Сохранённый ключ заместителя нужен для записи правила, а отображаемое имя — для поля выбора.
+/**
+ * @param key постоянный ключ пользователя Jira
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} имя пользователя или null при неуспешном ответе
+ */
 export function resolveUser(key, signal) {
   return resolveLabel('users', key, signal);
 }
 
-// Получаем исходные значения общей формы. Контексты проектов загружаются со своей версией.
+/**
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} общие настройки плагина
+ */
 export function getAdminSettings(signal) {
   return getJson('/admin/settings', signal);
 }
 
-// Если контексты не изменились, достаточно отправить только изменения общих настроек.
+/**
+ * @param data изменения общих настроек
+ * @returns {Promise<void>} подтверждение сохранения общих настроек
+ */
 export async function saveAdminSettings(data) {
   await request('/admin/settings', { expected: 204, method: 'PUT', data });
 }
 
-// Контекстам нужен Response: вместе с телом читаем ETag для защиты от перезаписи.
+/**
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} контексты проектов и версия конфигурации из ETag
+ */
 export async function getContexts(signal) {
   const resp = await request('/admin/contexts', { signal });
   return { contexts: await resp.json(), etag: resp.headers.get('ETag') };
 }
 
-// Версия в If-Match относится к загруженному снимку. После записи берём и контексты,
-// и новую версию из одного ответа, чтобы между ними не попала чужая правка.
+/**
+ * Версия в If-Match относится к загруженному снимку. После записи берём и контексты,
+ * и новую версию из одного ответа, чтобы между ними не попала чужая правка.
+ *
+ * @param contexts контексты проектов в текущей конфигурации
+ * @param etag версия конфигурации для проверки конкурентных изменений
+ * @param settings общие настройки, сохраняемые вместе с контекстами
+ * @returns {Promise} сохранённые контексты и новая версия конфигурации
+ */
 export async function saveContexts(contexts, etag, settings = {}) {
   const resp = await request('/admin/settings/configuration', {
     method: 'PUT', data: { contexts, settings }, headers: { 'If-Match': etag },
@@ -116,7 +187,15 @@ export async function saveContexts(contexts, etag, settings = {}) {
   return { contexts: await resp.json(), etag: resp.headers.get('ETag') };
 }
 
-// Проверяем будущий список доступа из формы, чтобы оценить число пользователей без Chat ID до сохранения.
+/**
+ * Передаём текущий список доступа из формы. Так администратор увидит, скольким пользователям ещё нужен
+ * идентификатор чата, до сохранения изменений.
+ *
+ * @param all проверять ли всех пользователей
+ * @param keys ключи пользователей для запроса
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} сведения о привязке пользователей к Telegram
+ */
 export async function telegramCoverage(all, keys, signal) {
   const response = await request('/users/admin/telegram-coverage', {
     method: 'POST', signal, data: { 'access.all': all, 'access.userKeys': keys },
@@ -124,7 +203,13 @@ export async function telegramCoverage(all, keys, signal) {
   return response.json();
 }
 
-// Проверка использует несохранённые значения формы.
+/**
+ * @param channel проверяемый способ доставки
+ * @param settings настройки, действующие для выбранных каналов
+ * @param recipientType способ поиска получателя тестового сообщения
+ * @param recipient адрес или ключ получателя для выбранного способа поиска
+ * @returns {Promise} сообщение сервера о результате проверки канала
+ */
 export async function testChannel(channel, settings, recipientType, recipient) {
   const resp = await request('/admin/settings/test', {
     method: 'POST', data: { channel, settings, recipientType, recipient },
@@ -132,45 +217,85 @@ export async function testChannel(channel, settings, recipientType, recipient) {
   return (await resp.json()).message;
 }
 
-// Без границы запрашиваем свежие записи. Для следующих страниц передаём идентификатор из предыдущего ответа.
+/**
+ * Без границы сервер возвращает последние записи. Для продолжения берём идентификатор из ответа, чтобы
+ * новые задания не сдвинули страницы.
+ *
+ * @param beforeId верхняя граница страницы без самой граничной записи
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @param queue запрашивать ли очередь целиком, включая задания без ошибок
+ * @returns {Promise} страница заданий с указателем на следующую страницу
+ */
 export function getFailedNotifications(beforeId, signal, queue = false) {
   const query = beforeId == null ? '' : `?beforeId=${encodeURIComponent(beforeId)}`;
   return getJson(`/admin/failed-notifications${queue ? '/queue' : ''}${query}`, signal);
 }
 
-// Код 202 подтверждает приём заявки на повтор. Доставка выполняется позднее.
+/**
+ * HTTP 202 подтверждает только приём заявки. Результат отправки появится в очереди после обработки
+ * задания.
+ *
+ * @param id идентификатор записи очереди
+ * @returns {Promise<void>} подтверждение приёма заявки на повтор
+ */
 export async function retryFailedNotification(id) {
   await request(`/admin/failed-notifications/${encodeURIComponent(id)}/retry`, { expected: 202, method: 'POST' });
 }
 
-// После удаления из карантина сервер возвращает 204 без обновлённого списка.
+/**
+ * @param id идентификатор записи очереди
+ * @returns {Promise<void>} подтверждение удаления задания из очереди
+ */
 export async function discardFailedNotification(id) {
   await request(`/admin/failed-notifications/${encodeURIComponent(id)}/discard`, { expected: 204, method: 'POST' });
 }
-// Историю запрашиваем по идентификатору правила. Название и расписание могут измениться.
+/**
+ * Название и расписание можно изменить. Запрашиваем историю по постоянному идентификатору, чтобы
+ * сохранить связь с прежними запусками.
+ *
+ * @param ruleId идентификатор правила рассылки
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} история запусков выбранного правила
+ */
 export function getDigestHistory(ruleId, signal) {
   return getJson('/admin/digest-history/' + encodeURIComponent(ruleId), signal);
 }
 
-// Статистика приёма событий запрашивается отдельно от текущей страницы очереди.
+/**
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} данные диагностики приёма событий Jira
+ */
 export function getIntakeDiagnostics(signal) {
   return getJson('/admin/intake-diagnostics', signal);
 }
 
-// Для следующей страницы сохраняем поисковую строку и меняем смещение.
+/**
+ * @param query строка поиска пользователей
+ * @param offset число уже просмотренных результатов поиска
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} страница пользователей, отвечающих запросу
+ */
 export function findUsers(query, offset, signal) {
   return getJson('/users/admin/directory?' + new URLSearchParams({ query, offset }), signal);
 }
 
-// Для каждого выбранного пользователя передаём отдельный параметр key, как ожидает справочник.
+/**
+ * @param keys ключи пользователей для запроса
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} профили пользователей по выбранным ключам
+ */
 export function userProfiles(keys, signal) {
   const params = new URLSearchParams();
   keys.forEach(key => params.append('key', key));
   return getJson('/users/admin/directory?' + params, signal);
 }
 
-// Пункт меню может остаться на давно открытой странице после отзыва доступа.
-// Открываем окно только после явного подтверждения сервера.
+/**
+ * Пункт меню может остаться на давно открытой странице после отзыва доступа.
+ * Открываем окно только после явного подтверждения сервера.
+ *
+ * @returns {Promise} true при ответе 204 и false при отказе или ошибке связи
+ */
 export async function canOpenSettings() {
   try {
     const response = await fetch(apiBase() + '/user/settings/access', { cache: 'no-store' });
@@ -180,27 +305,72 @@ export async function canOpenSettings() {
   }
 }
 
+/**
+ * Ключ запуска может содержать дату и разделители. Кодируем идентификаторы по отдельности, чтобы
+ * каждый занял ровно один сегмент пути.
+ *
+ * @param ruleId идентификатор правила рассылки
+ * @param runId идентификатор запуска в истории правила
+ * @returns относительный путь к данным выбранного запуска
+ */
 function digestRunPath(ruleId, runId) {
   return '/admin/digest-history/' + encodeURIComponent(ruleId) + '/' + encodeURIComponent(runId);
 }
 
+/**
+ * @param ruleId идентификатор правила рассылки
+ * @param runId идентификатор запуска в истории правила
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} сведения о доставках в рамках запуска
+ */
 export function getDigestDeliveries(ruleId, runId, signal) {
   return getJson(digestRunPath(ruleId, runId) + '/deliveries', signal);
 }
 
+/**
+ * @param ruleId идентификатор правила рассылки
+ * @param runId идентификатор запуска в истории правила
+ * @param key ключ проверяемой задачи Jira
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} объяснение результата отбора задачи
+ */
 export function explainDigestIssue(ruleId, runId, key, signal) {
   return getJson(digestRunPath(ruleId, runId) + '/explain?issue=' + encodeURIComponent(key), signal);
 }
 
+/**
+ * Передаём только идентификатор сбоя в пределах запуска. Сервер восстановит адресата и список
+ * неподтверждённых задач из журнала.
+ *
+ * @param ruleId идентификатор правила рассылки
+ * @param runId идентификатор запуска в истории правила
+ * @param failureId идентификатор неудачной доставки в этом запуске
+ * @returns {Promise<void>} подтверждение приёма заявки на повтор одной доставки
+ */
 export async function retryDigestDelivery(ruleId, runId, failureId) {
   await request(digestRunPath(ruleId, runId) + '/retry/' + encodeURIComponent(failureId),
     { method: 'POST', data: {}, expected: 204 });
 }
 
+/**
+ * @param data параметры пробного расчёта рассылки
+ * @param signal сигнал отмены запроса при смене данных или закрытии формы
+ * @returns {Promise} результат отбора задач и примеры сообщений без отправки
+ */
 export async function previewDigest(data, signal) {
   return (await request('/admin/digest-history/preview', { method: 'POST', data, signal })).json();
 }
 
+/**
+ * Связываем запуск с версией формы, которую проверил администратор. Ответ 202 означает приём задания,
+ * а результат доставки появится в истории.
+ *
+ * @param id идентификатор запускаемого правила
+ * @param personal отправлять ли личные сообщения
+ * @param channels отправлять ли сообщения в общие каналы
+ * @param etag версия конфигурации для проверки конкурентных изменений
+ * @returns {Promise<void>} подтверждение приёма задания планировщиком
+ */
 export async function launchDigest(id, personal, channels, etag) {
   const path = '/admin/digest-history/' + encodeURIComponent(id) + '/launch';
   await request(path + '?personal=' + personal + '&channels=' + channels,

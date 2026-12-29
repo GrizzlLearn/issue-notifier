@@ -38,8 +38,8 @@ import java.util.function.BiConsumer;
 import ru.my.model.DeliveryProgress;
 
 /**
- * Очередь событий в AO с доставкой как минимум один раз. Падение после отправки,
- * но до удаления строки может дать повтор; ожидающие задания в памяти не хранятся.
+ * Хранит незавершённые события в Active Objects. Если узел остановится после отправки, но до сохранения
+ * подтверждения, при восстановлении адресат может получить сообщение повторно.
  */
 @Named
 public class PersistentNotificationQueue implements JobRunner {
@@ -55,15 +55,30 @@ public class PersistentNotificationQueue implements JobRunner {
     private volatile BiConsumer<String, DeliveryProgress> handler;
     private volatile boolean stopped;
 
-    // Планировщик остаётся кластерным. При простое пропускаем обращения к AO.
+    // При пустой очереди увеличиваем интервал между запросами к базе. Кластерное задание остаётся
+    // активным и проверяет срок следующего опроса.
     private record Poll(long nextMillis, int delaySeconds) {}
     private final AtomicReference<Poll> poll = new AtomicReference<>(new Poll(0, 1));
 
+    /**
+     * Сбрасывает задержку опроса на этом узле. Новое задание можно забрать при ближайшем вызове
+     * планировщика.
+     */
     private void wake() {
-        // Новый объект гарантирует, что завершение пустой выборки не затрёт сигнал enqueue.
+        // Создаём новый объект даже при совпадении значений. Тогда завершение предыдущего опроса не
+        // сможет затереть сигнал о новом событии.
         poll.set(new Poll(0, 1));
     }
 
+    /**
+     * Подключает очередь к общему хранилищу Jira. Рабочие потоки узла читают задания по
+     * идентификатору и проверяют их под кластерной блокировкой.
+     *
+     * @param ao хранилище Active Objects текущей установки Jira
+     * @param scheduler планировщик заданий Jira
+     * @param locks служба кластерных блокировок Jira
+     * @param delegates фабрика исполнителей для фоновой обработки очереди
+     */
     @Inject
     public PersistentNotificationQueue(@ComponentImport ActiveObjects ao,
                                        @ComponentImport SchedulerService scheduler,
@@ -79,7 +94,12 @@ public class PersistentNotificationQueue implements JobRunner {
                 new ThreadPoolExecutor.AbortPolicy()));
     }
 
-    /** Синхронно фиксирует событие в БД до возврата в диспетчер Jira. */
+    /**
+     * Сохраняет событие до возврата управления диспетчеру Jira. После успешной записи обработку сможет
+     * продолжить другой узел кластера.
+     *
+     * @param payload снимок события Jira в формате JSON
+     */
     public void enqueue(String payload) {
         Objects.requireNonNull(payload, "payload");
         ao.executeInTransaction(() -> {
@@ -90,7 +110,12 @@ public class PersistentNotificationQueue implements JobRunner {
         wake();
     }
 
-    /** Устанавливает обработчик до регистрации scheduler; вызывается слушателем при старте. */
+    /**
+     * Устанавливает обработчик перед регистрацией задания. Планировщик может вызвать задание сразу после
+     * регистрации.
+     *
+     * @param handler обработчик сохранённого события и подтверждений доставки
+     */
     public void start(BiConsumer<String, DeliveryProgress> handler) {
         this.handler = Objects.requireNonNull(handler, "handler");
         scheduler.registerJobRunner(RUNNER, this);
@@ -104,11 +129,25 @@ public class PersistentNotificationQueue implements JobRunner {
         }
     }
 
+    /**
+     * Обрабатывает вызов планировщика Jira. Результат относится к текущему выполнению задания.
+     *
+     * @param request данные запроса
+     * @return состояние выполнения для планировщика Jira
+     */
     @Override
     public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
         return pollAt(System.currentTimeMillis());
     }
 
+    /**
+     * Выбирает до 16 готовых записей, включая запросы на ручной повтор из карантина. Пустая выборка
+     * увеличивает паузу до десяти секунд. Новое событие сбрасывает паузу, поэтому результат
+     * устаревшего опроса применяем только при неизменном состоянии.
+     *
+     * @param nowMillis момент опроса в миллисекундах с начала эпохи Unix
+     * @return результат опроса для планировщика, без ожидания завершения отправок
+     */
     public JobRunnerResponse pollAt(long nowMillis) {
         Poll current = poll.get();
         if (stopped || handler == null || nowMillis < current.nextMillis()) return JobRunnerResponse.success();
@@ -127,7 +166,9 @@ public class PersistentNotificationQueue implements JobRunner {
                 try {
                     workers.execute(() -> process(id, null));
                 } catch (RejectedExecutionException e) {
-                    break; // Строка остаётся в БД до следующего опроса.
+                    // Занятый пул не принимает новую работу. Запись остаётся в базе, поэтому следующий
+                    // опрос сможет снова передать её обработчику.
+                    break;
                 }
             }
             return JobRunnerResponse.success();
@@ -139,7 +180,14 @@ public class PersistentNotificationQueue implements JobRunner {
 
     public enum RetryResult { SCHEDULED, BUSY, NOT_FOUND }
 
-    /** Удаление только карантинной записи под блокировкой обработчика. */
+    /**
+     * Удаляет запись из карантина под блокировкой обработчика. Проверка состояния под той же блокировкой
+     * исключает удаление во время повтора.
+     *
+     * @param id идентификатор задания очереди
+     * @param visible проверка права администратора видеть это задание
+     * @return результат удаления или признак занятости либо недоступности записи
+     */
     public RetryResult discard(int id, java.util.function.Predicate<NotificationJobEntity> visible) {
         Lock lock = jobLock(id);
         if (!lock.tryLock()) return RetryResult.BUSY;
@@ -153,7 +201,14 @@ public class PersistentNotificationQueue implements JobRunner {
         } finally { lock.unlock(); }
     }
 
-    /** Из карантина допускается только ручная попытка с читаемым журналом. */
+    /**
+     * Проверяет, можно ли повторить событие из карантина. Если подтверждения не читаются, невозможно
+     * отличить доставленные сообщения от ожидающих.
+     *
+     * @param row запись очереди на момент проверки
+     * @return {@code true}, если запись в карантине содержит читаемое событие с задачей и корректный
+     *     журнал
+     */
     public static boolean retryableQuarantine(NotificationJobEntity row) {
         if (row.getQuarantinedAt() == null) return false;
         try {
@@ -164,7 +219,14 @@ public class PersistentNotificationQueue implements JobRunner {
         }
     }
 
-    /** Запуск из админки идёт в тот же пул, без ожидания следующего опроса. */
+    /**
+     * Регистрирует ручную попытку и передаёт её обычным рабочим потокам. Администратору не нужно ждать
+     * очередного опроса.
+     *
+     * @param id идентификатор задания очереди
+     * @param visible проверка права администратора видеть это задание
+     * @return результат регистрации запроса, который ещё не подтверждает доставку
+     */
     public RetryResult retryNow(int id, java.util.function.Predicate<NotificationJobEntity> visible) {
         if (stopped || handler == null) return RetryResult.BUSY;
         Lock lock = jobLock(id);
@@ -179,7 +241,8 @@ public class PersistentNotificationQueue implements JobRunner {
             NotificationJobEntity row = rows[0];
             if (row.getRetryRequestedAt() != null) return RetryResult.BUSY;
             attempts = row.getAttempts();
-            // До HTTP 202 фиксируем запрос под той же блокировкой, что и обработку.
+            // Сначала сохраняем запрос под блокировкой обработчика. Ответ HTTP 202 означает, что очередь
+            // приняла заявку, и ничего не говорит об успехе доставки.
             ao.executeInTransaction(() -> {
                 row.setRetryRequestedAt(new Date());
                 row.save();
@@ -192,15 +255,32 @@ public class PersistentNotificationQueue implements JobRunner {
         try {
             workers.execute(() -> process(id, attempts));
         } catch (RejectedExecutionException busy) {
-            // Следующий опрос подберёт заявку, в том числе после перезапуска узла.
+            // Заявка уже записана в базу. Даже если рабочий поток не запустился, её подберёт следующий
+            // опрос на этом или другом узле.
         }
         return RetryResult.SCHEDULED;
     }
 
+    /**
+     * Закрепляет каждое задание за одной из общих блокировок кластера. Удаление, ручной повтор и
+     * фоновый обработчик используют один и тот же индекс. Число блокировок остаётся постоянным при
+     * росте очереди.
+     *
+     * @param id идентификатор задания очереди
+     * @return общая для узлов блокировка группы заданий с данным индексом
+     */
     private Lock jobLock(int id) {
         return locks.getLockForName("ru.noname.atlassian.jira.in.notification-stripe." + Math.floorMod(id, LOCK_STRIPES));
     }
 
+    /**
+     * Повторно читает задание после захвата блокировки. Пока поток ждал выполнения, другой узел мог
+     * удалить запись, отложить отправку или завершить ручную попытку.
+     *
+     * @param id идентификатор записи очереди
+     * @param manualAttempts число попыток при приёме ручной заявки или {@code null} при фоновом
+     * опросе
+     */
     private void process(int id, Integer manualAttempts) {
         Lock lock = jobLock(id);
         if (!lock.tryLock()) return;
@@ -214,7 +294,8 @@ public class PersistentNotificationQueue implements JobRunner {
             if (manualAttempts != null && (!manual || row.getAttempts() != manualAttempts)) return;
             if (row.getQuarantinedAt() != null && (!manual || !retryableQuarantine(row))) return;
             if (!manual && row.getAvailableAt().after(new Date())) return;
-            // Задания из версий без ограничения повторов могут уже исчерпать лимит.
+            // До введения ограничения запись могла накопить много ошибок. Проверяем число попыток до
+            // отправки, чтобы применить лимит и к старым событиям.
             if (!manual && row.getAttempts() >= MAX_FAILURES) {
                 ao.executeInTransaction(() -> {
                     row.setQuarantinedAt(new Date());
@@ -235,7 +316,9 @@ public class PersistentNotificationQueue implements JobRunner {
                             return null;
                         });
                     } catch (RuntimeException failure) {
-                        // AO proxy может сохранить dirty-поле после rollback: retry не должен подтвердить доставку.
+                        // После отката транзакции объект Active Objects может сохранить изменённое поле
+                        // в памяти. Повторное сохранение такого объекта ошибочно подтвердило бы
+                        // доставку.
                         row.setDeliveredRaw(previous);
                         throw failure;
                     }
@@ -282,7 +365,10 @@ public class PersistentNotificationQueue implements JobRunner {
         }
     }
 
-    /** Останавливает только локальные потоки; общее расписание и строки AO сохраняются. */
+    /**
+     * Останавливает рабочие потоки этого узла. Общее расписание и сохранённые задания остаются
+     * доступными остальным узлам Jira.
+     */
     public void stop() {
         stopped = true;
         scheduler.unregisterJobRunner(RUNNER);

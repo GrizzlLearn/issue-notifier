@@ -53,7 +53,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Личные списки задач и сводки для каналов Mattermost. Каждое расписание выполняется на одной ноде Jira. */
+/**
+ * Формирует личные списки и сводки для каналов Mattermost. Общая блокировка и журнал запусков согласуют
+ * работу узлов Jira при повторах и ручной отправке.
+ */
 @Named
 public class TaskDigestJob implements JobRunner {
     private static final Logger log = LoggerFactory.getLogger(TaskDigestJob.class);
@@ -82,6 +85,27 @@ public class TaskDigestJob implements JobRunner {
     private final JsmAccess jsm;
     private final ChannelDigestDelivery channels;
 
+    /**
+     * Связывает планировщик с поиском, проверкой прав и доставкой сводок. Обе ветви доставки
+     * используют общий журнал запуска.
+     *
+     * @param scheduler планировщик заданий Jira
+     * @param zones источник часового пояса Jira
+     * @param search служба поиска задач Jira
+     * @param parser средство разбора запроса JQL
+     * @param permissions проверка прав пользователя Jira
+     * @param comments служба чтения комментариев Jira
+     * @param properties параметры установки Jira
+     * @param settings общие настройки плагина
+     * @param delivery служба отправки личных сводок
+     * @param projects справочник проектов Jira
+     * @param watchers служба чтения списка наблюдателей задачи
+     * @param fields справочник полей для поиска получателей
+     * @param journal журнал запусков и подтверждений сводок
+     * @param jsm служба проверки доступа к комментариям и порталу JSM
+     * @param channels служба публикации сводок в каналы Mattermost
+     * @param history история переходов задачи между статусами
+     */
     @Inject
     public TaskDigestJob(@ComponentImport SchedulerService scheduler, @ComponentImport TimeZoneManager zones,
                          @ComponentImport SearchService search, @ComponentImport JqlQueryParser parser,
@@ -109,6 +133,12 @@ public class TaskDigestJob implements JobRunner {
         this.delivery = delivery;
     }
 
+    /**
+     * Регистрирует обработчик и расписание в Jira. Если регистрацию завершить не удалось, плагин не
+     * должен считать планировщик готовым.
+     *
+     * @throws SchedulerServiceException если планировщик Jira не зарегистрировал задание
+     */
     @PostConstruct
     public void start() throws SchedulerServiceException {
         scheduler.registerJobRunner(RUNNER, this);
@@ -126,19 +156,30 @@ public class TaskDigestJob implements JobRunner {
         }
     }
 
+    /**
+     * Снимает локальные обработчики ручных и плановых запусков. Расписание остаётся доступным
+     * другим узлам кластера.
+     */
     @PreDestroy
     public void stop() {
         scheduler.unregisterJobRunner(MANUAL);
         scheduler.unregisterJobRunner(RUNNER);
     }
 
+    /**
+     * Обрабатывает вызов планировщика Jira. Результат относится к текущему выполнению задания.
+     *
+     * @param request параметры вызова планировщика и признак отмены
+     * @return состояние выполнения для планировщика Jira
+     */
     @Override
     public JobRunnerResponse runJob(@Nonnull JobRunnerRequest request) {
         var lock = journal.lock();
         if (!lock.tryLock()) return JobRunnerResponse.success();
         try {
             var now = request.getStartTime().toInstant().atZone(zones.getDefaultTimezone().toZoneId());
-            // Первый запуск после установки не воспроизводит прошлые рассылки.
+            // При первом запуске нет границы последнего обхода. Начинаем с момента установки, чтобы
+            // пользователи не получили рассылки за прошлые периоды.
             String start = settings.get(COVERAGE_START, "");
             if (UserAccess.disabled(settings)) {
                 if (start != null && !start.isBlank()) settings.set(COVERAGE_START, "");
@@ -187,7 +228,8 @@ public class TaskDigestJob implements JobRunner {
                 settings.set(LAST_RESULT, now.toOffsetDateTime() + " — правил " + executed + ", " + status);
                 if (request.isCancellationRequested()) return JobRunnerResponse.aborted("Остановлено");
             }
-            // Сдвигаем границу только после обхода всех правил, не перешагивая ожидающие повторы.
+            // Сдвигаем границу после проверки всех правил. Если какое-либо правило ждёт повтора,
+            // оставляем его плановую минуту в следующем интервале.
             if (!checkpoint.isBefore(since.plus(Duration.ofHours(1)))) {
                 settings.setAllIfUnchanged(Map.of(COVERAGE_START, start),
                         Map.of(COVERAGE_START, Long.toString(checkpoint.toEpochMilli())));
@@ -206,7 +248,18 @@ public class TaskDigestJob implements JobRunner {
         }
     }
 
-    /** Проверяет черновик с текущими правами и настройками транспорта без записи в журнал. */
+    /**
+     * Формирует предпросмотр по черновику с текущими правами и настройками доставки. Проверка не
+     * расходует попытку и не добавляет запись в журнал.
+     *
+     * @param admin администратор, от имени которого проверяется доступ к задачам
+     * @param contexts список контекстов для определения правил проекта
+     * @param contextId идентификатор выбранного контекста
+     * @param rule параметры рассылки для текущего запуска
+     * @param channelMap привязки проектов к каналам Mattermost из черновика формы в формате JSON
+     * @return тексты сообщений, результаты отбора и сведения об ошибках предпросмотра
+     * @throws IllegalArgumentException если правило некорректно или плагин отключён
+     */
     public Map<String, Object> preview(ApplicationUser admin, List<ProjectContext> contexts, String contextId,
                                        DigestRule rule, String channelMap) {
         var context = contexts.stream().filter(c -> c.id().equals(contextId)).findFirst().orElseThrow();
@@ -224,7 +277,16 @@ public class TaskDigestJob implements JobRunner {
         return preview.result(errors);
     }
 
-    /** В планировщик передаются только ID и выбранные способы доставки. */
+    /**
+     * Передаём планировщику идентификаторы и способы доставки. Содержимое правила загружаем при
+     * выполнении задания.
+     *
+     * @param id идентификатор сохранённого правила
+     * @param personal включать ли личные сообщения в ручную отправку
+     * @param channelsEnabled разрешить ли отправку в каналы Mattermost при ручном запуске
+     * @param version ожидаемая версия сохранённых контекстов
+     * @throws IllegalStateException если запуск недоступен для текущего состояния настроек
+     */
     public void enqueue(String id, boolean personal, boolean channelsEnabled, String version) {
         var lock = journal.lock();
         if (!lock.tryLock()) throw new IllegalStateException();
@@ -246,6 +308,14 @@ public class TaskDigestJob implements JobRunner {
         }
     }
 
+    /**
+     * Сверяет актуальную версию настроек с версией при постановке задания. Это защищает ручной запуск
+     * от незаметной смены правила.
+     *
+     * @param version ожидаемая версия сохранённых контекстов
+     * @return контексты согласованной версии
+     * @throws IllegalStateException если запуск недоступен для текущего состояния настроек
+     */
     private List<ProjectContext> currentContexts(String version) {
         String raw = settings.get(ProjectContexts.KEY, "");
         if (UserAccess.disabled(settings) || !ProjectContexts.version(raw).equals(version))
@@ -253,7 +323,17 @@ public class TaskDigestJob implements JobRunner {
         return ProjectContexts.parse(raw);
     }
 
-    /** Ручной запуск может только сузить список способов доставки сохранённого правила. */
+    /**
+     * Сверяем выбранные способы доставки с сохранённым правилом. Ручной запуск может исключить часть
+     * способов, но не может добавить отключённые.
+     *
+     * @param contexts список контекстов для определения правил проекта
+     * @param id идентификатор сохранённого правила
+     * @param personal включать ли личные сообщения в ручную отправку
+     * @param channel включать ли публикации в Mattermost при ручном запуске
+     * @return сохранённое правило с выбранными способами доставки
+     * @throws IllegalStateException если запуск недоступен для текущего состояния настроек
+     */
     private DigestRule savedRule(List<ProjectContext> contexts, String id, boolean personal, boolean channel) {
         for (var context : contexts) {
             for (var rule : DigestRule.rules(context, a -> AdminSettingsService.actionEnabled(settings, a))) {
@@ -268,7 +348,13 @@ public class TaskDigestJob implements JobRunner {
         throw new IllegalStateException();
     }
 
-    /** Общая кластерная блокировка исключает пересечение с плановым запуском и адресным повтором. */
+    /**
+     * Плановый запуск, ручная отправка и повтор используют общую блокировку. Так два узла не начнут
+     * одновременно отправлять одну и ту же сводку.
+     *
+     * @param request параметры вызова планировщика и признак отмены
+     * @return результат ручного запуска для планировщика
+     */
     private JobRunnerResponse runManual(JobRunnerRequest request) {
         var args = request.getJobConfig().getParameters();
         var lock = journal.lock();
@@ -295,6 +381,13 @@ public class TaskDigestJob implements JobRunner {
         }
     }
 
+    /**
+     * Запускает очистку старых записей отдельно от рассылки. Ошибка очистки попадает в журнал и не
+     * отменяет доставку.
+     *
+     * @param now текущий момент для вычисления плановых запусков
+     * @param since нижняя граница проверяемого периода
+     */
     private void cleanup(Instant now, Instant since) {
         try {
             journal.cleanup(now, since);
@@ -303,7 +396,15 @@ public class TaskDigestJob implements JobRunner {
         }
     }
 
-    /** Перебираем календарные даты, чтобы длительный простой не требовал обхода каждой минуты. */
+    /**
+     * Проверяем календарные даты и заданное время запуска. После длительного простоя число проверок
+     * зависит от числа дней, а не минут.
+     *
+     * @param rule параметры рассылки для текущего запуска
+     * @param now текущий момент для вычисления плановых запусков
+     * @param since нижняя граница проверяемого периода
+     * @return плановые минуты в хронологическом порядке или пустой список, если запусков нет
+     */
     public static List<ZonedDateTime> slots(DigestRule rule, ZonedDateTime now, Instant since) {
         if (!rule.enabled || rule.skipsWeekend(now)) return List.of();
         Instant from = Instant.ofEpochMilli(Math.max(rule.activeFrom, since.toEpochMilli()));
@@ -326,6 +427,12 @@ public class TaskDigestJob implements JobRunner {
      * Сначала собирает задачи всех проектов, чтобы общий канал получил одну сводку.
      * При сбое Mattermost продолжает личную рассылку.
      *
+     * @param time время запуска в часовом поясе Jira
+     * @param cancelled проверка запроса на остановку задания
+     * @param rule параметры рассылки для текущего запуска
+     * @param context настройки контекста проекта
+     * @param contexts список контекстов для определения правил проекта
+     * @param progress подтверждения текущего запуска или накопитель предпросмотра
      * @return число ошибок сбора и доставки для журнала запуска
      */
     private int collect(ZonedDateTime time, java.util.function.BooleanSupplier cancelled, DigestRule rule, ProjectContext context,
@@ -344,7 +451,8 @@ public class TaskDigestJob implements JobRunner {
                     continue;
                 }
                 var category = project.getProjectCategoryObject();
-                // Проект мог перейти в другой контекст после сохранения настроек.
+                // После сохранения правил проект мог перейти в другой контекст. Сверяем принадлежность
+                // перед отбором задач, чтобы не применить прежние настройки.
                 if (ProjectContexts.resolve(contexts, key, category == null ? null : category.getId()) != context) continue;
                 errors += collectProject(time, cancelled, rule, project, entry.getValue(), digests, progress,
                         rule.channelsEnabled ? channelRows.computeIfAbsent(key, ignored -> new LinkedHashMap<>()) : null);
@@ -381,8 +489,16 @@ public class TaskDigestJob implements JobRunner {
      * право получателя на просмотр задачи. В канал попадают только задачи без уровня
      * безопасности. Права участников канала в Jira метод не проверяет.
      *
-     * @param digests личные списки по ключу пользователя, общие для всех проектов правила
+     * @param time время запуска в часовом поясе Jira
+     * @param cancelled проверка запроса на остановку задания
+     * @param rule параметры рассылки для текущего запуска
+     * @param project проект, для которого проверяются настройки
+     * @param statuses идентификаторы статусов, выбранных для проекта
+     * @param digests личные списки, в которые добавляются строки подходящих задач
+     * @param progress подтверждения текущего запуска или накопитель предпросмотра
      * @param channelRows строки текущего проекта по ID задачи или {@code null}, если каналы выключены
+     * @return число ошибок при обработке проекта
+     * @throws Exception если не удалось получить или обработать задачи проекта
      */
     private int collectProject(ZonedDateTime time, java.util.function.BooleanSupplier cancelled, DigestRule rule, Project project,
                                Set<String> statuses, Map<String, Digest> digests, DigestJournal.Progress progress,
@@ -392,16 +508,19 @@ public class TaskDigestJob implements JobRunner {
         if (statuses.isEmpty() || statuses.stream().anyMatch(id -> !id.matches("[0-9]+"))) {
             throw new IllegalArgumentException("Проверьте статусы");
         }
-        // Статус проверяем при обходе, чтобы зафиксировать и задачи вне выбранных статусов.
+        // Проверяем статус при обходе результатов. Если исключить задачу ещё в поиске, журнал не сможет
+        // объяснить пропуск из-за статуса.
         var query = parser.parseQuery("project = " + projectId + " ORDER BY key ASC");
         String baseUrl = properties.getBaseUrl(UrlMode.CANONICAL);
-        // Только на время обработки этого проекта. У разных получателей доступ к порталу различается.
+        // Ограничиваем срок действия данных текущим проектом. Доступ к порталу проверяем отдельно для
+        // каждого адресата.
         Map<String, String> portalLinks = new LinkedHashMap<>();
         var selection = new DigestSelection(rule, time, history, comments);
         int errors = 0;
         for (int offset = 0; ; offset += PAGE_SIZE) {
             if (cancelled.getAsBoolean()) return errors;
-            // Поиск без сессии. Для личных списков проверяем права каждого получателя.
+            // Планировщик ищет задачи без пользовательской сессии. Попадание в выборку не даёт права на
+            // чтение, поэтому проверяем доступ каждого адресата.
             var page = search.searchOverrideSecurity(null, query, new PagerFilter<>(offset, PAGE_SIZE));
             Map<String, List<Long>> decisions = new LinkedHashMap<>();
             for (Issue issue : page.getResults()) {
@@ -425,7 +544,21 @@ public class TaskDigestJob implements JobRunner {
         return errors;
     }
 
-    /** Одна и та же проверка применяется при запуске по расписанию и при адресном повторе. */
+    /**
+     * При повторе права и состояние задачи могли измениться. Применяем те же проверки, что и при первом
+     * запуске.
+     *
+     * @param rule параметры рассылки для текущего запуска
+     * @param selection условия отбора с общей точкой отсчёта времени
+     * @param project проект, для которого проверяются настройки
+     * @param statuses идентификаторы статусов, выбранных для проекта
+     * @param issue задача Jira, к которой относится событие
+     * @param digests личные списки, в которые добавляются строки подходящих задач
+     * @param channelRows строки задач для публикации в каналы по проектам
+     * @param baseUrl базовый адрес Jira без пути к задаче
+     * @param portalLinks ссылки на порталы для уже проверенных получателей
+     * @return описание отбора задачи для истории запуска
+     */
     private String prepare(DigestRule rule, DigestSelection selection, Project project, Set<String> statuses,
                            Issue issue, Map<String, Digest> digests, Map<Long, String> channelRows,
                            String baseUrl, Map<String, String> portalLinks) {
@@ -434,7 +567,8 @@ public class TaskDigestJob implements JobRunner {
         if (rejected != null) return rejected;
         String jiraUrl = baseUrl + "/browse/";
         var values = selection.fields(issue, rule.rowTemplate);
-        // Участники канала могут не иметь доступа к защищённым задачам.
+        // Участники канала могут иметь разные права в Jira. Исключаем защищённые задачи до подготовки
+        // общего сообщения.
         String channelResult = "";
         if (channelRows != null) {
             if (issue.getSecurityLevelId() == null) {
@@ -446,7 +580,8 @@ public class TaskDigestJob implements JobRunner {
         }
         if (!rule.personal) return channelResult;
         boolean included = false;
-        // Один пользователь может быть автором и исполнителем. Портал имеет приоритет в рамках задачи.
+        // Автор и исполнитель могут оказаться одним человеком. Для одной задачи оставляем одну ссылку и
+        // при совпадении ролей отдаём приоритет порталу.
         Map<String, RecipientLink> links = new LinkedHashMap<>();
         for (String source : rule.recipients.split(",")) {
             boolean portal = rule.usesPortal(source);
@@ -476,7 +611,16 @@ public class TaskDigestJob implements JobRunner {
         return (personal + " " + channelResult).trim();
     }
 
-    /** Повторяем только задачи из записи сбоя. Адресата и канал ограничивает журнал запуска. */
+    /**
+     * Берём адресата, канал и список задач из журнала ошибки. Новые задачи, которые теперь подходят под
+     * правило, в повтор не включаем.
+     *
+     * @param failure запись ошибки с исходным каналом и получателем
+     * @param progress подтверждения текущего запуска или накопитель предпросмотра
+     * @param pending задачи без подтверждения по выбранной ошибке
+     * @param ruleId постоянный идентификатор правила рассылки
+     * @return число ошибок отправки, в том числе ноль при отсутствии подходящих задач
+     */
     int retry(DigestFailureEntity failure, DigestJournal.Progress progress, List<Issue> pending, String ruleId) {
         var contexts = ProjectContexts.parse(settings.get(ProjectContexts.KEY, ""));
         if (UserAccess.disabled(settings)) return 0;
@@ -508,7 +652,17 @@ public class TaskDigestJob implements JobRunner {
         return 0;
     }
 
-    /** Считаем время создания собственного комментария, включая внутренние заметки. */
+    /**
+     * Учитываем время создания комментария самого исполнителя. Внутренняя заметка тоже подтверждает
+     * активность, а последующее редактирование не меняет дату создания.
+     *
+     * @param comments комментарии задачи, включая внутренние заметки
+     * @param userKey ключ пользователя Jira
+     * @param now текущий момент для вычисления плановых запусков
+     * @param hours длительность проверяемого периода в часах
+     * @return {@code true}, если пользователь создал комментарий в пределах периода, включая обе
+     *     границы
+     */
     public static boolean hasRecentComment(List<Comment> comments, String userKey, Instant now, int hours) {
         Instant from = now.minus(Duration.ofHours(hours));
         for (Comment comment : comments) {

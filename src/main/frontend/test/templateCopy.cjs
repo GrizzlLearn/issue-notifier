@@ -1,3 +1,5 @@
+// Сравниваем исходные и итоговые шаблоны по действиям и каналам. Применение выбранных замен не должно
+// менять исключённые строки.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const React = require('react');
@@ -66,6 +68,11 @@ test('Одна кнопка для всех контекстов, недосту
 
 test('При открытии отмечен только действующий обязательный канал из черновика', () => {
   const { CopyForm } = load('admin/templates/CopyTemplates');
+  /**
+   * @param required обязательный канал
+   * @param enabled значение настройки доступности канала
+   * @returns подписи отмеченных каналов
+   */
   function checked(required, enabled = 'true') {
     const values = { 'delivery.requiredChannel': required, 'email.enabled': 'true', 'telegram.enabled': enabled };
     const html = renderToStaticMarkup(React.createElement(CopyForm, { contexts: [source, target], values }));

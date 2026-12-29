@@ -3,19 +3,30 @@ import { newContext } from './newContext';
 import { PAGE_DATA, DEFAULT_CONTEXT, PROJECT_LABELS, hintStyle } from '../adminData';
 import ContextCard from './ContextCard';
 
-// Все карточки работают с одним списком. Изменение состава одной группы может повлиять на остальные.
+/**
+ * При изменении одной карточки может измениться состав остальных. Вычисляем доступные проекты по общему
+ * списку контекстов.
+ *
+ * @param {Object} props Данные компонента.
+ * @param props.contexts контексты проектов в текущей конфигурации
+ * @param props.setContexts обработчик обновления списка контекстов
+ * @returns {React.ReactNode} список редактируемых контекстов проектов
+ */
 export default function ContextsTab({ contexts, setContexts }) {
   const [sourceId, setSourceId] = useState('');
   const source = contexts.find(c => c.id === sourceId);
 
-  // Порядок карточек может меняться. По идентификатору находим именно тот контекст, из которого пришла правка.
+  // Порядок карточек может измениться до завершения правки. Ищем контекст по идентификатору, чтобы не
+  // обновить соседнюю запись.
+  /**
+   * @param id идентификатор контекста
+   * @param next новое состояние контекста
+   */
   function update(id, next) {
     setContexts(contexts.map(c => (c.id === id ? next : c)));
   }
 
-  // Новую карточку вставляем перед «Остальными проектами», чтобы общий раздел оставался последним.
   function add() {
-    // До сохранения используем временный идентификатор для правок и ключа React. Постоянный выдаст сервер.
     setContexts([...contexts.filter(c => c.id !== DEFAULT_CONTEXT),
       newContext(source),
       ...contexts.filter(c => c.id === DEFAULT_CONTEXT)]);

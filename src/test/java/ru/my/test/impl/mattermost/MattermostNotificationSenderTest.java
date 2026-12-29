@@ -13,6 +13,10 @@ import java.util.Optional;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проверяет выбор адресата Mattermost на рабочей установке и на стенде. Преобразование логина для
+ * тестового поиска не должно менять идентификатор пользователя Jira.
+ */
 public class MattermostNotificationSenderTest {
 
     private final MattermostClient client = mock(MattermostClient.class);
@@ -83,8 +87,8 @@ public class MattermostNotificationSenderTest {
     }
 
     /**
-     * «Некуда доставить» — ошибка, а не тихий пропуск: иначе вызывающий считает
-     * получателя уведомлённым и не отправит ему ничего другим способом.
+     * Отсутствие адреса исключает доставку. Если отправщик просто вернёт управление, очередь ошибочно
+     * запишет подтверждение.
      */
     @Test(expected = IllegalStateException.class)
     public void failsWhenUserNotFoundInMattermost() {
@@ -112,6 +116,12 @@ public class MattermostNotificationSenderTest {
         verify(client).sendTest("alice@example.com", "проверка", form);
     }
 
+    /**
+     * Подготавливает профиль Jira для выбора адреса доставки без обращения к каталогу.
+     *
+     * @param email адрес электронной почты получателя
+     * @return пользователь с данными тестового сценария
+     */
     private static ApplicationUser mockUser(String email) {
         ApplicationUser user = mock(ApplicationUser.class);
         when(user.getEmailAddress()).thenReturn(email);

@@ -6,11 +6,17 @@ import org.junit.Test;
 
 import static org.junit.Assert.*;
 
+/**
+ * Проверяет ограничения публикации в Mattermost. Если длинное сообщение пришлось сократить, разметка
+ * последнего блока должна остаться корректной.
+ */
 public class MattermostClientTest {
 
     /**
      * Если имена совпадают, оба канала остаются доступны по ID.
      * Личные чаты и архивные каналы не должны попадать в справочник.
+     *
+     * @throws Exception если не удалось обработать ответ со списком каналов
      */
     @Test
     public void duplicateNamesRequireIdAndDirectChannelsAreExcluded() throws Exception {
@@ -38,7 +44,10 @@ public class MattermostClientTest {
         MattermostClient.extractId("{\"name\":\"test\"}");
     }
 
-    /** Длинное сообщение обрезается под предел поста, иначе Mattermost отвечает 400 (С9). */
+    /**
+     * Длинная публикация превышает ограничение Mattermost. Проверяем длину именно отправляемого текста
+     * после сокращения.
+     */
     @Test
     public void trimsMessageToPostLimit() {
         String trimmed = MattermostClient.trimToLimit("x".repeat(MattermostClient.MESSAGE_LIMIT + 500));
@@ -52,7 +61,10 @@ public class MattermostClientTest {
         assertEquals("коротко", MattermostClient.trimToLimit("коротко"));
     }
 
-    /** Если обрезали внутри блока кода, забор закрывается — иначе остаток станет кодом. */
+    /**
+     * Граница сокращения попадает внутрь блока кода. Оставляем место для закрывающих кавычек, чтобы
+     * сохранить разметку сообщения.
+     */
     @Test
     public void closesCodeFenceWhenCutInsideIt() {
         String text = "```diff\n" + "+ строка\n".repeat(3000);
