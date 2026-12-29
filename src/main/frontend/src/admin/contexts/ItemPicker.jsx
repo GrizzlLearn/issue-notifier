@@ -6,6 +6,7 @@ const MAX_SUGGESTIONS = 20;
 // В справочнике могут быть сотни проектов и категорий. По мере ввода показываем
 // короткий список совпадений, а выбранные значения оставляем видимыми отдельно.
 // У каждого поля свой id, чтобы aria-controls связывал его с нужным списком подсказок.
+// Если родитель сам выводит выбранные элементы и управляет удалением, onRemove не нужен.
 export default function ItemPicker({ id, items, selected, labels, onAdd, onRemove, placeholder, chosenText }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -66,7 +67,7 @@ export default function ItemPicker({ id, items, selected, labels, onAdd, onRemov
 
   return (
     <div style={{ position: 'relative' }}>
-      {selected.length > 0 && (
+      {onRemove && selected.length > 0 && (
         <div style={{ marginBottom: 6 }}>
           {selected.map(key => (
             <span key={key} className="aui-label" style={{ marginRight: 6, display: 'inline-block' }}>

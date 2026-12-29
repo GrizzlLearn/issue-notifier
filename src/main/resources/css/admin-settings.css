@@ -412,6 +412,25 @@
 .in-admin-wrap #in-environment { margin-left: 8px; }
 .in-admin-wrap .in-section > .field-group + .field-group { margin-top: 12px; }
 
+.in-admin-wrap .in-digest-delivery {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+}
+
+.in-admin-wrap .in-digest-delivery label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.in-admin-wrap .in-digest-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+}
+
 .in-admin-wrap textarea.textarea {
     display: block;
     width: 100%;

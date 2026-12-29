@@ -6,10 +6,12 @@ export default function ChannelOptions({ rule, patch, selected, values, editMap 
   const map = JSON.parse(values[MAP] || '{}');
   return <fieldset className="in-section">
     <legend>Доставка</legend>
-    <label><input type="checkbox" checked={rule.personal !== false}
-      onChange={e => patch({ personal: e.target.checked })} /> Личные уведомления</label>
-    <label><input type="checkbox" checked={!!rule.channelsEnabled}
-      onChange={e => patch({ channelsEnabled: e.target.checked })} /> Отправлять в каналы Mattermost</label>
+    <div className="in-digest-delivery">
+      <label><input type="checkbox" checked={rule.personal !== false}
+        onChange={e => patch({ personal: e.target.checked })} /> Личные уведомления</label>
+      <label><input type="checkbox" checked={!!rule.channelsEnabled}
+        onChange={e => patch({ channelsEnabled: e.target.checked })} /> Отправлять в каналы Mattermost</label>
+    </div>
     {rule.channelsEnabled && <>
       {values['mattermost.enabled'] !== 'true' && <p>До включения Mattermost сообщения в каналы не поступят.</p>}
       <p>Участники канала увидят ключи, названия и ссылки на задачи без уровня безопасности. Проверьте состав канала.</p>
@@ -27,7 +29,7 @@ export default function ChannelOptions({ rule, patch, selected, values, editMap 
           </div>)}
           <button type="button" className="aui-button aui-button-link" onClick={editMap}>Изменить карту каналов</button>
         </>}
-      <label>Шаблон сообщения в каналы
+      <label className="in-digest-field">Шаблон сообщения в каналы
         <textarea className="textarea long-field" rows={5} value={rule.channelTemplate ?? '{list_of_tasks}'}
           onChange={e => patch({ channelTemplate: e.target.value })} />
       </label>

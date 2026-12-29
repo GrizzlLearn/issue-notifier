@@ -13,7 +13,7 @@ function render(checks = {}) {
 
 test('channel cards start collapsed and distinguish enabled from tested', () => {
   const html = render();
-  assert.equal(html.match(/aria-expanded="false"/g).length, 3);
+  assert.equal(html.match(/<button[^>]*class="in-channel-expand"[^>]*aria-expanded="false"/g).length, 3);
   assert.equal(html.match(/aria-checked="true"/g).length, 1);
   assert.equal(html.match(/В этом сеансе не проверялся/g).length, 3);
   assert.match(html, /Оставьте пустым, чтобы не менять/);
@@ -31,4 +31,15 @@ test('each channel shows its own test status and escapes server messages', () =>
   assert.match(html, /Ошибка проверки · 10:02/);
   assert.match(html, /&lt;failure&gt;/);
   assert.match(html, /Отправка…/);
+});
+
+test('digest map uses project search and displays each mapped project once', () => {
+  const html = renderToStaticMarkup(React.createElement(components.default, {
+    values: { 'digest.channelMap': JSON.stringify({ OPS: ['ops-team'] }) },
+    checks: {},
+  }));
+  assert.match(html, /for="digest-project">Добавить проект/);
+  assert.match(html, /id="digest-project"[^>]+role="combobox"/);
+  assert.equal(html.match(/OPS/g).length, 1);
+  assert.match(html, /ops-team/);
 });
